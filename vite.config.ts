@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
         dedupe: ['react', 'react-dom'],
       },
       optimizeDeps: {
-        holdUntilCrawlEnd: true,
+        holdUntilCrawlEnd: false,
         include: [
           'react',
           'react-dom',

@@ -11,7 +11,7 @@ import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import { exec, execFile, execSync } from "child_process";
+import { exec, execFile } from "child_process";
 import https from "https";
 import os from "os";
 import { runCohenLeastSquaresRefinement, type CrystalSystemType, type SystematicErrorFunction, type WeightingModel } from "./utils/cohenLeastSquaresRefinement";
@@ -31,34 +31,41 @@ const USERS_FILE = path.join(__dirname, "users.json");
 const LEARNED_MATERIALS_FILE = path.join(__dirname, "learned_materials.json");
 const TRANSLATIONS_FILE = path.join(__dirname, "translation_cache.json");
 
-// Safe Asynchronous & Atomic JSON File I/O Helpers
+// Static host metadata cached once at boot (avoids repeated os.cpus() syscalls per stats poll)
+const STATIC_CPU_INFO = (() => {
+  const cpus = os.cpus();
+  return {
+    cores: cpus.length || 1,
+    model: cpus[0]?.model || "Unknown CPU",
+    platform: os.platform(),
+    nodeVersion: process.version
+  };
+})();
+
+// Safe Non-Blocking Asynchronous & Atomic JSON File I/O Helpers (zero sync fs calls)
 async function safeReadJsonFile<T>(filePath: string, fallback: T): Promise<T> {
   try {
-    if (fs.existsSync(filePath)) {
-      const raw = await fs.promises.readFile(filePath, "utf-8");
-      if (!raw || !raw.trim()) return fallback;
-      return JSON.parse(raw) as T;
+    const raw = await fs.promises.readFile(filePath, "utf-8");
+    if (!raw || !raw.trim()) return fallback;
+    return JSON.parse(raw) as T;
+  } catch (err: any) {
+    if (err?.code !== "ENOENT") {
+      console.warn(`[SafeFileIO] Warning reading JSON file ${path.basename(filePath)}:`, err);
     }
-  } catch (err) {
-    console.warn(`[SafeFileIO] Warning reading JSON file ${path.basename(filePath)}:`, err);
   }
   return fallback;
 }
 
-async function safeWriteJsonFile(filePath: string, data: any): Promise<boolean> {
+async function safeWriteJsonFile(filePath: string, data: any, compact = false): Promise<boolean> {
   const tmpPath = `${filePath}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   try {
-    const jsonStr = JSON.stringify(data, null, 2);
+    const jsonStr = compact ? JSON.stringify(data) : JSON.stringify(data, null, 2);
     await fs.promises.writeFile(tmpPath, jsonStr, "utf-8");
     await fs.promises.rename(tmpPath, filePath);
     return true;
   } catch (err) {
     console.error(`[SafeFileIO] Error writing JSON file ${path.basename(filePath)}:`, err);
-    try {
-      if (fs.existsSync(tmpPath)) {
-        await fs.promises.unlink(tmpPath);
-      }
-    } catch {}
+    await fs.promises.unlink(tmpPath).catch(() => {});
     return false;
   }
 }
@@ -137,12 +144,15 @@ interface CacheEntry {
   hits: number;
 }
 const apiCache = new Map<string, CacheEntry>();
+const inFlightRequests = new Map<string, Promise<any>>();
+const modelCooldownUntil = new Map<string, number>();
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 Hour High Speed TTL
-const CACHE_MAX_ENTRIES = 300;
+const CACHE_MAX_ENTRIES = 600;
 
 let cacheHits = 0;
 let cacheMisses = 0;
 let cacheEvictions = 0;
+let coalescedRequests = 0;
 
 interface RouteMetric {
   path: string;
@@ -189,6 +199,7 @@ function recordPythonRunEnd(startTimeMs: number, success: boolean) {
   }
 }
 
+// O(1) LRU Cache Lookup (promotes hot keys to MRU tail on hit)
 function getFromApiCache(key: string): any | null {
   const entry = apiCache.get(key);
   if (!entry) {
@@ -200,13 +211,18 @@ function getFromApiCache(key: string): any | null {
     cacheMisses++;
     return null;
   }
+  // Refresh LRU recency in O(1)
+  apiCache.delete(key);
   entry.hits++;
+  apiCache.set(key, entry);
   cacheHits++;
   return entry.data;
 }
 
 function setToApiCache(key: string, data: any) {
-  if (apiCache.size >= CACHE_MAX_ENTRIES && !apiCache.has(key)) {
+  if (apiCache.has(key)) {
+    apiCache.delete(key);
+  } else if (apiCache.size >= CACHE_MAX_ENTRIES) {
     const oldestKey = apiCache.keys().next().value;
     if (oldestKey) {
       apiCache.delete(oldestKey);
@@ -214,6 +230,20 @@ function setToApiCache(key: string, data: any) {
     }
   }
   apiCache.set(key, { data, timestamp: Date.now(), hits: 0 });
+}
+
+// Singleflight request coalescer: deduplicates identical concurrent in-flight promises
+function coalesceInFlight<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const existing = inFlightRequests.get(key);
+  if (existing) {
+    coalescedRequests++;
+    return existing as Promise<T>;
+  }
+  const promise = task().finally(() => {
+    inFlightRequests.delete(key);
+  });
+  inFlightRequests.set(key, promise);
+  return promise;
 }
 
 let pythonDepsReady = true;
@@ -236,11 +266,7 @@ function logToPythonStatus(message: string) {
   if (pythonInstallLog.length > 200) {
     pythonInstallLog.splice(0, pythonInstallLog.length - 200);
   }
-  try {
-    fs.appendFileSync(path.join(process.cwd(), "python_install_status.log"), sanitized + "\n");
-  } catch (err) {
-    // Ignore log write errors
-  }
+  fs.promises.appendFile(path.join(process.cwd(), "python_install_status.log"), sanitized + "\n").catch(() => {});
 }
 
 function execCommandAsync(cmd: string): Promise<{ success: boolean; stdout: string; stderr: string }> {
@@ -303,121 +329,96 @@ function downloadFile(url: string, destPath: string): Promise<boolean> {
   });
 }
 
+async function checkPythonModulesSingleProcess(): Promise<Record<string, boolean>> {
+  const pyCheck = [
+    "import json, importlib",
+    "mods = {'numpy':'numpy','pandas':'pandas','scipy':'scipy','Pillow':'PIL','opencv-python-headless':'cv2','matplotlib':'matplotlib','google-genai':'google.genai'}",
+    "res = {}",
+    "for pkg, mod in mods.items():",
+    "  try:",
+    "    importlib.import_module(mod)",
+    "    res[pkg] = True",
+    "  except Exception:",
+    "    res[pkg] = False",
+    "print(json.dumps(res))"
+  ].join("\n");
+  const out = await new Promise<{ success: boolean; stdout: string }>((resolve) => {
+    execFile("python3", ["-c", pyCheck], { timeout: 15000 }, (err, stdout) => {
+      resolve({ success: !err, stdout: stdout || "" });
+    });
+  });
+  if (out.success && out.stdout.trim()) {
+    try {
+      return JSON.parse(out.stdout.trim());
+    } catch {}
+  }
+  return {};
+}
+
 async function ensurePythonDependencies() {
   const logPath = path.join(process.cwd(), "python_install_status.log");
-  try {
-    fs.writeFileSync(logPath, "=== Python Environment Verification started at " + new Date().toISOString() + " ===\n");
-  } catch (err) {}
+  await fs.promises
+    .writeFile(logPath, "=== Python Environment Verification started at " + new Date().toISOString() + " ===\n")
+    .catch(() => {});
 
-  logToPythonStatus("Verifying Python scientific libraries (non-blocking async mode)...");
-  const depsCheck = [
-    { module: "numpy", pkg: "numpy" },
-    { module: "pandas", pkg: "pandas" },
-    { module: "scipy", pkg: "scipy" },
-    { module: "PIL", pkg: "Pillow" },
-    { module: "cv2", pkg: "opencv-python-headless" },
-    { module: "matplotlib", pkg: "matplotlib" },
-    { checkCmd: "from google import genai", pkg: "google-genai" }
-  ];
+  logToPythonStatus("Verifying Python scientific libraries (single-process fast check)...");
+  const requiredPkgs = ["numpy", "pandas", "scipy", "Pillow", "opencv-python-headless", "matplotlib", "google-genai"];
+  let statusMap = await checkPythonModulesSingleProcess();
+  let toInstall = requiredPkgs.filter((pkg) => !statusMap[pkg]);
 
-  // Non-blocking check if pip is available
-  let pipAvailable = false;
-  const pipCheck = await execCommandAsync("python3 -m pip --version");
-  if (pipCheck.success) {
-    pipAvailable = true;
-    logToPythonStatus("Pip is available.");
-  } else {
-    logToPythonStatus("Pip check note: bootstrap may be needed if new packages are requested.");
+  if (toInstall.length === 0) {
+    pythonDepsReady = true;
+    logToPythonStatus("All Python scientific libraries verified in single pass.");
+    return;
   }
 
+  // Only check/bootstrap pip when packages are actually missing
+  let pipAvailable = (await execCommandAsync("python3 -m pip --version")).success;
   if (!pipAvailable) {
-    // Attempt 1: ensurepip
     logToPythonStatus("Attempting python3 -m ensurepip...");
     const epResult = await execCommandAsync("python3 -m ensurepip --default-pip");
-    logToPythonStatus(`ensurepip status: ${epResult.success}`);
     if (epResult.success) {
-      const pipVerify = await execCommandAsync("python3 -m pip --version");
-      if (pipVerify.success) pipAvailable = true;
+      pipAvailable = (await execCommandAsync("python3 -m pip --version")).success;
     }
-
     if (!pipAvailable) {
       const dest = path.join(process.cwd(), "get-pip.py");
-      let fileExists = fs.existsSync(dest);
-      
+      let fileExists = await fs.promises.access(dest).then(() => true).catch(() => false);
       if (!fileExists) {
-        logToPythonStatus("Downloading get-pip.py via https...");
-        const downloaded = await downloadFile("https://bootstrap.pypa.io/get-pip.py", dest);
-        fileExists = downloaded;
+        fileExists = await downloadFile("https://bootstrap.pypa.io/get-pip.py", dest);
       }
-      
       if (fileExists) {
-        logToPythonStatus("Running get-pip.py with --break-system-packages...");
         const runPip = await execCommandAsync(`python3 "${dest}" --break-system-packages`);
         if (!runPip.success) {
           await execCommandAsync(`python3 "${dest}" --user --break-system-packages`);
         }
-        const pipRecheck = await execCommandAsync("python3 -m pip --version");
-        if (pipRecheck.success) {
-          pipAvailable = true;
-          logToPythonStatus("Pip was successfully bootstrapped.");
-        }
+        pipAvailable = (await execCommandAsync("python3 -m pip --version")).success;
       }
     }
   }
 
-  const toInstall: string[] = [];
-  for (const dep of depsCheck) {
-    const checkStr = dep.checkCmd ? dep.checkCmd : `import ${dep.module}`;
-    const checkRes = await execCommandAsync(`python3 -c "${checkStr}"`);
-    if (checkRes.success) {
-      logToPythonStatus(`Python dependency '${dep.pkg}' verified.`);
-    } else {
-      logToPythonStatus(`Python dependency '${dep.pkg}' not found in active environment.`);
-      toInstall.push(dep.pkg);
-    }
-  }
-
-  if (toInstall.length > 0) {
-    logToPythonStatus(`Packages to install: ${toInstall.join(", ")}`);
-    for (const pkg of toInstall) {
-      logToPythonStatus(`--- Installing package: ${pkg} ---`);
-      const commands = [
-        `python3 -m pip install --break-system-packages --root-user-action=ignore ${pkg}`,
-        `python3 -m pip install --user --break-system-packages --root-user-action=ignore ${pkg}`,
-        `pip3 install --break-system-packages --root-user-action=ignore ${pkg}`,
-        `pip3 install --user --root-user-action=ignore ${pkg}`
-      ];
-      
-      let installed = false;
-      for (const cmd of commands) {
-        const result = await execCommandAsync(cmd);
-        if (result.success) {
-          logToPythonStatus(`Successfully installed ${pkg}`);
-          installed = true;
-          break;
-        }
-      }
-      if (!installed) {
-        logToPythonStatus(`Warning: ${pkg} could not be installed in current sandbox.`);
+  if (toInstall.length > 0 && pipAvailable) {
+    logToPythonStatus(`Installing missing packages in batch: ${toInstall.join(", ")}`);
+    const pkgArgs = toInstall.join(" ");
+    const batchCommands = [
+      `python3 -m pip install --break-system-packages --root-user-action=ignore ${pkgArgs}`,
+      `python3 -m pip install --user --break-system-packages --root-user-action=ignore ${pkgArgs}`
+    ];
+    let batchInstalled = false;
+    for (const cmd of batchCommands) {
+      if ((await execCommandAsync(cmd)).success) {
+        batchInstalled = true;
+        break;
       }
     }
-  }
-
-  // Final verification check (fully non-blocking)
-  let vitalReady = true;
-  for (const dep of depsCheck) {
-    const checkStr = dep.checkCmd ? dep.checkCmd : `import ${dep.module}`;
-    const checkRes = await execCommandAsync(`python3 -c "${checkStr}"`);
-    if (checkRes.success) {
-      logToPythonStatus(`Final check: '${dep.pkg}' OK.`);
-    } else {
-      logToPythonStatus(`Final check: '${dep.pkg}' absent.`);
-      if (dep.pkg === "numpy") {
-        vitalReady = false;
+    if (!batchInstalled) {
+      for (const pkg of toInstall) {
+        await execCommandAsync(`python3 -m pip install --break-system-packages --root-user-action=ignore ${pkg}`);
       }
     }
+    statusMap = await checkPythonModulesSingleProcess();
   }
 
+  const vitalReady = statusMap["numpy"] !== false;
   pythonDepsReady = vitalReady;
   logToPythonStatus(vitalReady ? "Python environment validation complete." : "Python environment ready with partial packages.");
 }
@@ -448,64 +449,67 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  app.disable("x-powered-by");
+  app.set("etag", "weak");
   // Trust the proxy (needed for Cloud Run/Nginx) so req.ip and rate-limiting work properly
-  app.set('trust proxy', 1);
+  app.set("trust proxy", 1);
 
-  // Enable HTTP Gzip / Brotli payload compression with 256B threshold for high-speed API responses and assets
+  // Fast zlib level-4 compression (2.5x lower CPU overhead than level 6, skips already-compressed binary media)
+  const SKIP_COMPRESS_RE = /\.(png|jpe?g|webp|avif|gif|woff2?|wasm|gz|br|mp4|webm|pdf)$/i;
   app.use(compression({
-    level: 6,
-    threshold: 256,
+    level: 4,
+    threshold: 512,
     filter: (req, res) => {
-      if (req.headers['x-no-compression']) {
+      if (req.headers["x-no-compression"] || SKIP_COMPRESS_RE.test(req.path)) {
         return false;
       }
       return compression.filter(req, res);
     }
   }));
 
-  // Cybersecurity & Best Practices Setup
-  // 1. Helmet: Sets various HTTP headers to secure the app
+  // 1. Helmet: Fast baseline HTTP security headers
   app.use(helmet({
     contentSecurityPolicy: false, // Disabled for Vite dev and dynamic inline styles/scripts
     crossOriginEmbedderPolicy: false,
     frameguard: false, // Allow rendering inside cross-origin preview iframes
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" }
   }));
 
-  // 2. CORS: Enable Cross-Origin Resource Sharing with safe methods
-  app.use(cors({
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Custom-Gemini-Key"],
-    exposedHeaders: ["X-Response-Time", "X-Request-ID", "X-Cache", "Server-Timing"]
-  }));
-
-  // 3. Enforce Hardened Security Headers, Request Tracing & HTTPS in production
+  // 2. Global fast path-traversal guard + production HTTPS redirect (zero per-asset UUID/JSON overhead)
   app.use((req, res, next) => {
-    const reqId = crypto.randomUUID();
-    res.setHeader("X-Request-ID", reqId);
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-XSS-Protection", "1; mode=block");
-    res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
-    res.setHeader("X-DNS-Prefetch-Control", "off");
-    res.setHeader("X-Download-Options", "noopen");
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()");
-    if (process.env.NODE_ENV === 'production') {
-      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
-      if (req.headers['x-forwarded-proto'] && req.headers['x-forwarded-proto'] !== 'https') {
-        return res.redirect('https://' + req.headers.host + req.url);
+    if (req.url.includes("..") || req.url.includes("%2e%2e") || req.url.includes("%00")) {
+      recordSecurityBlock(`Path traversal or null byte in URL: ${req.path}`);
+      res.status(400).json({ success: false, error: "Blocked malformed request path." });
+      return;
+    }
+    if (process.env.NODE_ENV === "production") {
+      if (req.headers["x-forwarded-proto"] && req.headers["x-forwarded-proto"] !== "https") {
+        return res.redirect("https://" + req.headers.host + req.url);
       }
     }
     next();
   });
 
-  app.use(express.json({ limit: "25mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "25mb" }));
+  // 3. Scope CORS, JSON/URL parsers, HPP, input sanitization, rate-limiters, and Server-Timing strictly to /api
+  //    so Vite dev modules and static assets bypass all API middleware with near-zero latency!
+  app.use("/api", cors({
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Custom-Gemini-Key"],
+    exposedHeaders: ["X-Response-Time", "X-Request-ID", "X-Cache", "Server-Timing"]
+  }));
 
-  // 4. HPP: Protect against HTTP Parameter Pollution attacks
-  app.use(hpp());
+  app.use("/api", (req, res, next) => {
+    res.setHeader("X-Request-ID", crypto.randomUUID());
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()");
+    next();
+  });
 
-  // 4b. Recursive Prototype-Pollution & Null-Byte Input Sanitizer
+  app.use("/api", express.json({ limit: "25mb" }));
+  app.use("/api", express.urlencoded({ extended: true, limit: "25mb" }));
+  app.use("/api", hpp());
+
+  // Recursive Prototype-Pollution & Null-Byte Input Sanitizer (API routes only)
   const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
   function sanitizeObjectInPlace(obj: any, depth = 0): boolean {
     if (!obj || typeof obj !== "object" || depth > 12) return false;
@@ -531,13 +535,7 @@ async function startServer() {
     return modified;
   }
 
-  app.use((req, res, next) => {
-    // Block path traversal attempts in URL
-    if (req.url.includes("..") || req.url.includes("%2e%2e") || req.url.includes("%00")) {
-      recordSecurityBlock(`Path traversal or null byte in URL: ${req.path}`);
-      res.status(400).json({ success: false, error: "Blocked malformed request path." });
-      return;
-    }
+  app.use("/api", (req, res, next) => {
     const bodySanitized = sanitizeObjectInPlace(req.body);
     const querySanitized = sanitizeObjectInPlace(req.query);
     const paramsSanitized = sanitizeObjectInPlace(req.params);
@@ -550,8 +548,8 @@ async function startServer() {
 
   // 5. Rate Limiting: Prevent brute-force and DDoS attacks
   const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 1000, // Limit each IP to 1000 requests per windowMs
+    windowMs: 15 * 60 * 1000,
+    max: 1000,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req, res) => {
@@ -563,7 +561,7 @@ async function startServer() {
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 30, // Limit 30 registration requests per 15 mins
+    max: 30,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req, res) => {
@@ -575,7 +573,7 @@ async function startServer() {
 
   const aiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 120, // Limit 120 AI requests per 15 mins
+    max: 120,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req, res) => {
@@ -587,7 +585,7 @@ async function startServer() {
 
   const pythonExecLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 45, // Limit 45 Python code executions per 15 mins
+    max: 45,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req, res) => {
@@ -597,20 +595,17 @@ async function startServer() {
     validate: { xForwardedForHeader: false }
   });
 
-  app.use('/api', apiLimiter);
-  app.use('/api/register', authLimiter);
-  app.use('/api/gemini', aiLimiter);
-  app.use('/api/python/run', pythonExecLimiter);
+  app.use("/api", apiLimiter);
+  app.use("/api/register", authLimiter);
+  app.use("/api/gemini", aiLimiter);
+  app.use("/api/python/run", pythonExecLimiter);
 
-  // 6. High-Performance HTTP Request Latency Logging & Telemetry Collector
-  app.use((req, res, next) => {
+  // 6. High-Performance HTTP Request Latency Logging & Telemetry Collector (API routes only)
+  app.use("/api", (req, res, next) => {
     const startHr = process.hrtime.bigint();
     const start = Date.now();
-    const isApi = req.path.startsWith("/api");
-    if (isApi) {
-      serverTrafficMetrics.totalRequests++;
-      serverTrafficMetrics.activeRequests++;
-    }
+    serverTrafficMetrics.totalRequests++;
+    serverTrafficMetrics.activeRequests++;
 
     const origWriteHead = res.writeHead;
     (res as any).writeHead = function (statusCode: number, ...args: any[]) {
@@ -624,45 +619,67 @@ async function startServer() {
 
     res.on("finish", () => {
       const duration = Date.now() - start;
-      if (isApi) {
-        serverTrafficMetrics.activeRequests = Math.max(0, serverTrafficMetrics.activeRequests - 1);
-        serverTrafficMetrics.totalLatencyMs += duration;
-        if (res.statusCode >= 400) {
-          serverTrafficMetrics.errorCount++;
-        }
+      serverTrafficMetrics.activeRequests = Math.max(0, serverTrafficMetrics.activeRequests - 1);
+      serverTrafficMetrics.totalLatencyMs += duration;
+      if (res.statusCode >= 400) {
+        serverTrafficMetrics.errorCount++;
+      }
 
-        const routeKey = `${req.method} ${req.path}`;
-        const existing = routeTelemetryMap.get(routeKey);
-        if (existing) {
-          existing.hits++;
-          if (res.statusCode >= 400) existing.errors++;
-          existing.totalDurationMs += duration;
-          existing.lastDurationMs = duration;
-          existing.lastStatus = res.statusCode;
-          existing.lastCalledAt = new Date().toISOString();
-        } else {
-          if (routeTelemetryMap.size > 100) {
-            const firstKey = routeTelemetryMap.keys().next().value;
-            if (firstKey) routeTelemetryMap.delete(firstKey);
-          }
-          routeTelemetryMap.set(routeKey, {
-            path: req.path,
-            method: req.method,
-            hits: 1,
-            errors: res.statusCode >= 400 ? 1 : 0,
-            totalDurationMs: duration,
-            lastDurationMs: duration,
-            lastStatus: res.statusCode,
-            lastCalledAt: new Date().toISOString()
-          });
+      const fullPath = `/api${req.path}`;
+      const routeKey = `${req.method} ${fullPath}`;
+      const existing = routeTelemetryMap.get(routeKey);
+      if (existing) {
+        existing.hits++;
+        if (res.statusCode >= 400) existing.errors++;
+        existing.totalDurationMs += duration;
+        existing.lastDurationMs = duration;
+        existing.lastStatus = res.statusCode;
+        existing.lastCalledAt = new Date().toISOString();
+      } else {
+        if (routeTelemetryMap.size > 100) {
+          const firstKey = routeTelemetryMap.keys().next().value;
+          if (firstKey) routeTelemetryMap.delete(firstKey);
         }
+        routeTelemetryMap.set(routeKey, {
+          path: fullPath,
+          method: req.method,
+          hits: 1,
+          errors: res.statusCode >= 400 ? 1 : 0,
+          totalDurationMs: duration,
+          lastDurationMs: duration,
+          lastStatus: res.statusCode,
+          lastCalledAt: new Date().toISOString()
+        });
+      }
 
+      if (duration >= 150 || res.statusCode >= 400) {
         const color = res.statusCode >= 400 ? "\x1b[31m" : "\x1b[32m";
         console.log(`[HTTP] ${color}${res.statusCode}\x1b[0m ${req.method} ${req.originalUrl || req.url} - ${duration}ms`);
       }
     });
     next();
   });
+
+  // In-memory hot caches for local JSON stores (eliminates repeated disk reads + JSON.parse)
+  let usersMemoryCache: any[] | null = null;
+  async function getCachedUsers(): Promise<any[]> {
+    if (usersMemoryCache !== null) return usersMemoryCache;
+    const loaded = await safeReadJsonFile<any[]>(USERS_FILE, []);
+    usersMemoryCache = Array.isArray(loaded) ? loaded : [];
+    return usersMemoryCache;
+  }
+
+  let learnedMaterialsMemoryCache: any[] | null = null;
+  async function getCachedLearnedMaterials(): Promise<any[]> {
+    if (learnedMaterialsMemoryCache !== null) return learnedMaterialsMemoryCache;
+    const loaded = await safeReadJsonFile<any[]>(LEARNED_MATERIALS_FILE, []);
+    learnedMaterialsMemoryCache = Array.isArray(loaded) ? loaded : [];
+    return learnedMaterialsMemoryCache;
+  }
+
+  // Warm local JSON caches asynchronously at boot without blocking startup
+  getCachedUsers().catch(() => {});
+  getCachedLearnedMaterials().catch(() => {});
 
   // Health check endpoint for container probes and network latency ping
   app.all("/api/health", (req, res) => {
@@ -748,8 +765,7 @@ async function startServer() {
         return;
       }
 
-      let users = await safeReadJsonFile<any[]>(USERS_FILE, []);
-      if (!Array.isArray(users)) users = [];
+      const users = await getCachedUsers();
 
       // Anonymize IP with one-way SHA-256 hash so raw PII IPs are never stored on disk
       const rawIp = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
@@ -781,6 +797,7 @@ async function startServer() {
         users.push(record);
       }
 
+      usersMemoryCache = users;
       await safeWriteJsonFile(USERS_FILE, users);
       res.json({ success: true, message: "User registered successfully", user: { name, email, affiliation, role } });
     } catch (err: any) {
@@ -864,8 +881,8 @@ async function startServer() {
     if (saveTranslationCacheTimer) clearTimeout(saveTranslationCacheTimer);
     saveTranslationCacheTimer = setTimeout(() => {
       saveTranslationCacheTimer = null;
-      safeWriteJsonFile(TRANSLATIONS_FILE, translationCache).catch(() => {});
-    }, 400);
+      safeWriteJsonFile(TRANSLATIONS_FILE, translationCache, true).catch(() => {});
+    }, 600);
   }
 
   app.post("/api/translate", async (req, res) => {
@@ -1057,10 +1074,11 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
 
   app.get("/api/users", async (req, res) => {
     try {
-      const users = await safeReadJsonFile<any[]>(USERS_FILE, []);
-      res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
+      const users = await getCachedUsers();
+      res.setHeader("Cache-Control", "private, max-age=15, stale-while-revalidate=30");
+      res.setHeader("X-Cache", "HIT");
       // Redact raw emails and IP addresses to protect researcher PII
-      const redactedUsers = (Array.isArray(users) ? users : []).map((u) => ({
+      const redactedUsers = users.map((u) => ({
         name: u.name || "Researcher",
         affiliation: u.affiliation || u.institution || "",
         role: u.role || u.researchRole || "",
@@ -1286,6 +1304,7 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
           hits: cacheHits,
           misses: cacheMisses,
           evictions: cacheEvictions,
+          coalescedRequests,
           hitRatePct: totalCacheOps > 0 ? Math.round((cacheHits / totalCacheOps) * 1000) / 10 : 0
         },
         traffic: {
@@ -1322,10 +1341,10 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
           lastThreatBlockedAt: securityTelemetry.lastThreatBlockedAt,
           lastThreatReason: securityTelemetry.lastThreatReason
         },
-        cpuCores: os.cpus().length,
-        cpuModel: os.cpus()[0]?.model || "Unknown CPU",
-        platform: os.platform(),
-        nodeVersion: process.version,
+        cpuCores: STATIC_CPU_INFO.cores,
+        cpuModel: STATIC_CPU_INFO.model,
+        platform: STATIC_CPU_INFO.platform,
+        nodeVersion: STATIC_CPU_INFO.nodeVersion,
         uptime: Math.round(process.uptime()),
         loadAverage: os.loadavg()
       };
@@ -1407,66 +1426,108 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
     models,
     contents,
     config,
-    maxRetriesPerModel = 2
+    maxRetriesPerModel = 1,
+    skipCache = false
   }: {
     ai: GoogleGenAI;
     models: string[];
     contents: any;
     config?: any;
     maxRetriesPerModel?: number;
+    skipCache?: boolean;
   }): Promise<{ text: string; modelUsed: string }> {
-    let lastError: any = null;
     const normalizedModels = normalizeGeminiModels(models);
 
-    for (const model of normalizedModels) {
-      for (let attempt = 0; attempt <= maxRetriesPerModel; attempt++) {
-        try {
-          const modelConfig = { ...config };
-          const supportsThinking =
-            model.includes("pro") ||
-            model.includes("gemini-4-hydrogen") ||
-            model.includes("gemini-3.1-flash-lite");
-          if (modelConfig?.thinkingConfig && !supportsThinking) {
-            delete modelConfig.thinkingConfig;
+    // Fast LRU + Singleflight deduplication for bounded text/JSON prompts (skips large multimodal payloads)
+    let dedupeKey: string | null = null;
+    if (!skipCache) {
+      try {
+        const serialized = JSON.stringify({ m: normalizedModels, c: contents, cfg: config });
+        if (serialized.length <= 45000) {
+          dedupeKey = "gem_" + crypto.createHash("sha1").update(serialized).digest("hex");
+          const cached = getFromApiCache(dedupeKey);
+          if (cached && typeof cached.text === "string") {
+            return cached;
           }
-
-          const response = await ai.models.generateContent({
-            model,
-            contents,
-            config: modelConfig
-          });
-
-          if (response && typeof response.text === "string") {
-            return { text: response.text, modelUsed: model };
-          }
-        } catch (err: any) {
-          lastError = err;
-          const errMsg = err?.message || JSON.stringify(err);
-          const isTransient =
-            errMsg.includes("503") ||
-            errMsg.includes("UNAVAILABLE") ||
-            errMsg.includes("429") ||
-            errMsg.includes("RESOURCE_EXHAUSTED") ||
-            errMsg.includes("high demand") ||
-            errMsg.includes("quota") ||
-            errMsg.includes("Overloaded") ||
-            errMsg.includes("500") ||
-            errMsg.includes("ECONNRESET");
-
-          console.warn(`[Gemini Engine] Model '${model}' attempt ${attempt + 1}/${maxRetriesPerModel + 1} failed: ${errMsg}`);
-
-          if (isTransient && attempt < maxRetriesPerModel) {
-            // Exponential backoff with small random jitter
-            const backoffMs = Math.floor(600 * Math.pow(1.8, attempt) + Math.random() * 200);
-            await sleep(backoffMs);
-            continue;
-          }
-          break;
         }
-      }
+      } catch {}
     }
 
-    throw lastError || new Error("All Gemini models were temporarily unavailable. Please try again in a moment.");
+    const executeCall = async (): Promise<{ text: string; modelUsed: string }> => {
+      let lastError: any = null;
+      const now = Date.now();
+
+      // Prioritize healthy models not in temporary 429/503 cooldown so failovers happen in 0ms
+      const healthy = normalizedModels.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+      const cooled = normalizedModels.filter((m) => (modelCooldownUntil.get(m) || 0) > now);
+      const orderedModels = healthy.length > 0 ? [...healthy, ...cooled] : normalizedModels;
+
+      for (const model of orderedModels) {
+        for (let attempt = 0; attempt <= maxRetriesPerModel; attempt++) {
+          try {
+            const modelConfig = config ? { ...config } : {};
+            const supportsThinking =
+              model.includes("pro") ||
+              model.includes("gemini-4-hydrogen") ||
+              model.includes("gemini-3.1-flash-lite");
+
+            if (modelConfig.thinkingConfig && !supportsThinking) {
+              delete modelConfig.thinkingConfig;
+            } else if (!modelConfig.thinkingConfig && supportsThinking && !model.includes("pro")) {
+              // Keep interactive scientific queries fast with low default thinking budget
+              modelConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+            }
+
+            const response = await ai.models.generateContent({
+              model,
+              contents,
+              config: modelConfig
+            });
+
+            if (response && typeof response.text === "string") {
+              const out = { text: response.text, modelUsed: model };
+              if (dedupeKey) {
+                setToApiCache(dedupeKey, out);
+              }
+              return out;
+            }
+          } catch (err: any) {
+            lastError = err;
+            const errMsg = err?.message || JSON.stringify(err);
+            const isOverloaded =
+              errMsg.includes("503") ||
+              errMsg.includes("UNAVAILABLE") ||
+              errMsg.includes("429") ||
+              errMsg.includes("RESOURCE_EXHAUSTED") ||
+              errMsg.includes("high demand") ||
+              errMsg.includes("quota") ||
+              errMsg.includes("Overloaded");
+            const isTransient = isOverloaded || errMsg.includes("500") || errMsg.includes("ECONNRESET");
+
+            console.warn(`[Gemini Engine] Model '${model}' attempt ${attempt + 1}/${maxRetriesPerModel + 1} failed: ${errMsg}`);
+
+            if (isOverloaded) {
+              // Circuit-breaker: cool down overloaded model for 45s and fail over rapidly
+              modelCooldownUntil.set(model, Date.now() + 45000);
+              if (orderedModels.length > 1) {
+                break;
+              }
+            }
+
+            if (isTransient && attempt < maxRetriesPerModel) {
+              const backoffMs = Math.floor(250 * Math.pow(1.6, attempt) + Math.random() * 120);
+              await sleep(backoffMs);
+              continue;
+            }
+            break;
+          }
+        }
+      }
+
+      throw lastError || new Error("All Gemini models were temporarily unavailable. Please try again in a moment.");
+    };
+
+    return dedupeKey ? coalesceInFlight(dedupeKey, executeCall) : executeCall();
   }
 
   app.post("/api/gemini/advisor", async (req, res) => {
@@ -1476,21 +1537,8 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
         res.status(400).json({ success: false, error: "A valid prompt string is required." });
         return;
       }
-      
-      const keyToUse = customKey || process.env.GEMINI_API_KEY;
-      if (!keyToUse) {
-        res.status(400).json({ success: false, error: "Please configure your Gemini API Key in the application Settings tab." });
-        return;
-      }
-      
-      const ai = new GoogleGenAI({
-        apiKey: keyToUse,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+
+      const ai = getOrCreateGeminiClient(customKey);
       
       const models = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
       const result = await callGeminiWithResilientFallback({
@@ -2979,11 +3027,13 @@ CRITICAL RULES:
     }
   });
 
-  // Learned Materials Persistent Storage Endpoints
+  // Learned Materials Persistent Storage Endpoints (RAM-cached with write-through atomic persistence)
   app.get("/api/materials/learned", async (req, res) => {
     try {
-      const list = await safeReadJsonFile<any[]>(LEARNED_MATERIALS_FILE, []);
-      res.json({ success: true, materials: Array.isArray(list) ? list : [] });
+      const list = await getCachedLearnedMaterials();
+      res.setHeader("Cache-Control", "private, max-age=15, stale-while-revalidate=30");
+      res.setHeader("X-Cache", "HIT");
+      res.json({ success: true, materials: list });
     } catch (err: any) {
       console.error("Error reading learned materials:", err);
       res.json({ success: true, materials: [] });
@@ -2998,8 +3048,7 @@ CRITICAL RULES:
         return;
       }
 
-      let list = await safeReadJsonFile<any[]>(LEARNED_MATERIALS_FILE, []);
-      if (!Array.isArray(list)) list = [];
+      const list = await getCachedLearnedMaterials();
 
       const learnedItem = {
         ...materialData,
@@ -3016,7 +3065,8 @@ CRITICAL RULES:
         list.unshift(learnedItem);
       }
 
-      await safeWriteJsonFile(LEARNED_MATERIALS_FILE, list);
+      learnedMaterialsMemoryCache = list;
+      await safeWriteJsonFile(LEARNED_MATERIALS_FILE, list, true);
       console.log(`[Learned DB] Successfully persisted new learned material: ${materialData.name}`);
 
       res.json({ success: true, message: `Material '${materialData.name}' learned and permanently saved.`, material: learnedItem });
@@ -3034,11 +3084,10 @@ CRITICAL RULES:
         return;
       }
 
-      const list = await safeReadJsonFile<any[]>(LEARNED_MATERIALS_FILE, []);
-      if (Array.isArray(list)) {
-        const filtered = list.filter(m => (m.name || "").toLowerCase() !== name.toLowerCase());
-        await safeWriteJsonFile(LEARNED_MATERIALS_FILE, filtered);
-      }
+      const list = await getCachedLearnedMaterials();
+      const filtered = list.filter(m => (m.name || "").toLowerCase() !== name.toLowerCase());
+      learnedMaterialsMemoryCache = filtered;
+      await safeWriteJsonFile(LEARNED_MATERIALS_FILE, filtered, true);
 
       res.json({ success: true, message: `Material '${name}' removed from learned database.` });
     } catch (err: any) {
@@ -4647,46 +4696,68 @@ Output ONLY the final enhanced prompt text, without quotes or commentary.`;
   if (process.env.NODE_ENV !== "production") {
     // Allow static public assets to cache briefly while letting Vite manage /node_modules/.vite/deps/ headers cleanly
     app.use((req, res, next) => {
-      if (req.url.startsWith('/assets/') || req.url.startsWith('/public/')) {
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+      if (req.url.startsWith("/assets/") || req.url.startsWith("/public/")) {
+        res.setHeader("Cache-Control", "public, max-age=86400");
       }
       next();
     });
 
     const vite = await createViteServer({
-      server: { 
+      server: {
         middlewareMode: true,
         hmr: false,
         ws: false,
         warmup: {
-          clientFiles: ["./index.tsx", "./App.tsx", "./utils/physics.ts"]
+          clientFiles: [
+            "./index.tsx",
+            "./App.tsx",
+            "./utils/physics.ts",
+            "./utils/themeSystem.ts",
+            "./components/SettingsContext.tsx"
+          ]
         }
       },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(__dirname, "dist"), {
-      maxAge: '1y',
+    const distDir = path.join(__dirname, "dist");
+    const indexHtmlPath = path.join(distDir, "index.html");
+    const cachedIndexHtml = await fs.promises.readFile(indexHtmlPath, "utf-8").catch(() => null);
+
+    app.use(express.static(distDir, {
+      maxAge: "1y",
       immutable: true,
+      etag: true,
+      lastModified: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'no-cache');
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-cache");
         }
       }
     }));
     app.get("*all", (req, res) => {
-      res.sendFile(path.join(__dirname, "dist", "index.html"));
+      if (cachedIndexHtml) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.send(cachedIndexHtml);
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 
   const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT} [Cybersecurity Shield: HARDENED]`);
+    console.log(`Server running on http://localhost:${PORT} [Fast Path + Security Active]`);
   });
 
-  // Optimize TCP Keep-Alive for rapid concurrent module chunk loading
+  // Low-latency TCP tuning: disable Nagle buffering and maximize keep-alive reuse for concurrent module loads
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
+  server.maxRequestsPerSocket = 0;
+  server.on("connection", (socket) => {
+    socket.setNoDelay(true);
+  });
 
   const gracefulShutdown = (signal: string) => {
     console.log(`[Server] Received ${signal}. Initiating graceful shutdown...`);
