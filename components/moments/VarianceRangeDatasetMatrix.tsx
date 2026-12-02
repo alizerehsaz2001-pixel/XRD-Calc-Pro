@@ -1,14 +1,28 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { 
-  Database, Plus, Trash2, Check, AlertCircle, AlertTriangle, 
-  Sparkles, Wand2, Eye, EyeOff, Copy, RotateCcw, ArrowUpDown,
-  Download, FileText, CheckCircle2, ChevronDown, ChevronUp,
-  Sliders, Info, Activity, Layers, Scale, Play, Zap, FileSpreadsheet,
-  Table
+import {
+  Database,
+  Plus,
+  Trash2,
+  Check,
+  AlertTriangle,
+  Sparkles,
+  Wand2,
+  Eye,
+  EyeOff,
+  Copy,
+  ArrowUpDown,
+  Download,
+  FileText,
+  Sliders,
+  Play,
+  Table,
+  LayoutGrid
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MethodOfMomentsResult, MomentDataPoint } from '../../types';
+import { MethodOfMomentsResult } from '../../types';
 import { playSynthTone } from '../../utils/sound';
+import { useSettings } from '../SettingsContext';
+import { isDarkTheme } from '../../utils/themeSystem';
 
 export interface VarianceMatrixRow {
   id: string;
@@ -54,7 +68,7 @@ export const VARIANCE_REFERENCE_PRESETS = [
   },
   {
     name: 'Ultrafine Anatase TiO₂',
-    tag: 'High Surface Area Nanopowder',
+    tag: 'High Surface Area',
     twoTheta0: 25.28,
     wavelength: 1.54056,
     expectedSizeNm: 14.2,
@@ -64,7 +78,7 @@ export const VARIANCE_REFERENCE_PRESETS = [
   },
   {
     name: 'Cold-Worked Cu-Al Alloy',
-    tag: 'Heavy Microstrain Dominant',
+    tag: 'Microstrain Dominant',
     twoTheta0: 43.30,
     wavelength: 1.54056,
     expectedSizeNm: 68.0,
@@ -84,7 +98,7 @@ export const VARIANCE_REFERENCE_PRESETS = [
   },
   {
     name: 'Deformed 316L Stainless Steel',
-    tag: 'Planar Faults & Asymmetry',
+    tag: 'Planar Faults',
     twoTheta0: 50.75,
     wavelength: 1.54056,
     expectedSizeNm: 35.0,
@@ -105,7 +119,10 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   isReadOnly = false,
   className = ''
 }) => {
-  const [viewMode, setViewMode] = useState<'table' | 'text'>('table');
+  const { theme = 'light' } = useSettings();
+  const dark = isDarkTheme(theme);
+
+  const [viewMode, setViewMode] = useState<'table' | 'cards' | 'text'>('table');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [selectedPresetIndex, setSelectedPresetIndex] = useState<number | null>(null);
   const [showSynthesizer, setShowSynthesizer] = useState<boolean>(false);
@@ -113,9 +130,9 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   // Synthesizer controls
   const [targetSizeNm, setTargetSizeNm] = useState<number>(25);
   const [targetMicrostrain, setTargetMicrostrain] = useState<number>(0.002);
-  const [targetNoiseLevel, setTargetNoiseLevel] = useState<number>(1.5); // %
+  const [targetNoiseLevel, setTargetNoiseLevel] = useState<number>(1.0);
   const [targetNumRanges, setTargetNumRanges] = useState<number>(8);
-  const [targetMaxSigma, setTargetMaxSigma] = useState<number>(1.0);
+  const [targetBgBiasPct, setTargetBgBiasPct] = useState<number>(0);
 
   // Parse input string into matrix rows
   const matrixRows = useMemo<VarianceMatrixRow[]>(() => {
@@ -161,28 +178,33 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   }, [inputData]);
 
   // Serialize matrix rows back to text
-  const serializeRows = useCallback((rows: VarianceMatrixRow[]) => {
-    const text = rows.map(r => {
-      const prefix = r.excluded ? '# ' : '';
-      if (r.mu3Rad3 !== undefined && r.mu4Rad4 !== undefined) {
-        return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}, ${r.mu3Rad3.toExponential(4)}, ${r.mu4Rad4.toExponential(4)}`;
-      }
-      if (r.mu4Rad4 !== undefined) {
-        return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}, ${r.mu4Rad4.toExponential(4)}`;
-      }
-      return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}`;
-    }).join('\n');
-    onInputDataChange(text);
-  }, [onInputDataChange]);
+  const serializeRows = useCallback(
+    (rows: VarianceMatrixRow[]) => {
+      const text = rows
+        .map(r => {
+          const prefix = r.excluded ? '# ' : '';
+          if (r.mu3Rad3 !== undefined && r.mu4Rad4 !== undefined) {
+            return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}, ${r.mu3Rad3.toExponential(4)}, ${r.mu4Rad4.toExponential(4)}`;
+          }
+          if (r.mu4Rad4 !== undefined) {
+            return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}, ${r.mu4Rad4.toExponential(4)}`;
+          }
+          return `${prefix}${r.sigmaDeg.toFixed(3)}, ${r.varianceDeg2.toFixed(6)}`;
+        })
+        .join('\n');
+      onInputDataChange(text);
+    },
+    [onInputDataChange]
+  );
 
   const handleUpdateRow = (id: string, updates: Partial<VarianceMatrixRow>) => {
-    const updated = matrixRows.map(r => r.id === id ? { ...r, ...updates } : r);
+    const updated = matrixRows.map(r => (r.id === id ? { ...r, ...updates } : r));
     serializeRows(updated);
   };
 
   const handleToggleExclude = (id: string) => {
     playSynthTone('tick');
-    const updated = matrixRows.map(r => r.id === id ? { ...r, excluded: !r.excluded } : r);
+    const updated = matrixRows.map(r => (r.id === id ? { ...r, excluded: !r.excluded } : r));
     serializeRows(updated);
   };
 
@@ -195,8 +217,8 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   const handleAddRow = () => {
     playSynthTone('tick');
     const lastRow = matrixRows[matrixRows.length - 1];
-    const newSigma = lastRow ? parseFloat((lastRow.sigmaDeg + 0.15).toFixed(2)) : 0.20;
-    const newVar = lastRow ? parseFloat((lastRow.varianceDeg2 * 1.35).toFixed(6)) : 0.0020;
+    const newSigma = lastRow ? parseFloat((lastRow.sigmaDeg + 0.15).toFixed(2)) : 0.2;
+    const newVar = lastRow ? parseFloat((lastRow.varianceDeg2 * 1.3).toFixed(6)) : 0.002;
     const newRow: VarianceMatrixRow = {
       id: `row-${Date.now()}`,
       sigmaDeg: newSigma,
@@ -215,20 +237,10 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   const handlePruneOutliers = () => {
     if (!result || result.points.length < 4) return;
     playSynthTone('success');
-    const residuals = result.fittedPoints
-      .filter((p, idx) => !matrixRows[idx]?.excluded && p.residualDeg2 !== undefined)
-      .map(p => Math.abs(p.residualDeg2 || 0));
-    if (residuals.length === 0) return;
-    const meanRes = residuals.reduce((a, b) => a + b, 0) / residuals.length;
-    const stdRes = Math.sqrt(residuals.reduce((a, b) => a + Math.pow(b - meanRes, 2), 0) / residuals.length) || 1e-6;
-
     const updated = matrixRows.map((r, idx) => {
       const f = result.fittedPoints[idx];
-      if (f && f.residualDeg2 !== undefined) {
-        const zScore = Math.abs(f.residualDeg2 - meanRes) / stdRes;
-        if (zScore > 2.2) {
-          return { ...r, excluded: true };
-        }
+      if (f?.isOutlier) {
+        return { ...r, excluded: true };
       }
       return r;
     });
@@ -241,7 +253,7 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
     onInputDataChange(preset.data);
   };
 
-  // Generate synthetic variance parabola dataset
+  // Generate synthetic variance parabola dataset (with optional cubic background drift)
   const handleGenerateSynthetic = () => {
     playSynthTone('success');
     const DEG_TO_RAD = Math.PI / 180;
@@ -250,23 +262,26 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
     const cosTheta0 = Math.cos(theta0Rad);
     const tanTheta0 = Math.tan(theta0Rad);
 
-    // K1 = (shapeK * lambda) / (pi^2 * D_V_Ang * cos(theta0))
     const dVAng = targetSizeNm * 10;
     const k1Rad = (shapeK * wavelength) / (Math.PI * Math.PI * dVAng * cosTheta0);
-    // K2 = 4 * <e^2> * tan^2(theta0)
     const k2Rad = 4 * (targetMicrostrain * targetMicrostrain) * (tanTheta0 * tanTheta0);
-    const w0Rad = 0.00005; // tiny background intercept
+    const w0Rad = 0.00001;
+    const maxSigDeg = 1.1;
 
     const rows: VarianceMatrixRow[] = [];
-    const step = targetMaxSigma / targetNumRanges;
+    const step = maxSigDeg / targetNumRanges;
 
     for (let i = 1; i <= targetNumRanges; i++) {
       const sigDeg = parseFloat((i * step).toFixed(2));
       const sigRad = sigDeg * DEG_TO_RAD;
       const noise = (Math.random() - 0.5) * 2 * (targetNoiseLevel / 100);
-      const wRad2 = (w0Rad + k1Rad * sigRad + k2Rad * sigRad * sigRad) * (1 + noise);
+      const baseW = w0Rad + k1Rad * sigRad + k2Rad * sigRad * sigRad;
+      // Optional cubic background error term proportional to (sigma / sigma_max)^3
+      const cubicDrift = (targetBgBiasPct / 100) * baseW * Math.pow(sigDeg / maxSigDeg, 2);
+      const wRad2 = Math.max(1e-8, (baseW + cubicDrift) * (1 + noise));
       const wDeg2 = wRad2 * RAD_TO_DEG * RAD_TO_DEG;
-      const mu4Rad4 = 3 * wRad2 * wRad2; // Gaussian baseline kurtosis
+      const kurtosisFactor = targetMicrostrain < 0.0015 ? 3.8 : 3.2;
+      const mu4Rad4 = kurtosisFactor * wRad2 * wRad2;
 
       rows.push({
         id: `synth-${i}`,
@@ -294,21 +309,34 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
     return { isMonotonic: violations === 0, violations };
   }, [matrixRows]);
 
+  const outlierCount = useMemo(
+    () => (result ? result.fittedPoints.filter(f => f.isOutlier).length : 0),
+    [result]
+  );
+
   // Clipboard copy helpers
   const handleCopy = (format: 'csv' | 'latex' | 'python' | 'tsv') => {
     let output = '';
     const active = matrixRows.filter(r => !r.excluded);
 
     if (format === 'csv') {
-      output = "Range_Sigma_deg,Variance_W_deg2,Mu3_rad3,Mu4_rad4\n" +
+      output =
+        'Range_Sigma_deg,Variance_W_deg2,Mu3_rad3,Mu4_rad4\n' +
         active.map(r => `${r.sigmaDeg},${r.varianceDeg2},${r.mu3Rad3 ?? ''},${r.mu4Rad4 ?? ''}`).join('\n');
     } else if (format === 'tsv') {
-      output = "Range_Sigma_deg\tVariance_W_deg2\tMu3_rad3\tMu4_rad4\n" +
+      output =
+        'Range_Sigma_deg\tVariance_W_deg2\tMu3_rad3\tMu4_rad4\n' +
         active.map(r => `${r.sigmaDeg}\t${r.varianceDeg2}\t${r.mu3Rad3 ?? ''}\t${r.mu4Rad4 ?? ''}`).join('\n');
     } else if (format === 'latex') {
-      output = "\\begin{tabular}{cccc}\n\\toprule\n$\\sigma$ (deg) & $W(\\sigma)$ (deg$^2$) & $\\mu_3$ (rad$^3$) & $\\mu_4$ (rad$^4$) \\\\\n\\midrule\n" +
-        active.map(r => `${r.sigmaDeg.toFixed(2)} & ${r.varianceDeg2.toFixed(6)} & ${r.mu3Rad3 ? r.mu3Rad3.toExponential(2) : '-'} & ${r.mu4Rad4 ? r.mu4Rad4.toExponential(2) : '-'} \\\\`).join('\n') +
-        "\n\\bottomrule\n\\end{tabular}";
+      output =
+        '\\begin{tabular}{cccc}\n\\toprule\n$\\sigma$ (deg) & $W(\\sigma)$ (deg$^2$) & $\\mu_3$ (rad$^3$) & $\\mu_4$ (rad$^4$) \\\\\n\\midrule\n' +
+        active
+          .map(
+            r =>
+              `${r.sigmaDeg.toFixed(2)} & ${r.varianceDeg2.toFixed(6)} & ${r.mu3Rad3 ? r.mu3Rad3.toExponential(2) : '-'} & ${r.mu4Rad4 ? r.mu4Rad4.toExponential(2) : '-'} \\\\`
+          )
+          .join('\n') +
+        '\n\\bottomrule\n\\end{tabular}';
     } else if (format === 'python') {
       const sigmas = active.map(r => r.sigmaDeg).join(', ');
       const vars = active.map(r => r.varianceDeg2).join(', ');
@@ -322,129 +350,174 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
   };
 
   const handleDownloadCSV = () => {
-    const csvContent = "data:text/csv;charset=utf-8," + 
-      "Range_Sigma_deg,Variance_W_deg2,Mu3_rad3,Mu4_rad4,Excluded\n" +
-      matrixRows.map(r => `${r.sigmaDeg},${r.varianceDeg2},${r.mu3Rad3 ?? ''},${r.mu4Rad4 ?? ''},${r.excluded ? 'YES' : 'NO'}`).join('\n');
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      'Range_Sigma_deg,Variance_W_deg2,Mu3_rad3,Mu4_rad4,Excluded\n' +
+      matrixRows
+        .map(r => `${r.sigmaDeg},${r.varianceDeg2},${r.mu3Rad3 ?? ''},${r.mu4Rad4 ?? ''},${r.excluded ? 'YES' : 'NO'}`)
+        .join('\n');
     const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Variance_Range_Matrix_${twoTheta0.toFixed(1)}deg.csv`);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `Variance_Range_Matrix_${twoTheta0.toFixed(1)}deg.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     playSynthTone('success');
   };
 
-  const activePointsCount = matrixRows.filter(r => !r.excluded).length;
+  const activePointsCount = result?.activeCount ?? matrixRows.filter(r => !r.excluded).length;
+
+  const panelClass = dark
+    ? 'bg-slate-950/90 border-slate-800 text-slate-200'
+    : 'bg-white border-slate-200 text-slate-800';
+  const headerClass = dark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const cellBoxClass = dark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const inputClass = dark
+    ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-indigo-400'
+    : 'bg-white border-slate-300 text-slate-900 focus:border-indigo-600';
+  const btnGhost = dark
+    ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+    : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700';
 
   return (
-    <div className={`bg-[#0B0F19] rounded-md border border-slate-800 overflow-hidden text-slate-200 font-sans ${className}`}>
+    <div className={`rounded-md border overflow-hidden font-sans ${panelClass} ${className}`}>
       {/* Header Bar */}
-      <div className="px-4 py-3 border-b border-slate-800 bg-[#070A12] flex flex-wrap items-center justify-between gap-3">
+      <div className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3 ${headerClass}`}>
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
-            <Database className="w-4 h-4" />
-          </div>
+          <Database className={`w-4 h-4 ${dark ? 'text-indigo-400' : 'text-indigo-600'}`} />
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                Variance–Range Dataset Matrix
-              </h3>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">
-                W(σ) vs σ
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 font-mono">
+            <h3 className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+              Variance–Range Dataset Matrix
+            </h3>
+            <p className={`text-[11px] font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
               Progressive peak truncation limits σ = Δ(2θ)/2 &amp; 2nd/4th central moments
             </p>
           </div>
         </div>
 
-        {/* View Mode Switcher & Quick Actions */}
+        {/* View Mode Switcher & Synthesizer */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-[#0B0F19] p-1 rounded border border-slate-800 text-xs font-mono">
+          <div className={`flex items-center gap-1 p-1 rounded border text-xs font-mono ${dark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
             <button
               type="button"
-              onClick={() => { setViewMode('table'); playSynthTone('tick'); }}
-              className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
-                viewMode === 'table' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-bold' : 'text-slate-400 hover:text-white'
+              onClick={() => {
+                setViewMode('table');
+                playSynthTone('tick');
+              }}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewMode === 'table'
+                  ? dark
+                    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50 font-bold'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-300 font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Table className="w-3.5 h-3.5" />
-              <span>Spreadsheet Grid</span>
+              <span>Grid</span>
             </button>
             <button
               type="button"
-              onClick={() => { setViewMode('text'); playSynthTone('tick'); }}
-              className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
-                viewMode === 'text' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-bold' : 'text-slate-400 hover:text-white'
+              onClick={() => {
+                setViewMode('cards');
+                playSynthTone('tick');
+              }}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewMode === 'cards'
+                  ? dark
+                    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50 font-bold'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-300 font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('text');
+                playSynthTone('tick');
+              }}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                viewMode === 'text'
+                  ? dark
+                    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50 font-bold'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-300 font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Raw Text Editor</span>
+              <span>Raw CSV</span>
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setShowSynthesizer(!showSynthesizer)}
-            className="px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 rounded text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Synthesize ideal variance-range parabola data from target size and strain"
+            className={`px-3 py-1.5 rounded text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+              showSynthesizer
+                ? dark
+                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                  : 'bg-indigo-600 border-indigo-700 text-white'
+                : dark
+                  ? 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/40 text-indigo-200'
+                  : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-800'
+            }`}
           >
             <Wand2 className="w-3.5 h-3.5" />
-            <span>Parabola Synthesizer</span>
+            <span>Synthesizer</span>
           </button>
         </div>
       </div>
 
       {/* Live Regression & Monotonicity Diagnostics HUD */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 p-3 bg-[#070A12]/80 border-b border-slate-800 font-mono text-xs tabular-nums">
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">Active Range Cuts</span>
-          <div className="flex items-center gap-1.5 font-bold text-white">
-            <span className="text-indigo-400">{activePointsCount}</span>
-            <span className="text-slate-600">/</span>
-            <span>{matrixRows.length} cuts</span>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 p-3 border-b font-mono text-xs tabular-nums ${headerClass}`}>
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Fit Cuts</span>
+          <div className="font-bold">
+            <span className={dark ? 'text-indigo-300' : 'text-indigo-700'}>{activePointsCount}</span>
+            <span className="opacity-50"> / {matrixRows.length}</span>
           </div>
         </div>
 
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">Wilson Fit R²</span>
-          <div className="font-bold text-emerald-400">
-            {result ? result.rSquared.toFixed(5) : '—'}
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Adj. R²</span>
+          <div className={`font-bold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+            {result ? (result.adjustedRSquared ?? result.rSquared).toFixed(5) : '—'}
           </div>
         </div>
 
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">Volume Size D_V</span>
-          <div className="font-bold text-cyan-300">
-            {result && result.sizeNm > 0 ? `${result.sizeNm.toFixed(2)} nm` : '—'}
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>RMSE (deg²)</span>
+          <div className={`font-bold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
+            {result?.rmseDeg2 !== undefined ? result.rmseDeg2.toExponential(2) : '—'}
           </div>
         </div>
 
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">RMS Microstrain</span>
-          <div className="font-bold text-amber-300">
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Volume Size D_V</span>
+          <div className={`font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+            {result && result.sizeNm > 0 ? `${result.sizeNm.toFixed(1)} nm` : '—'}
+          </div>
+        </div>
+
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>RMS Microstrain</span>
+          <div className={`font-bold ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
             {result ? `${(result.rmsStrain * 100).toFixed(3)}%` : '—'}
           </div>
         </div>
 
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">Linear Slope K₁</span>
-          <div className="font-bold text-indigo-300">
-            {result ? result.slopeK1.toExponential(3) : '—'}
-          </div>
-        </div>
-
-        <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-          <span className="text-[9px] text-slate-500 uppercase block">Monotonicity</span>
+        <div className={`p-2 rounded border ${panelClass}`}>
+          <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Monotonicity</span>
           <div>
             {monotonicityCheck.isMonotonic ? (
-              <span className="text-emerald-400 font-bold flex items-center gap-1 text-[11px]">
-                <Check className="w-3 h-3" /> Monotonic W(σ)
+              <span className={`font-bold flex items-center gap-1 text-[11px] ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                <Check className="w-3 h-3" /> Strictly Incr.
               </span>
             ) : (
-              <span className="text-rose-400 font-bold flex items-center gap-1 text-[11px]" title={`${monotonicityCheck.violations} non-monotonic drops detected`}>
+              <span className={`font-bold flex items-center gap-1 text-[11px] ${dark ? 'text-rose-400' : 'text-rose-700'}`}>
                 <AlertTriangle className="w-3 h-3" /> {monotonicityCheck.violations} Drops
               </span>
             )}
@@ -459,27 +532,27 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-b border-indigo-500/30 bg-indigo-950/20 p-4 space-y-4"
+            className={`overflow-hidden border-b p-4 space-y-3 ${dark ? 'bg-slate-900/90 border-slate-800' : 'bg-indigo-50/60 border-indigo-200'}`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5 font-mono">
-                <Wand2 className="w-4 h-4 text-indigo-400" />
-                Forward Physical Variance Parabola Synthesizer
+              <span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 font-mono ${dark ? 'text-indigo-300' : 'text-indigo-800'}`}>
+                <Wand2 className="w-4 h-4" />
+                Forward Variance–Range Parabola Synthesizer
               </span>
               <button
                 type="button"
                 onClick={() => setShowSynthesizer(false)}
-                className="text-xs text-slate-400 hover:text-white"
+                className={`text-xs font-mono cursor-pointer ${dark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`}
               >
                 Close
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
-              <div className="bg-black/40 p-3 rounded-xl border border-white/10 space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs font-mono tabular-nums">
+              <div className={`p-2.5 rounded border space-y-1 ${panelClass}`}>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Target Size D:</span>
-                  <span className="text-sky-300 font-bold">{targetSizeNm} nm</span>
+                  <span className="opacity-70">Size D_V:</span>
+                  <span className="font-bold">{targetSizeNm} nm</span>
                 </div>
                 <input
                   type="range"
@@ -488,14 +561,14 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                   step="1"
                   value={targetSizeNm}
                   onChange={(e) => setTargetSizeNm(parseFloat(e.target.value))}
-                  className="w-full accent-sky-400"
+                  className="w-full accent-indigo-600"
                 />
               </div>
 
-              <div className="bg-black/40 p-3 rounded-xl border border-white/10 space-y-1">
+              <div className={`p-2.5 rounded border space-y-1 ${panelClass}`}>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Target Microstrain:</span>
-                  <span className="text-amber-300 font-bold">{(targetMicrostrain * 100).toFixed(3)}%</span>
+                  <span className="opacity-70">Strain ε:</span>
+                  <span className="font-bold">{(targetMicrostrain * 100).toFixed(3)}%</span>
                 </div>
                 <input
                   type="range"
@@ -504,14 +577,14 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                   step="0.0002"
                   value={targetMicrostrain}
                   onChange={(e) => setTargetMicrostrain(parseFloat(e.target.value))}
-                  className="w-full accent-amber-400"
+                  className="w-full accent-indigo-600"
                 />
               </div>
 
-              <div className="bg-black/40 p-3 rounded-xl border border-white/10 space-y-1">
+              <div className={`p-2.5 rounded border space-y-1 ${panelClass}`}>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Noise Level:</span>
-                  <span className="text-purple-300 font-bold">{targetNoiseLevel}%</span>
+                  <span className="opacity-70">Noise:</span>
+                  <span className="font-bold">{targetNoiseLevel}%</span>
                 </div>
                 <input
                   type="range"
@@ -520,14 +593,30 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                   step="0.5"
                   value={targetNoiseLevel}
                   onChange={(e) => setTargetNoiseLevel(parseFloat(e.target.value))}
-                  className="w-full accent-purple-400"
+                  className="w-full accent-indigo-600"
                 />
               </div>
 
-              <div className="bg-black/40 p-3 rounded-xl border border-white/10 space-y-1">
+              <div className={`p-2.5 rounded border space-y-1 ${panelClass}`}>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Range Cuts:</span>
-                  <span className="text-emerald-300 font-bold">{targetNumRanges}</span>
+                  <span className="opacity-70">Bg Drift:</span>
+                  <span className="font-bold">{targetBgBiasPct > 0 ? `+${targetBgBiasPct}%` : `${targetBgBiasPct}%`}</span>
+                </div>
+                <input
+                  type="range"
+                  min="-15"
+                  max="15"
+                  step="1"
+                  value={targetBgBiasPct}
+                  onChange={(e) => setTargetBgBiasPct(parseInt(e.target.value, 10))}
+                  className="w-full accent-indigo-600"
+                />
+              </div>
+
+              <div className={`p-2.5 rounded border space-y-1 ${panelClass}`}>
+                <div className="flex justify-between">
+                  <span className="opacity-70">Cuts (N):</span>
+                  <span className="font-bold">{targetNumRanges}</span>
                 </div>
                 <input
                   type="range"
@@ -535,8 +624,8 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                   max="15"
                   step="1"
                   value={targetNumRanges}
-                  onChange={(e) => setTargetNumRanges(parseInt(e.target.value))}
-                  className="w-full accent-emerald-400"
+                  onChange={(e) => setTargetNumRanges(parseInt(e.target.value, 10))}
+                  className="w-full accent-indigo-600"
                 />
               </div>
 
@@ -544,10 +633,10 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                 <button
                   type="button"
                   onClick={handleGenerateSynthetic}
-                  className="w-full py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-bold shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Synthesize Matrix</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Synthesize</span>
                 </button>
               </div>
             </div>
@@ -555,226 +644,327 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
         )}
       </AnimatePresence>
 
-      {/* Main Content: Spreadsheet View or Raw Text Editor */}
-      <div className="p-4 sm:p-5 space-y-4">
-        {viewMode === 'table' ? (
-          <div className="space-y-3">
-            {/* Table Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-              <div className="flex flex-wrap items-center gap-1.5">
+      {/* Main Content */}
+      <div className="p-4 space-y-4">
+        {/* Toolbar */}
+        {viewMode !== 'text' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleAddRow}
+                disabled={isReadOnly}
+                className={`px-3 py-1.5 rounded font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                  dark
+                    ? 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-500/40 text-indigo-200'
+                    : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-800'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Cut</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSortBySigma}
+                className={`px-2.5 py-1.5 rounded flex items-center gap-1 transition-colors cursor-pointer border ${btnGhost}`}
+                title="Sort rows by range cutoff sigma ascending"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                <span>Sort σ</span>
+              </button>
+
+              {result && outlierCount > 0 && (
                 <button
                   type="button"
-                  onClick={handleAddRow}
-                  className="px-3 py-1.5 bg-purple-950/60 hover:bg-purple-900/80 border border-purple-500/40 text-purple-300 rounded-xl font-bold flex items-center gap-1 transition-all cursor-pointer"
+                  onClick={handlePruneOutliers}
+                  className={`px-2.5 py-1.5 rounded flex items-center gap-1 transition-colors cursor-pointer border font-semibold ${
+                    dark
+                      ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                      : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
+                  }`}
+                  title="Exclude range cuts with |z-score| > 2.2"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Range Cut</span>
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Prune {outlierCount} Outlier{outlierCount > 1 ? 's' : ''}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={handleSortBySigma}
-                  className="px-2.5 py-1.5 bg-black/40 hover:bg-white/10 border border-white/10 text-slate-300 rounded-xl flex items-center gap-1 transition-all cursor-pointer"
-                  title="Sort rows by range cutoff sigma ascending"
-                >
-                  <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Sort by σ</span>
-                </button>
-
-                {result && (
-                  <button
-                    type="button"
-                    onClick={handlePruneOutliers}
-                    className="px-2.5 py-1.5 bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/40 text-amber-300 rounded-xl flex items-center gap-1 transition-all cursor-pointer"
-                    title="Automatically exclude points with high regression residuals (|z| > 2.2)"
-                  >
-                    <Sliders className="w-3.5 h-3.5" />
-                    <span>Prune Outliers</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                <span>Centroid 2θ₀: <strong className="text-white">{twoTheta0.toFixed(2)}°</strong></span>
-                <span className="text-slate-600">|</span>
-                <span>Wavelength: <strong className="text-indigo-300">{wavelength} Å</strong></span>
-              </div>
+              )}
             </div>
 
-            {/* Matrix Spreadsheet Table */}
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/60 shadow-inner">
-              <table className="w-full text-left border-collapse text-xs font-mono">
-                <thead>
-                  <tr className="border-b border-white/10 text-slate-400 bg-slate-900/80">
-                    <th className="p-3 w-10 text-center">Active</th>
-                    <th className="p-3">Range Limit σ (deg)</th>
-                    <th className="p-3">Profile Variance W (deg²)</th>
-                    <th className="p-3 text-slate-400">Reduced W/σ (deg)</th>
-                    <th className="p-3 text-slate-400">4th Moment μ₄ (rad⁴)</th>
-                    <th className="p-3 text-slate-400">Kurtosis β₂</th>
-                    <th className="p-3 text-slate-400">Fitted W (deg²)</th>
-                    <th className="p-3 text-slate-400">Residual ΔW</th>
-                    <th className="p-3 w-12 text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5 text-slate-300">
-                  {matrixRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="p-8 text-center text-slate-500">
-                        No variance points in matrix. Click &quot;Add Range Cut&quot; or select a material preset below.
-                      </td>
-                    </tr>
-                  ) : (
-                    matrixRows.map((row, idx) => {
-                      const f = result?.fittedPoints[idx];
-                      const reducedW = row.sigmaDeg > 0 ? (row.varianceDeg2 / row.sigmaDeg) : 0;
-                      const DEG_TO_RAD = Math.PI / 180;
-                      const wRad2 = row.varianceDeg2 * DEG_TO_RAD * DEG_TO_RAD;
-                      const kurtosis = row.mu4Rad4 && wRad2 > 0 ? (row.mu4Rad4 / (wRad2 * wRad2)) : 3.0;
-
-                      return (
-                        <tr 
-                          key={row.id}
-                          className={`transition-colors ${
-                            row.excluded ? 'bg-rose-950/10 opacity-45' : 'hover:bg-white/5'
-                          }`}
-                        >
-                          {/* Toggle Exclude */}
-                          <td className="p-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleExclude(row.id)}
-                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                row.excluded
-                                  ? 'bg-rose-950/60 border-rose-500/50 text-rose-400'
-                                  : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-400'
-                              }`}
-                              title={row.excluded ? "Include in regression fit" : "Exclude point from regression fit"}
-                            >
-                              {row.excluded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
-                          </td>
-
-                          {/* Range Sigma (deg) Input */}
-                          <td className="p-2">
-                            <div className="relative">
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                value={row.sigmaDeg}
-                                onChange={(e) => handleUpdateRow(row.id, { sigmaDeg: parseFloat(e.target.value) || 0 })}
-                                disabled={isReadOnly}
-                                className="w-24 px-2 py-1 bg-black/70 border border-white/10 rounded-lg text-white font-bold outline-none focus:border-purple-500 shadow-inner"
-                              />
-                              <span className="text-[10px] text-slate-500 ml-1.5">
-                                ({(row.sigmaDeg * DEG_TO_RAD).toFixed(4)} rad)
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* Profile Variance W (deg^2) Input */}
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              step="0.0001"
-                              min="0"
-                              value={row.varianceDeg2}
-                              onChange={(e) => handleUpdateRow(row.id, { varianceDeg2: parseFloat(e.target.value) || 0 })}
-                              disabled={isReadOnly}
-                              className="w-28 px-2 py-1 bg-black/70 border border-white/10 rounded-lg text-purple-300 font-bold outline-none focus:border-purple-500 shadow-inner"
-                            />
-                          </td>
-
-                          {/* Reduced Variance W/sigma */}
-                          <td className="p-2 text-sky-300 font-medium">
-                            {reducedW.toFixed(5)}
-                          </td>
-
-                          {/* 4th Moment mu4 Input */}
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              step="0.000001"
-                              value={row.mu4Rad4 !== undefined ? row.mu4Rad4 : ''}
-                              placeholder="Auto/Opt"
-                              onChange={(e) => handleUpdateRow(row.id, { mu4Rad4: e.target.value ? parseFloat(e.target.value) : undefined })}
-                              disabled={isReadOnly}
-                              className="w-28 px-2 py-1 bg-black/70 border border-white/10 rounded-lg text-slate-300 font-mono text-[11px] outline-none focus:border-purple-500 shadow-inner"
-                            />
-                          </td>
-
-                          {/* Kurtosis beta_2 */}
-                          <td className="p-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
-                              kurtosis > 3.5 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20' : 'text-slate-400'
-                            }`}>
-                              {kurtosis.toFixed(2)}
-                            </span>
-                          </td>
-
-                          {/* Fitted W */}
-                          <td className="p-2 text-emerald-300 font-medium">
-                            {f ? f.fittedWDeg2.toFixed(6) : '—'}
-                          </td>
-
-                          {/* Residual Delta W */}
-                          <td className="p-2">
-                            {f && f.residualDeg2 !== undefined ? (
-                              <span className={`font-mono text-[11px] ${
-                                Math.abs(f.residualDeg2) < 0.0001 ? 'text-emerald-400' : 'text-amber-300'
-                              }`}>
-                                {f.residualDeg2.toExponential(2)}
-                              </span>
-                            ) : '—'}
-                          </td>
-
-                          {/* Row Delete Action */}
-                          <td className="p-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRow(row.id)}
-                              disabled={isReadOnly || matrixRows.length <= 3}
-                              className="p-1 text-slate-500 hover:text-rose-400 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                              title="Delete this row"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+            <div className={`flex items-center gap-2 text-[11px] tabular-nums ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              <span>2θ₀ = <strong>{twoTheta0.toFixed(2)}°</strong></span>
+              <span className="opacity-40">|</span>
+              <span>λ = <strong>{wavelength} Å</strong></span>
             </div>
           </div>
-        ) : (
-          /* Raw Text Editor View */
-          <div className="space-y-3">
-            <div className="flex justify-between items-center text-xs font-mono text-slate-400">
+        )}
+
+        {/* VIEW 1: SPREADSHEET GRID */}
+        {viewMode === 'table' && (
+          <div className={`overflow-x-auto rounded border ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+            <table className="w-full text-left border-collapse text-xs font-mono tabular-nums">
+              <thead>
+                <tr className={`border-b ${dark ? 'border-slate-800 text-slate-400 bg-slate-900/90' : 'border-slate-200 text-slate-600 bg-slate-50'}`}>
+                  <th className="p-2.5 w-10 text-center">Use</th>
+                  <th className="p-2.5">Cutoff σ (°)</th>
+                  <th className="p-2.5">Variance W (deg²)</th>
+                  <th className="p-2.5">W/σ (deg)</th>
+                  <th className="p-2.5">q (nm⁻¹)</th>
+                  <th className="p-2.5">μ₄ (rad⁴)</th>
+                  <th className="p-2.5">β₂</th>
+                  <th className="p-2.5">Fitted W</th>
+                  <th className="p-2.5">z-Resid</th>
+                  <th className="p-2.5 w-10 text-center">Del</th>
+                </tr>
+              </thead>
+              <tbody className={`divide-y ${dark ? 'divide-slate-800/80 text-slate-200' : 'divide-slate-200 text-slate-800'}`}>
+                {matrixRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center opacity-60">
+                      No variance points in matrix. Click &quot;Add Cut&quot; or select a material benchmark below.
+                    </td>
+                  </tr>
+                ) : (
+                  matrixRows.map((row, idx) => {
+                    const p = result?.points[idx];
+                    const f = result?.fittedPoints[idx];
+                    const reducedW = row.sigmaDeg > 0 ? row.varianceDeg2 / row.sigmaDeg : 0;
+                    const DEG_TO_RAD = Math.PI / 180;
+                    const wRad2 = row.varianceDeg2 * DEG_TO_RAD * DEG_TO_RAD;
+                    const kurtosis = row.mu4Rad4 && wRad2 > 0 ? row.mu4Rad4 / (wRad2 * wRad2) : 3.0;
+                    const isOutOfWin = Boolean(f?.outOfWindow);
+                    const isInactive = Boolean(row.excluded || isOutOfWin);
+
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`transition-colors ${
+                          isInactive
+                            ? dark
+                              ? 'bg-slate-900/40 opacity-50'
+                              : 'bg-slate-100/70 opacity-55'
+                            : f?.isOutlier
+                              ? dark
+                                ? 'bg-amber-950/20'
+                                : 'bg-amber-50/70'
+                              : dark
+                                ? 'hover:bg-slate-900/50'
+                                : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="p-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleExclude(row.id)}
+                            className={`p-1 rounded border transition-colors cursor-pointer ${
+                              row.excluded
+                                ? dark
+                                  ? 'bg-rose-950/60 border-rose-500/40 text-rose-400'
+                                  : 'bg-rose-50 border-rose-300 text-rose-700'
+                                : dark
+                                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
+                                  : 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            }`}
+                            title={row.excluded ? 'Include in regression fit' : 'Exclude from regression fit'}
+                          >
+                            {row.excluded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </td>
+
+                        <td className="p-2">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              value={row.sigmaDeg}
+                              onChange={(e) => handleUpdateRow(row.id, { sigmaDeg: parseFloat(e.target.value) || 0 })}
+                              disabled={isReadOnly}
+                              className={`w-20 px-2 py-1 border rounded font-bold outline-none ${inputClass}`}
+                            />
+                            {isOutOfWin && (
+                              <span className={`text-[9px] font-bold uppercase ${dark ? 'text-amber-400' : 'text-amber-700'}`} title="Outside active σ fit window">
+                                WIN
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="0.0001"
+                            min="0"
+                            value={row.varianceDeg2}
+                            onChange={(e) => handleUpdateRow(row.id, { varianceDeg2: parseFloat(e.target.value) || 0 })}
+                            disabled={isReadOnly}
+                            className={`w-24 px-2 py-1 border rounded font-bold outline-none ${inputClass}`}
+                          />
+                        </td>
+
+                        <td className={`p-2 font-medium ${dark ? 'text-sky-300' : 'text-sky-700'}`}>
+                          {reducedW.toFixed(5)}
+                        </td>
+
+                        <td className={`p-2 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                          {p?.qNmInv !== undefined ? p.qNmInv.toFixed(3) : '—'}
+                        </td>
+
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="0.000001"
+                            value={row.mu4Rad4 !== undefined ? row.mu4Rad4 : ''}
+                            placeholder="Opt"
+                            onChange={(e) =>
+                              handleUpdateRow(row.id, { mu4Rad4: e.target.value ? parseFloat(e.target.value) : undefined })
+                            }
+                            disabled={isReadOnly}
+                            className={`w-24 px-2 py-1 border rounded text-[11px] outline-none ${inputClass}`}
+                          />
+                        </td>
+
+                        <td className="p-2">
+                          <span
+                            className={`font-bold ${
+                              kurtosis > 3.5
+                                ? dark
+                                  ? 'text-amber-300'
+                                  : 'text-amber-700'
+                                : dark
+                                  ? 'text-slate-400'
+                                  : 'text-slate-600'
+                            }`}
+                          >
+                            {kurtosis.toFixed(2)}
+                          </span>
+                        </td>
+
+                        <td className={`p-2 font-medium ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                          {f ? f.fittedWDeg2.toFixed(6) : '—'}
+                        </td>
+
+                        <td className="p-2">
+                          {f && f.stdResidual !== undefined ? (
+                            <span
+                              className={`font-bold ${
+                                f.isOutlier
+                                  ? dark
+                                    ? 'text-rose-400'
+                                    : 'text-rose-700'
+                                  : Math.abs(f.stdResidual) < 1.2
+                                    ? dark
+                                      ? 'text-emerald-400'
+                                      : 'text-emerald-700'
+                                    : dark
+                                      ? 'text-amber-300'
+                                      : 'text-amber-700'
+                              }`}
+                              title={`Residual ΔW = ${f.residualDeg2?.toExponential(2)} deg²`}
+                            >
+                              {f.stdResidual >= 0 ? '+' : ''}
+                              {f.stdResidual.toFixed(2)}σ
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+
+                        <td className="p-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRow(row.id)}
+                            disabled={isReadOnly || matrixRows.length <= 3}
+                            className="p-1 opacity-60 hover:opacity-100 hover:text-rose-500 disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+                            title="Delete row"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* VIEW 2: SUMMARY CARDS */}
+        {viewMode === 'cards' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 font-mono text-xs tabular-nums">
+            {matrixRows.map((row, idx) => {
+              const p = result?.points[idx];
+              const f = result?.fittedPoints[idx];
+              const isInactive = Boolean(row.excluded || f?.outOfWindow);
+              return (
+                <div
+                  key={row.id}
+                  className={`p-3 rounded border space-y-2 ${cellBoxClass} ${isInactive ? 'opacity-50' : ''}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">
+                      σ = {row.sigmaDeg.toFixed(2)}° <span className="opacity-60 text-[10px]">(q = {p?.qNmInv?.toFixed(3) ?? '—'} nm⁻¹)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleExclude(row.id)}
+                      className={`text-[10px] px-1.5 py-0.5 rounded border cursor-pointer ${btnGhost}`}
+                    >
+                      {row.excluded ? 'Excluded' : f?.outOfWindow ? 'Out of Win' : 'Active'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <div>
+                      <span className="block text-[9px] opacity-60">W(σ) obs</span>
+                      <span className="font-bold">{row.varianceDeg2.toFixed(5)} deg²</span>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] opacity-60">W(σ) fit</span>
+                      <span className="font-bold">{f ? f.fittedWDeg2.toFixed(5) : '—'} deg²</span>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] opacity-60">v₂(q)</span>
+                      <span>{p?.v2NmInv2 !== undefined ? p.v2NmInv2.toExponential(2) : '—'}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] opacity-60">z-Residual</span>
+                      <span className={f?.isOutlier ? 'text-rose-500 font-bold' : ''}>
+                        {f?.stdResidual !== undefined ? `${f.stdResidual >= 0 ? '+' : ''}${f.stdResidual.toFixed(2)}σ` : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* VIEW 3: RAW TEXT EDITOR */}
+        {viewMode === 'text' && (
+          <div className="space-y-2.5">
+            <div className={`flex flex-wrap justify-between items-center text-xs font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
               <span>Format: <code>Range_σ [deg], Variance_W [deg²], μ₃ [rad³] (opt), μ₄ [rad⁴] (opt)</code></span>
-              <span>Use prefix <code>#</code> or <code>!</code> to exclude lines</span>
+              <span>Prefix <code>#</code> or <code>!</code> to exclude</span>
             </div>
             <textarea
-              rows={10}
+              rows={9}
               value={inputData}
               onChange={(e) => onInputDataChange(e.target.value)}
-              placeholder="0.20, 0.00182, 0.000009\n0.35, 0.00395, 0.000038\n0.50, 0.00612, 0.000088\n0.65, 0.00862, 0.000168"
+              placeholder="0.20, 0.00182, 0.000009"
               spellCheck={false}
-              className="w-full p-4 bg-black/80 text-purple-300 font-mono text-xs border border-white/10 rounded-xl outline-none focus:border-purple-500/50 hover:border-white/20 transition-all custom-scrollbar leading-relaxed shadow-inner"
+              className={`w-full p-3.5 font-mono text-xs border rounded outline-none leading-relaxed ${inputClass}`}
             />
           </div>
         )}
 
-        {/* Pre-set Material Benchmark Library */}
-        <div className="pt-3 border-t border-white/10 space-y-2.5">
+        {/* Preset Material Benchmark Library */}
+        <div className={`pt-3 border-t space-y-2.5 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5 font-mono">
-              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-              NIST & Nanomaterial Benchmark Library
+            <span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 font-mono ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+              <Sparkles className="w-3.5 h-3.5" />
+              NIST &amp; Nanomaterial Benchmark Library
             </span>
-            <span className="text-[10px] text-slate-500 font-mono">1-Click Loading</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -785,21 +975,23 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
                   key={preset.name}
                   type="button"
                   onClick={() => handleLoadPreset(preset, pIdx)}
-                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer relative overflow-hidden group/preset ${
+                  className={`p-2.5 rounded border text-left transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-purple-950/60 border-purple-500 shadow-md shadow-purple-500/10'
-                      : 'bg-black/40 border-white/5 hover:border-white/20 hover:bg-slate-900/60'
+                      ? dark
+                        ? 'bg-indigo-500/15 border-indigo-400 text-slate-100'
+                        : 'bg-indigo-50 border-indigo-500 text-slate-900'
+                      : dark
+                        ? 'bg-slate-900/60 border-slate-800 hover:border-slate-600 text-slate-200'
+                        : 'bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-white group-hover/preset:text-purple-300 transition-colors truncate">
-                      {preset.name}
-                    </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-mono shrink-0 ml-1">
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                    <span className="text-xs font-bold truncate">{preset.name}</span>
+                    <span className={`text-[10px] font-mono shrink-0 ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                       {preset.tag}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed font-sans">
+                  <p className={`text-[10px] line-clamp-2 leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                     {preset.desc}
                   </p>
                 </button>
@@ -808,49 +1000,32 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
           </div>
         </div>
 
-        {/* Export & Copy Footer Bar */}
-        <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+        {/* Export Footer */}
+        <div className={`pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs font-mono ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-slate-500 text-[10px] uppercase font-bold mr-1">Export:</span>
-            <button
-              type="button"
-              onClick={() => handleCopy('csv')}
-              className="px-2.5 py-1 bg-black/40 hover:bg-white/10 border border-white/10 text-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              {copiedKey === 'csv' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
-              <span>CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopy('tsv')}
-              className="px-2.5 py-1 bg-black/40 hover:bg-white/10 border border-white/10 text-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              {copiedKey === 'tsv' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
-              <span>TSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopy('latex')}
-              className="px-2.5 py-1 bg-black/40 hover:bg-white/10 border border-white/10 text-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              {copiedKey === 'latex' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
-              <span>LaTeX</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopy('python')}
-              className="px-2.5 py-1 bg-black/40 hover:bg-white/10 border border-white/10 text-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              {copiedKey === 'python' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
-              <span>NumPy</span>
-            </button>
+            <span className="opacity-60 text-[10px] uppercase font-bold mr-1">Export:</span>
+            {(['csv', 'tsv', 'latex', 'python'] as const).map(fmt => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => handleCopy(fmt)}
+                className={`px-2.5 py-1 rounded border transition-colors flex items-center gap-1 cursor-pointer ${btnGhost}`}
+              >
+                {copiedKey === fmt ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 opacity-60" />}
+                <span>{fmt === 'python' ? 'NumPy' : fmt.toUpperCase()}</span>
+              </button>
+            ))}
             <button
               type="button"
               onClick={handleDownloadCSV}
-              className="px-2.5 py-1 bg-purple-950/60 hover:bg-purple-900/80 border border-purple-500/40 text-purple-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold"
+              className={`px-2.5 py-1 rounded border transition-colors flex items-center gap-1 cursor-pointer font-semibold ${
+                dark
+                  ? 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-500/40 text-indigo-200'
+                  : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-800'
+              }`}
             >
               <Download className="w-3 h-3" />
-              <span>Download File</span>
+              <span>Download CSV</span>
             </button>
           </div>
 
@@ -858,10 +1033,10 @@ export const VarianceRangeDatasetMatrix: React.FC<VarianceRangeDatasetMatrixProp
             <button
               type="button"
               onClick={onTriggerCalculate}
-              className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold rounded-xl shadow-lg shadow-purple-500/20 flex items-center gap-2 transition-all cursor-pointer"
+              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Run Wilson Regression</span>
+              <span>Run Regression</span>
             </button>
           )}
         </div>

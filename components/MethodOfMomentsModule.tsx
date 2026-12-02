@@ -3,7 +3,8 @@ import { useCustomMaterialApply } from './CustomMaterialContext';
 import { playSynthTone } from '../utils/sound';
 import { useSettings, convertLength, convertToAngstrom } from './SettingsContext';
 import { parseMomentInput, calculateMethodOfMoments, integrateRawPeakMoments, RawPeakMomentsResult } from '../utils/physics';
-import { MethodOfMomentsResult } from '../types';
+import { MethodOfMomentsResult, MomentRegressionMode } from '../types';
+import { COLOR_VISION_MODES, getThemeSpec, isDarkTheme } from '../utils/themeSystem';
 import { ScientificMathControl } from './ScientificMathControl';
 import {
   ComposedChart,
@@ -17,7 +18,10 @@ import {
   Scatter,
   Legend,
   ReferenceLine,
-  Area
+  Area,
+  BarChart,
+  Bar,
+  Cell
 } from 'recharts';
 import {
   Info,
@@ -35,9 +39,11 @@ import {
   Zap,
   Check,
   ArrowRight,
-  Gauge,
   Crosshair,
-  Grid
+  Grid,
+  AlertTriangle,
+  RotateCcw,
+  Layers
 } from 'lucide-react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -141,7 +147,33 @@ const RAW_SCAN_SAMPLE = `# 2Theta [deg], Intensity [counts]
 29.60 118`;
 
 export const MethodOfMomentsModule: React.FC = () => {
-  const { lengthUnit = 'Å' } = useSettings();
+  const { lengthUnit = 'Å', theme = 'light', colorVisionMode = 'normal' } = useSettings();
+  const dark = isDarkTheme(theme);
+  const spec = getThemeSpec(theme);
+  const cvdSwatches = useMemo(
+    () => (COLOR_VISION_MODES.find(m => m.id === colorVisionMode) || COLOR_VISION_MODES[0]).swatches,
+    [colorVisionMode]
+  );
+
+  // Theme & CVD-aware chart color palette
+  const chartColors = useMemo(() => {
+    const isNormal = colorVisionMode === 'normal';
+    return {
+      obs: isNormal ? (dark ? '#60a5fa' : '#2563eb') : cvdSwatches[0],
+      fit: isNormal ? (dark ? '#c084fc' : '#6d28d9') : cvdSwatches[1],
+      linear: isNormal ? (dark ? '#38bdf8' : '#0284c7') : cvdSwatches[2],
+      strain: isNormal ? (dark ? '#f59e0b' : '#b45309') : cvdSwatches[1],
+      emerald: isNormal ? (dark ? '#34d399' : '#047857') : cvdSwatches[0],
+      danger: dark ? '#f87171' : '#dc2626',
+      muted: dark ? '#64748b' : '#94a3b8',
+      grid: dark ? '#1e293b' : '#e2e8f0',
+      axis: dark ? '#94a3b8' : '#475569',
+      tooltipBg: spec.tokens.surface,
+      tooltipBorder: spec.tokens.border,
+      tooltipText: spec.tokens.textPrimary
+    };
+  }, [colorVisionMode, cvdSwatches, dark, spec]);
+
   const [wavelength, setWavelength] = useState<number>(1.54056);
   const [twoTheta0, setTwoTheta0] = useState<number>(28.55);
   const [instrumentalMode, setInstrumentalMode] = useState<'constant' | 'caglioti'>('constant');
@@ -157,20 +189,28 @@ export const MethodOfMomentsModule: React.FC = () => {
   const [burgersVectorNm, setBurgersVectorNm] = useState<number>(0.25);
   const [expSubTab, setExpSubTab] = useState<'wavelength' | 'instrument' | 'corrections'>('wavelength');
 
-  // Input modes: 'table' (direct variance table) or 'rawProfile' (integrate raw scan) or 'synthetic'
+  // Solver weighting & sigma-range fitting window controls
+  const [regressionMode, setRegressionMode] = useState<MomentRegressionMode>('OLS');
+  const [minSigmaFitDeg, setMinSigmaFitDeg] = useState<number>(0.0);
+  const [maxSigmaFitDeg, setMaxSigmaFitDeg] = useState<number>(2.0);
+  const [subtractW0InLangford, setSubtractW0InLangford] = useState<boolean>(true);
+
+  // Input modes
   const [inputMode, setInputMode] = useState<'table' | 'rawProfile' | 'synthetic'>('table');
   const [inputData, setInputData] = useState<string>(MOMENT_PRESETS[0].data);
   const [selectedPresetName, setSelectedPresetName] = useState<string>(MOMENT_PRESETS[0].name);
   const [rawScanText, setRawScanText] = useState<string>(RAW_SCAN_SAMPLE);
-  const [activeResultTab, setActiveResultTab] = useState<'variancePlot' | 'reducedPlot' | 'momentsKurtosis' | 'rawInspector' | 'tableDetails'>('variancePlot');
+  const [activeResultTab, setActiveResultTab] = useState<
+    'variancePlot' | 'reducedPlot' | 'gromaPlot' | 'momentsKurtosis' | 'rawInspector' | 'tableDetails'
+  >('variancePlot');
 
-  // Interactive slider for raw window inspection
+  // Interactive slider for window inspection
   const [inspectSigma, setInspectSigma] = useState<number>(0.65);
 
-  // Synthetic peak parameters for interactive profile moment calculator
+  // Synthetic peak parameters
   const [synthCentroid, setSynthCentroid] = useState<number>(38.2);
   const [synthFwhm, setSynthFwhm] = useState<number>(0.35);
-  const [synthMixingEta, setSynthMixingEta] = useState<number>(0.5); // 0=Gaussian, 1=Lorentzian
+  const [synthMixingEta, setSynthMixingEta] = useState<number>(0.5);
   const [synthMicrostrain, setSynthMicrostrain] = useState<number>(0.002);
 
   useCustomMaterialApply('method_of_moments', (mat) => {
@@ -186,16 +226,21 @@ export const MethodOfMomentsModule: React.FC = () => {
     setSynthCentroid(Number(tt0.toFixed(2)));
     setSynthFwhm(Number(fwhm0.toFixed(3)));
     setSynthMicrostrain(eps);
-    // Synthesize Wilson variance progression W(sigma) = k1*sigma + k2*sigma^2
     const thetaRad = ((tt0 / 2) * Math.PI) / 180;
-    const k1 = (wl * 0.1) / (2 * Math.PI * Math.PI * D * Math.cos(thetaRad)) * (180 / Math.PI) * 1.4;
-    const k2 = Math.pow(2 * eps * Math.tan(thetaRad) * (180 / Math.PI), 2) * 0.35;
-    const sigmas = [0.20, 0.35, 0.50, 0.65, 0.80, 0.95, 1.10, 1.25];
-    const rows = sigmas.map((s) => {
-      const w = Math.max(0.0005, k1 * s + k2 * s * s + 0.004 * s);
-      const m4 = Math.max(0.000004, (w * s * s) / 3.2);
-      return `${s.toFixed(2)}, ${w.toFixed(5)}, ${m4.toFixed(6)}`;
+    const DEG_TO_RAD = Math.PI / 180;
+    const RAD_TO_DEG = 180 / Math.PI;
+    const k1Rad = (shapeK * wl) / (Math.PI * Math.PI * (D * 10) * Math.cos(thetaRad));
+    const k2Rad = 4 * eps * eps * Math.pow(Math.tan(thetaRad), 2);
+    const sigmas = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 1.1, 1.25];
+    const rows = sigmas.map(s => {
+      const sRad = s * DEG_TO_RAD;
+      const wRad2 = 0.00001 + k1Rad * sRad + k2Rad * sRad * sRad;
+      const wDeg2 = wRad2 * RAD_TO_DEG * RAD_TO_DEG;
+      const m4 = 3.4 * wRad2 * wRad2;
+      return `${s.toFixed(2)}, ${wDeg2.toFixed(6)}, ${m4.toExponential(4)}`;
     });
+    setMinSigmaFitDeg(0);
+    setMaxSigmaFitDeg(2.0);
     setInputData(rows.join('\n'));
   });
 
@@ -249,7 +294,10 @@ export const MethodOfMomentsModule: React.FC = () => {
           monochromatorAngleDeg: monochromatorAngle,
           kAlpha2Correction,
           shapeK,
-          burgersVectorNm
+          burgersVectorNm,
+          regressionMode,
+          minSigmaFitDeg: minSigmaFitDeg > 0 ? minSigmaFitDeg : undefined,
+          maxSigmaFitDeg: maxSigmaFitDeg < 2.0 ? maxSigmaFitDeg : undefined
         }
       );
       setResult(computed);
@@ -273,7 +321,10 @@ export const MethodOfMomentsModule: React.FC = () => {
     monochromatorAngle,
     kAlpha2Correction,
     shapeK,
-    burgersVectorNm
+    burgersVectorNm,
+    regressionMode,
+    minSigmaFitDeg,
+    maxSigmaFitDeg
   ]);
 
   const handleApplyPreset = (preset: typeof MOMENT_PRESETS[0]) => {
@@ -281,16 +332,20 @@ export const MethodOfMomentsModule: React.FC = () => {
     setTwoTheta0(preset.twoTheta0);
     setInputData(preset.data);
     setSelectedPresetName(preset.name);
+    setMinSigmaFitDeg(0);
+    setMaxSigmaFitDeg(2.0);
     setInputMode('table');
     playSynthTone('tick');
   };
 
   const handleTransferRawMoments = () => {
     if (!rawIntegrationResult) return;
-    let text = "# Sigma_deg, Variance_deg2, mu3_rad3, mu4_rad4\n";
+    let text = '# Sigma_deg, Variance_deg2, mu3_rad3, mu4_rad4\n';
     rawIntegrationResult.momentPoints.forEach(p => {
       text += `${p.sigmaDeg.toFixed(3)}, ${p.varianceDeg2.toFixed(6)}, ${p.thirdMomentRad3?.toExponential(4) || '0.0'}, ${p.fourthMomentRad4?.toExponential(4) || '0.0'}\n`;
     });
+    setMinSigmaFitDeg(0);
+    setMaxSigmaFitDeg(2.0);
     setInputData(text);
     setInputMode('table');
     playSynthTone('chime');
@@ -299,11 +354,11 @@ export const MethodOfMomentsModule: React.FC = () => {
   const handleCopyLaTeX = () => {
     if (!result) return;
     const latex = `\\begin{align*}
-\\text{Wilson Variance-Range Relation: } W(\\sigma) &= W_0 + K_1 \\cdot \\sigma + K_2 \\cdot \\sigma^2 \\\\
-\\text{Linear Slope } K_1 &= ${result.slopeK1.toExponential(4)} \\text{ rad} \\quad \\implies \\quad D_V = ${result.sizeNm.toFixed(2)} \\text{ nm} \\\\
-\\text{Quadratic Curvature } K_2 &= ${result.quadraticK2.toExponential(4)} \\quad \\implies \\quad \\langle\\epsilon^2\\rangle^{1/2} = ${(result.rmsStrain * 100).toFixed(4)}\\% \\\\
-\\text{Dislocation Density } \\rho &= ${result.dislocationDensity ? result.dislocationDensity.toExponential(3) : 'N/A'} \\text{ m}^{-2} \\\\
-\\text{Regression Fit Quality } R^2 &= ${result.rSquared.toFixed(5)}
+\\text{Wilson--Langford Variance Parabola: } W(\\sigma) &= W_0 + K_1 \\sigma + K_2 \\sigma^2 \\quad (\\text{${result.regressionModeUsed || 'OLS'}}) \\\\
+K_1 &= (${result.slopeK1.toExponential(4)} \\pm ${(result.slopeK1StdErr || 0).toExponential(2)}) \\text{ rad} \\implies D_V = ${result.sizeNm.toFixed(2)} \\pm ${(result.sizeUncertaintyNm || 0).toFixed(2)} \\text{ nm} \\\\
+K_2 &= ${result.quadraticK2.toExponential(4)} \\pm ${(result.quadraticK2StdErr || 0).toExponential(2)} \\implies \\langle\\varepsilon^2\\rangle^{1/2} = ${(result.rmsStrain * 100).toFixed(4)} \\pm ${((result.rmsStrainUncertainty || 0) * 100).toFixed(4)}\\% \\\\
+\\text{Dislocation Density } \\rho &= ${result.dislocationDensity ? result.dislocationDensity.toExponential(3) : 'N/A'} \\text{ m}^{-2} \\quad (b = ${burgersVectorNm.toFixed(2)} \\text{ nm}) \\\\
+\\text{Groma--Borb\\'ely } \\langle L \\rangle_A &= ${result.gromaAreaSizeNm ? result.gromaAreaSizeNm.toFixed(2) : 'N/A'} \\text{ nm}, \\quad R^2_{\\text{adj}} = ${(result.adjustedRSquared ?? result.rSquared).toFixed(5)}
 \\end{align*}`;
     navigator.clipboard.writeText(latex);
     setCopiedNotification(true);
@@ -312,10 +367,11 @@ export const MethodOfMomentsModule: React.FC = () => {
 
   const handleDownloadCSV = () => {
     if (!result) return;
-    let csv = "Sigma_deg,Sigma_rad,Variance_deg2,Variance_rad2,Fitted_W_deg2,Residual_deg2,Linear_Size_Part_deg2,Quadratic_Strain_Part_deg2,Kurtosis,Excess_Kurtosis,Skewness\n";
+    let csv =
+      'Sigma_deg,Sigma_rad,q_nm_inv,Variance_deg2,Variance_rad2,v2_nm_inv2,Fitted_W_deg2,Residual_deg2,Std_Residual_z,Linear_Size_deg2,Quadratic_Strain_deg2,Kurtosis,Excess_Kurtosis,Skewness,Out_Of_Window,Excluded\n';
     result.points.forEach((p, idx) => {
       const f = result.fittedPoints[idx];
-      csv += `${p.sigmaDeg},${p.sigmaRad.toFixed(6)},${p.varianceDeg2.toFixed(6)},${p.varianceRad2.toFixed(8)},${f?.fittedWDeg2.toFixed(6) || ''},${f?.residualDeg2?.toFixed(6) || ''},${f?.linearComponentDeg2.toFixed(6) || ''},${f?.quadraticComponentDeg2.toFixed(6) || ''},${p.kurtosis ? p.kurtosis.toFixed(4) : ''},${p.excessKurtosis ? p.excessKurtosis.toFixed(4) : ''},${p.skewness ? p.skewness.toFixed(4) : ''}\n`;
+      csv += `${p.sigmaDeg},${p.sigmaRad.toFixed(6)},${p.qNmInv?.toFixed(5) ?? ''},${p.varianceDeg2.toFixed(6)},${p.varianceRad2.toFixed(8)},${p.v2NmInv2?.toExponential(5) ?? ''},${f?.fittedWDeg2.toFixed(6) || ''},${f?.residualDeg2?.toFixed(6) || ''},${f?.stdResidual?.toFixed(3) || ''},${f?.linearComponentDeg2.toFixed(6) || ''},${f?.quadraticComponentDeg2.toFixed(6) || ''},${p.kurtosis ? p.kurtosis.toFixed(4) : ''},${p.excessKurtosis ? p.excessKurtosis.toFixed(4) : ''},${p.skewness ? p.skewness.toFixed(4) : ''},${p.outOfWindow ? 'YES' : 'NO'},${p.excluded ? 'YES' : 'NO'}\n`;
     });
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -361,14 +417,15 @@ export const MethodOfMomentsModule: React.FC = () => {
         if (Math.abs(pt.x - x0) <= sig) {
           const dxRad = (pt.x - x0) * DEG_TO_RAD;
           m0 += pt.intensity * step;
-          m2 += (dxRad * dxRad) * pt.intensity * step;
+          m2 += dxRad * dxRad * pt.intensity * step;
           m4 += Math.pow(dxRad, 4) * pt.intensity * step;
         }
       }
 
-      const strainVarianceAddition = 4 * (strain * strain) * Math.pow(Math.tan((x0 / 2) * DEG_TO_RAD), 2) * (sig * DEG_TO_RAD) * (sig * DEG_TO_RAD);
-      const wRad2 = m0 > 0 ? (m2 / m0) + strainVarianceAddition : 0;
-      const mu4Rad4 = m0 > 0 ? (m4 / m0) + 3 * strainVarianceAddition * strainVarianceAddition : 0;
+      const strainVarianceAddition =
+        4 * (strain * strain) * Math.pow(Math.tan((x0 / 2) * DEG_TO_RAD), 2) * (sig * DEG_TO_RAD) * (sig * DEG_TO_RAD);
+      const wRad2 = m0 > 0 ? m2 / m0 + strainVarianceAddition : 0;
+      const mu4Rad4 = m0 > 0 ? m4 / m0 + 3 * strainVarianceAddition * strainVarianceAddition : 0;
       const wDeg2 = wRad2 * (180 / Math.PI) * (180 / Math.PI);
       const kurtosis = wRad2 > 0 ? mu4Rad4 / (wRad2 * wRad2) : 3.0;
 
@@ -383,7 +440,7 @@ export const MethodOfMomentsModule: React.FC = () => {
     });
   }, [synthCentroid, synthFwhm, synthMixingEta, synthMicrostrain]);
 
-  // Synthetic peak profile curve for real-time visualization in simulator
+  // Synthetic peak profile curve
   const syntheticProfileCurve = useMemo(() => {
     const x0 = synthCentroid;
     const fwhm = Math.max(0.05, synthFwhm);
@@ -409,7 +466,7 @@ export const MethodOfMomentsModule: React.FC = () => {
     return points;
   }, [synthCentroid, synthFwhm, synthMixingEta]);
 
-  // Dynamic window inspection profile curve for Tab 4 visualization
+  // Dynamic window inspection profile curve
   const inspectorProfileCurve = useMemo(() => {
     const x0 = twoTheta0 || 28.55;
     const span = 1.6;
@@ -417,9 +474,14 @@ export const MethodOfMomentsModule: React.FC = () => {
     const fwhm = 0.35;
     const sigmaG = fwhm / (2 * Math.sqrt(2 * Math.log(2)));
     const gammaL = fwhm / 2;
-    const eta = 0.45;
+    const eta = result && result.meanKurtosis > 3.5 ? 0.72 : 0.45;
 
-    const pts: { twoTheta: number; totalIntensity: number; windowIntensity: number | null; outsideIntensity: number }[] = [];
+    const pts: {
+      twoTheta: number;
+      totalIntensity: number;
+      windowIntensity: number | null;
+      varianceIntegrand: number;
+    }[] = [];
     let totalArea = 0;
     let windowArea = 0;
 
@@ -428,6 +490,7 @@ export const MethodOfMomentsModule: React.FC = () => {
       const g = Math.exp(-(dx * dx) / (2 * sigmaG * sigmaG));
       const l = 1 / (1 + (dx * dx) / (gammaL * gammaL));
       const val = parseFloat(((eta * l + (1 - eta) * g) * 100).toFixed(2));
+      const x2I = parseFloat(Math.min(100, ((dx * dx) / (gammaL * gammaL)) * val * 0.75).toFixed(2));
       totalArea += val * step;
 
       const inWindow = Math.abs(dx) <= inspectSigma + 1e-4;
@@ -439,168 +502,226 @@ export const MethodOfMomentsModule: React.FC = () => {
         twoTheta: parseFloat(x.toFixed(3)),
         totalIntensity: val,
         windowIntensity: inWindow ? val : null,
-        outsideIntensity: inWindow ? 0 : val
+        varianceIntegrand: x2I
       });
     }
 
     const capturedPct = totalArea > 0 ? (windowArea / totalArea) * 100 : 100;
     return { pts, capturedPct: Math.min(100, Math.max(0, capturedPct)) };
-  }, [twoTheta0, inspectSigma]);
+  }, [twoTheta0, inspectSigma, result]);
 
   const handleLoadSyntheticToInput = () => {
-    let text = "# Synthetic Moment Profile\n";
+    let text = '# Synthetic Moment Profile\n';
     syntheticMomentsData.forEach(p => {
       text += `${p.sigmaDeg.toFixed(2)}, ${p.varianceDeg2.toFixed(6)}, ${p.fourthMomentRad4?.toExponential(4)}\n`;
     });
     setTwoTheta0(synthCentroid);
+    setMinSigmaFitDeg(0);
+    setMaxSigmaFitDeg(2.0);
     setInputData(text);
     setSelectedPresetName('Synthetic Profile');
     setInputMode('table');
     playSynthTone('chime');
   };
 
-  // Chart data for Variance Parabola
+  // Chart data: Variance Parabola & Residuals
   const chartVarianceData = useMemo(() => {
     if (!result) return [];
     return result.points.map((p, idx) => {
       const f = result.fittedPoints[idx];
+      const inactive = Boolean(p.excluded || p.outOfWindow);
       return {
         sigmaDeg: p.sigmaDeg,
-        varianceDeg2: p.varianceDeg2,
+        varianceActive: inactive ? null : p.varianceDeg2,
+        varianceExcluded: inactive ? p.varianceDeg2 : null,
         fittedWDeg2: f?.fittedWDeg2,
         linearComponentDeg2: f?.linearComponentDeg2,
         quadraticComponentDeg2: f?.quadraticComponentDeg2,
-        residualDeg2: f?.residualDeg2,
-        kurtosis: p.kurtosis
+        residualDeg2: f?.residualDeg2 ?? 0,
+        residualE4: Number(((f?.residualDeg2 ?? 0) * 1e4).toFixed(3)),
+        stdResidual: f?.stdResidual ?? 0,
+        isOutlier: Boolean(f?.isOutlier),
+        inactive
       };
     });
   }, [result]);
 
-  // Chart data for Reduced Variance W/sigma vs sigma
+  // Chart data: Langford Reduced Variance
   const chartReducedData = useMemo(() => {
+    if (!result) return [];
+    const RAD_TO_DEG2 = (180 / Math.PI) * (180 / Math.PI);
+    const w0Deg2 = subtractW0InLangford ? result.interceptW0 * RAD_TO_DEG2 : 0;
+    const k1Deg = result.slopeK1 * (180 / Math.PI);
+    return result.points.map((p, idx) => {
+      const f = result.fittedPoints[idx];
+      const inactive = Boolean(p.excluded || p.outOfWindow);
+      const obs = (p.varianceDeg2 - w0Deg2) / p.sigmaDeg;
+      const fitVal = f ? (f.fittedWDeg2 - w0Deg2) / p.sigmaDeg : 0;
+      return {
+        sigmaDeg: p.sigmaDeg,
+        wOverSigmaActive: inactive ? null : obs,
+        wOverSigmaExcluded: inactive ? obs : null,
+        wOverSigmaFit: fitVal,
+        k1BaselineDeg: k1Deg
+      };
+    });
+  }, [result, subtractW0InLangford]);
+
+  // Chart data: Groma-Borbély Reciprocal-Space Restricted Moments
+  const chartGromaData = useMemo(() => {
     if (!result) return [];
     return result.points.map((p, idx) => {
       const f = result.fittedPoints[idx];
-      const wOverSigmaObs = p.varianceDeg2 / p.sigmaDeg;
-      const wOverSigmaFit = f ? f.fittedWDeg2 / p.sigmaDeg : 0;
-      const linearSlopeIntercept = (result.interceptW0 / (p.sigmaRad || 1e-6) + result.slopeK1) * (180 / Math.PI);
+      const inactive = Boolean(p.excluded || p.outOfWindow);
       return {
-        sigmaDeg: p.sigmaDeg,
-        wOverSigmaObs,
-        wOverSigmaFit,
-        linearSlopeIntercept
+        qNmInv: Number((p.qNmInv ?? 0).toFixed(4)),
+        v2ObsActive: inactive ? null : p.v2NmInv2,
+        v2ObsExcluded: inactive ? p.v2NmInv2 : null,
+        v2Fit: f?.gromaV2FitNmInv2,
+        v4OverQ2: p.v4OverQ2
       };
     });
   }, [result]);
 
-  // Chart data for Kurtosis & Higher Moments Evolution
+  // Chart data: Kurtosis & Higher Moments
   const chartKurtosisData = useMemo(() => {
     if (!result) return [];
     return result.points.map(p => ({
       sigmaDeg: p.sigmaDeg,
-      kurtosis: p.kurtosis || 3.0,
-      excessKurtosis: p.excessKurtosis || 0.0,
-      skewness: p.skewness || 0.0,
-      fourthMomentRad4: p.fourthMomentRad4 ? p.fourthMomentRad4 * 1e6 : 0
+      kurtosis: p.kurtosis ?? 3.0,
+      excessKurtosis: p.excessKurtosis ?? 0.0,
+      skewness: p.skewness ?? 0.0
     }));
+  }, [result]);
+
+  // Sigma bounds of current dataset for fit-window sliders
+  const dataSigmaBounds = useMemo(() => {
+    if (!result || result.points.length === 0) return { min: 0.1, max: 1.5 };
+    const sigs = result.points.map(p => p.sigmaDeg);
+    return {
+      min: Math.min(...sigs),
+      max: Math.max(...sigs)
+    };
   }, [result]);
 
   const momentsWalkthroughSteps: WizardStep[] = [
     {
       title: 'Progressive Integration Range (σ = Δ2θ/2)',
       subtitle: 'Truncation Limits Around Peak Centroid 2θ₀',
-      explanation: 'Calculates the profile variance W(σ) = μ₂ of a single diffraction line as a function of the symmetric integration cutoff σ = |2θ - 2θ₀|. Broad Cauchy tails carry crucial information regarding crystallite size and lattice microstrain.',
-      tip: 'Ensure background subtraction is clean; over-subtraction artificially dampens higher-order moments.'
+      explanation:
+        'Calculates the profile variance W(σ) = μ₂ of a single diffraction line as a function of the symmetric integration cutoff σ = |2θ − 2θ₀|. Broad Cauchy tails carry crucial information regarding crystallite size and lattice microstrain.',
+      tip: 'Use the σ-window controls to exclude noisy outer wings or core-truncation distortion.'
     },
     {
-      title: 'Wilson-Langford Variance-Range Parabola',
+      title: 'Wilson–Langford Variance–Range Parabola',
       subtitle: 'W(σ) = W₀ + K₁·σ + K₂·σ²',
-      explanation: 'The linear slope K₁ is governed entirely by crystallite size broadening: K₁ = Kλ / (π² · D_V · cosθ₀). The quadratic curvature K₂ is governed by microstrain: K₂ = 4 · ⟨ε²⟩ · tan²θ₀.',
-      tip: 'In a purely size-broadened sample (e.g. CeO2 nanocrystals), K₂ ≈ 0 and the plot is a straight line!'
+      explanation:
+        'The linear slope K₁ is governed by crystallite size broadening: K₁ = Kλ / (π² · D_V · cosθ₀). The quadratic curvature K₂ captures microstrain: K₂ = 4 · ⟨ε²⟩ · tan²θ₀.',
+      tip: 'Switch between OLS, 1/σ WLS, and Huber IRLS to test parameter stability and covariance standard errors.'
     },
     {
-      title: 'Langford Reduced Variance Plot: W(σ)/σ vs. σ',
-      subtitle: 'Direct Linearization of Size vs. Strain',
-      explanation: 'Dividing variance by σ yields W(σ)/σ ≈ K₁ + K₂·σ. The vertical Y-intercept directly reveals size constant K₁, while any non-zero slope immediately reveals microstrain K₂.',
-      tip: 'A horizontal line in the reduced variance plot proves that the sample is strain-free.'
+      title: 'Langford Linearization & Groma–Borbély v₂(q)',
+      subtitle: '[W(σ) − W₀]/σ = K₁ + K₂σ  &  Reciprocal-Space Restricted Moments',
+      explanation:
+        'Langford linearization turns the parabola into a straight line (intercept = K₁, slope = K₂), while Groma–Borbély v₂(q) transforms variance into reciprocal space q to probe logarithmic dislocation tails.',
+      tip: 'A horizontal Langford plot confirms a strain-free sample; cubic drift K₃σ³ flags background subtraction bias.'
     },
     {
-      title: 'Kurtosis & Statistical Tail Decay',
-      subtitle: 'Leptokurtic (β₂ > 3) vs. Gaussian (β₂ = 3) Peak Tails',
-      explanation: 'Evaluates the 4th central moment μ₄ to determine peak sharpness and tail decay. Lorentzian/Cauchy profiles exhibit heavy tails (leptokurtic, β₂ > 3.5), while Gaussian profiles exhibit light tails (β₂ = 3.0).',
-      tip: 'High kurtosis (> 4) indicates a strong Lorentzian character typically associated with small crystallite dimensions and planar stacking faults.'
+      title: '4th Moment Kurtosis & Tail Decay',
+      subtitle: 'Leptokurtic (β₂ > 3) vs. Gaussian (β₂ = 3)',
+      explanation:
+        'Evaluates Pearson kurtosis β₂ = μ₄ / W² to quantify tail heaviness. Cauchy/size-broadened peaks are leptokurtic (β₂ > 3.5), while random Gaussian microstrain approaches β₂ = 3.0.',
+      tip: 'High kurtosis (> 4) points to small coherent domains or stacking faults.'
     }
   ];
+
+  // Shared theme classes
+  const surfaceCard = dark ? 'bg-slate-950/90 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800';
+  const surfaceHeader = dark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const surfaceInset = dark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const inputField = dark
+    ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400'
+    : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-600';
+  const tabActive = dark
+    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
+    : 'bg-indigo-50 text-indigo-800 border-indigo-300';
+  const tabIdle = dark
+    ? 'border-transparent text-slate-400 hover:text-slate-100'
+    : 'border-transparent text-slate-600 hover:text-slate-900';
+
+  const windowActive = minSigmaFitDeg > dataSigmaBounds.min + 1e-4 || maxSigmaFitDeg < dataSigmaBounds.max - 1e-4;
 
   return (
     <div className="space-y-5 max-w-[1600px] mx-auto pb-16 px-2 sm:px-4">
       {/* 1. Guided Walkthrough Wizard */}
       <GuidedWalkthroughWizard
         moduleName="Method of Moments & Variance-Range Parabolic Workstation"
-        description="Single-peak Wilson–Langford variance progression W(σ) = W₀ + K₁σ + K₂σ², separating volume size D_V (linear slope K₁) from RMS microstrain ⟨ε²⟩¹/² (quadratic curvature K₂)."
+        description="Single-peak Wilson–Langford variance progression W(σ) = W₀ + K₁σ + K₂σ² with covariance uncertainty propagation, Langford linearization, and Groma–Borbély reciprocal-space restricted moments."
         steps={momentsWalkthroughSteps}
         presetNames={MOMENT_PRESETS.map(p => p.name)}
-        onLoadBenchmarkPreset={(idx) => {
+        onLoadBenchmarkPreset={idx => {
           const p = MOMENT_PRESETS[idx];
           if (p) handleApplyPreset(p);
         }}
       />
 
-      {/* 2. Executive CAD Metrology Header & Benchmark Preset Bar */}
-      <div className="bg-[#0B0F19] border border-slate-800 rounded-md overflow-hidden">
-        <div className="px-4 py-3.5 bg-[#070A12] border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* 2. Metrology Header, Reference Presets & 5-KPI Readout Strip */}
+      <div className={`border rounded-md overflow-hidden ${surfaceCard}`}>
+        <div className={`px-4 py-3.5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${surfaceHeader}`}>
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-300">
-                WILSON–LANGFORD MOMENTS ENGINE
+            <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              <span className={`font-bold uppercase tracking-wider ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                Wilson–Langford &amp; Groma–Borbély Engine
               </span>
-              <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-300">
-                SINGLE-PEAK SIZE–STRAIN DECOUPLING
-              </span>
-              <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-                2θ₀ = {twoTheta0.toFixed(2)}° • λ = {convertLength(wavelength, lengthUnit).toFixed(4)} {lengthUnit}
-              </span>
+              <span className="opacity-40">|</span>
+              <span>2θ₀ = {twoTheta0.toFixed(2)}°</span>
+              <span className="opacity-40">|</span>
+              <span>λ = {convertLength(wavelength, lengthUnit).toFixed(4)} {lengthUnit}</span>
+              <span className="opacity-40">|</span>
+              <span>Solver: {regressionMode}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2.5">
-              <span>Method of Moments &amp; Variance–Range Parabola</span>
+            <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+              Method of Moments &amp; Variance–Range Parabola
             </h1>
-            <p className="text-xs text-slate-400 max-w-3xl">
-              Evaluates the 2nd central moment (variance <span className="font-mono text-indigo-300">W(σ)</span>) and 4th moment (kurtosis <span className="font-mono text-emerald-300">β₂ = μ₄/W²</span>) across progressive truncation limits <span className="font-mono text-cyan-300">±σ</span> around peak centroid <span className="font-mono text-white">2θ₀</span>.
+            <p className={`text-xs max-w-3xl ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              Single-peak deconvolution of 2nd central moment variance <span className="font-mono font-semibold">W(σ)</span>, 4th moment kurtosis <span className="font-mono font-semibold">β₂ = μ₄/W²</span>, and reciprocal-space restricted moments <span className="font-mono font-semibold">v₂(q)</span> across progressive truncation cutoffs <span className="font-mono font-semibold">±σ</span>.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopyLaTeX}
               disabled={!result}
-              className="px-3 py-1.5 bg-[#0B0F19] hover:bg-slate-800 text-slate-200 border border-slate-700 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-              title="Copy LaTeX summary"
+              className={`px-3 py-1.5 border rounded text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer ${
+                dark
+                  ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                  : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+              }`}
             >
-              {copiedNotification ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-indigo-400" />}
+              {copiedNotification ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedNotification ? 'Copied LaTeX' : 'Copy LaTeX'}</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadCSV}
               disabled={!result}
-              className="px-3 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/40 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
-              title="Download CSV analysis table"
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-indigo-400" />
+              <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
             </button>
           </div>
         </div>
 
         {/* Benchmark Presets Strip */}
-        <div className="px-4 py-2.5 bg-[#0B0F19] border-b border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 shrink-0">
-            <FlaskConical className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Reference Variance–Range Datasets:</span>
+        <div className={`px-4 py-2.5 border-b flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+          <div className={`flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider shrink-0 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Reference Datasets:</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 w-full">
-            {MOMENT_PRESETS.map((p) => {
+            {MOMENT_PRESETS.map(p => {
               const isSelected = selectedPresetName === p.name;
               return (
                 <button
@@ -610,142 +731,144 @@ export const MethodOfMomentsModule: React.FC = () => {
                   title={p.desc}
                   className={`px-2.5 py-1.5 rounded border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                     isSelected
-                      ? 'bg-indigo-500/15 border-indigo-500/50 text-white'
-                      : 'bg-[#070A12] border-slate-800 hover:border-slate-700 text-slate-300'
+                      ? dark
+                        ? 'bg-indigo-500/20 border-indigo-400 text-slate-100'
+                        : 'bg-indigo-50 border-indigo-500 text-slate-900'
+                      : dark
+                        ? 'bg-slate-900/60 border-slate-800 hover:border-slate-600 text-slate-300'
+                        : 'bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-mono font-bold text-indigo-300">{p.formula}</span>
-                    <span className="text-[9px] font-mono text-slate-400 tabular-nums">{p.twoTheta0}°</span>
+                    <span className={`text-xs font-mono font-bold ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>{p.formula}</span>
+                    <span className="text-[10px] font-mono opacity-65 tabular-nums">{p.twoTheta0}°</span>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-400 truncate block mt-0.5">
-                    {p.tag}
-                  </span>
+                  <span className="text-[10px] font-mono opacity-75 truncate block mt-0.5">{p.tag}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* 5-Card Executive Microstructural & Moment KPI Strip */}
+        {/* 5-KPI Executive Metrology Strip (with ±1σ Uncertainties) */}
         {result && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-800 bg-[#070A12] font-mono tabular-nums">
-            {/* Card 1: Volume Domain Size D_V & Area Size <L>_A */}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x font-mono tabular-nums ${dark ? 'divide-slate-800 bg-slate-900/50' : 'divide-slate-200 bg-slate-50/70'}`}>
+            {/* KPI 1: Volume Domain Size D_V ± ΔD_V */}
             <div className="p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span className="flex items-center gap-1 text-cyan-400 font-bold">
-                  <Ruler className="w-3.5 h-3.5" /> 1. Volume Size D_V
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider">
+                <span className="flex items-center gap-1 font-bold" style={{ color: chartColors.linear }}>
+                  <Ruler className="w-3.5 h-3.5" /> Volume Size D_V
                 </span>
-                <span>Slope K₁</span>
+                <span className="opacity-65">Slope K₁</span>
               </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-white">
-                  {convertLength(result.sizeNm * 10, lengthUnit).toFixed(2)}
+              <div className="flex items-baseline gap-1">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  {convertLength(result.sizeNm * 10, lengthUnit).toFixed(1)}
                 </span>
-                <span className="text-xs text-cyan-400 font-bold">{lengthUnit}</span>
-                <span className="text-[11px] text-slate-500 ml-auto">
-                  ({result.sizeNm.toFixed(1)} nm)
-                </span>
+                {result.sizeUncertaintyNm !== undefined && result.sizeUncertaintyNm > 0 && (
+                  <span className="text-xs opacity-70">
+                    ±{convertLength(result.sizeUncertaintyNm * 10, lengthUnit).toFixed(1)}
+                  </span>
+                )}
+                <span className="text-xs font-bold" style={{ color: chartColors.linear }}>{lengthUnit}</span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>Area ⟨L⟩_A: <strong className="text-slate-200">{result.areaWeightedSizeNm?.toFixed(1)} nm</strong></span>
-                <span>K₁: <strong className="text-cyan-300">{result.slopeK1.toExponential(2)}</strong></span>
+              <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                <span>⟨L⟩_A: <strong>{result.areaWeightedSizeNm?.toFixed(1)} nm</strong></span>
+                <span>K₁: <strong>{result.slopeK1.toExponential(2)}</strong></span>
               </div>
             </div>
 
-            {/* Card 2: RMS Microstrain */}
+            {/* KPI 2: RMS Microstrain ± Δε */}
             <div className="p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span className="flex items-center gap-1 text-amber-400 font-bold">
-                  <TrendingUp className="w-3.5 h-3.5" /> 2. RMS Strain ⟨ε²⟩¹/²
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider">
+                <span className="flex items-center gap-1 font-bold" style={{ color: chartColors.strain }}>
+                  <TrendingUp className="w-3.5 h-3.5" /> RMS Strain ⟨ε²⟩¹/²
                 </span>
-                <span>Curvature K₂</span>
+                <span className="opacity-65">Curvature K₂</span>
               </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-white">
+              <div className="flex items-baseline gap-1">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {(result.rmsStrain * 1000).toFixed(3)}
                 </span>
-                <span className="text-xs text-amber-400 font-bold">×10⁻³</span>
-                <span className="text-[11px] text-slate-400 ml-auto">
-                  ({(result.rmsStrain * 100).toFixed(3)}%)
-                </span>
+                {result.rmsStrainUncertainty !== undefined && result.rmsStrainUncertainty > 0 && (
+                  <span className="text-xs opacity-70">±{(result.rmsStrainUncertainty * 1000).toFixed(3)}</span>
+                )}
+                <span className="text-xs font-bold" style={{ color: chartColors.strain }}>×10⁻³</span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>⟨ε²⟩: <strong className="text-slate-200">{(result.rmsStrain * result.rmsStrain).toExponential(2)}</strong></span>
-                <span>K₂: <strong className="text-amber-300">{result.quadraticK2.toExponential(2)}</strong></span>
+              <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                <span>Strain: <strong>{(result.rmsStrain * 100).toFixed(3)}%</strong></span>
+                <span>K₂: <strong>{result.quadraticK2.toExponential(2)}</strong></span>
               </div>
             </div>
 
-            {/* Card 3: Dislocation Density */}
+            {/* KPI 3: Dislocation Density & Groma Cross-Check */}
             <div className="p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span className="flex items-center gap-1 text-purple-400 font-bold">
-                  <Grid className="w-3.5 h-3.5" /> 3. Dislocations ρ
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider">
+                <span className="flex items-center gap-1 font-bold" style={{ color: chartColors.fit }}>
+                  <Grid className="w-3.5 h-3.5" /> Dislocations ρ
                 </span>
-                <span>b = {burgersVectorNm.toFixed(2)} nm</span>
+                <span className="opacity-65">b = {burgersVectorNm.toFixed(2)} nm</span>
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-white">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {result.dislocationDensity ? result.dislocationDensity.toExponential(2) : '0.00e+0'}
                 </span>
-                <span className="text-xs text-purple-400 font-bold">m⁻²</span>
+                <span className="text-xs font-bold" style={{ color: chartColors.fit }}>m⁻²</span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>In cm⁻²: <strong className="text-slate-200">{result.dislocationDensity ? (result.dislocationDensity * 1e-4).toExponential(2) : '0.0'}</strong></span>
-                <span className="text-purple-300">2√3·ε / (D_V·b)</span>
+              <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                <span>Groma ⟨L⟩_A: <strong>{result.gromaAreaSizeNm ? `${result.gromaAreaSizeNm.toFixed(1)} nm` : '—'}</strong></span>
+                <span>cm⁻²: <strong>{result.dislocationDensity ? (result.dislocationDensity * 1e-4).toExponential(1) : '0'}</strong></span>
               </div>
             </div>
 
-            {/* Card 4: 4th Moment Kurtosis */}
+            {/* KPI 4: 4th Moment Kurtosis & Background Probe */}
             <div className="p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span className="flex items-center gap-1 text-emerald-400 font-bold">
-                  <Activity className="w-3.5 h-3.5" /> 4. Kurtosis β₂ = μ₄/W²
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider">
+                <span className="flex items-center gap-1 font-bold" style={{ color: chartColors.emerald }}>
+                  <Activity className="w-3.5 h-3.5" /> Kurtosis β₂
                 </span>
-                <span>Gaussian = 3.0</span>
+                <span className="opacity-65">Gauss = 3.0</span>
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-white">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {result.meanKurtosis.toFixed(2)}
                 </span>
-                <span className="text-xs text-emerald-400 font-bold">
+                <span className="text-xs font-bold" style={{ color: chartColors.emerald }}>
                   (γ₂ = {(result.meanKurtosis - 3).toFixed(2)})
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>Tail Regime:</span>
-                <strong className={result.meanKurtosis > 3.5 ? 'text-amber-300' : 'text-emerald-300'}>
-                  {result.meanKurtosis > 3.5 ? 'LEPTOKURTIC (CAUCHY)' : 'MESOKURTIC (GAUSS)'}
+              <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                <span>{result.meanKurtosis > 3.5 ? 'Leptokurtic (Cauchy)' : 'Mesokurtic (Gauss)'}</span>
+                <strong style={{ color: result.backgroundBiasStatus === 'clean' ? chartColors.emerald : chartColors.strain }}>
+                  Bg: {result.backgroundBiasStatus === 'clean' ? 'Clean' : 'Drift'}
                 </strong>
               </div>
             </div>
 
-            {/* Card 5: Regression Fit Quality */}
+            {/* KPI 5: Parabola Fit Diagnostics (R², Adj-R², RMSE) */}
             <div className="p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                <span className="flex items-center gap-1 text-indigo-400 font-bold">
-                  <CheckCircle className="w-3.5 h-3.5" /> 5. Parabola Fit R²
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider">
+                <span className="flex items-center gap-1 font-bold" style={{ color: chartColors.obs }}>
+                  <CheckCircle className="w-3.5 h-3.5" /> Parabola Fit
                 </span>
-                <span>{result.points.length} Range Cuts</span>
+                <span className="opacity-65">{result.activeCount ?? result.points.length}/{result.points.length} cuts</span>
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-white">
-                  {result.rSquared.toFixed(5)}
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  {(result.adjustedRSquared ?? result.rSquared).toFixed(5)}
                 </span>
-                <span className="text-xs text-indigo-400 font-bold ml-auto">
-                  Score {result.qualityScore || 95}/100
-                </span>
+                <span className="text-[11px] font-bold opacity-70">R²_adj</span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>Intercept W₀:</span>
-                <strong className="text-slate-200">{result.interceptW0.toExponential(2)} rad²</strong>
+              <div className={`flex items-center justify-between text-[10px] pt-1 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                <span>RMSE: <strong>{result.rmseDeg2 !== undefined ? result.rmseDeg2.toExponential(1) : '—'}</strong></span>
+                <span>W₀: <strong>{result.interceptW0.toExponential(1)}</strong></span>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* 3. Interactive 3-Mode CAD Method of Moments Schematic & Pedagogical Guide */}
+      {/* 3. Interactive 3-Mode Method of Moments Metrology Schematic */}
       <MomentsCadSchematic
         result={result}
         twoTheta0={twoTheta0}
@@ -759,46 +882,41 @@ export const MethodOfMomentsModule: React.FC = () => {
       {result && (
         <PhysicalMeaningSummary
           title="Method of Moments Physical Microstructure Verdict"
-          tone={result.rmsStrain > 0.003 ? 'warning' : 'success'}
-          statement={`Sample yields volume-weighted crystallite size D_V = ${convertLength(result.sizeNm * 10, lengthUnit).toFixed(1)} ${lengthUnit} (area-weighted ⟨L⟩_A ≈ ${convertLength(result.areaWeightedSizeNm! * 10, lengthUnit).toFixed(1)} ${lengthUnit}) with an RMS microstrain ⟨ε²⟩¹/² of ${(result.rmsStrain * 100).toFixed(3)}%.`}
-          contextNote={`Linear size slope K₁ = ${result.slopeK1.toExponential(3)} rad; Quadratic strain curvature K₂ = ${result.quadraticK2.toExponential(3)}. Dislocation density estimated at ρ ≈ ${result.dislocationDensity?.toExponential(2) || '0.0'} m⁻² (R² = ${result.rSquared.toFixed(4)}, Quality Score = ${result.qualityScore}/100).`}
+          tone={result.backgroundBiasStatus !== 'clean' || result.rmsStrain > 0.003 ? 'warning' : 'success'}
+          statement={`Volume-weighted crystallite size D_V = ${convertLength(result.sizeNm * 10, lengthUnit).toFixed(1)} ± ${convertLength((result.sizeUncertaintyNm || 0) * 10, lengthUnit).toFixed(1)} ${lengthUnit} (area-weighted ⟨L⟩_A ≈ ${convertLength((result.areaWeightedSizeNm || 0) * 10, lengthUnit).toFixed(1)} ${lengthUnit}) with RMS microstrain ⟨ε²⟩¹/² = ${(result.rmsStrain * 100).toFixed(3)}%.`}
+          contextNote={`K₁ = ${result.slopeK1.toExponential(3)} rad, K₂ = ${result.quadraticK2.toExponential(3)}, R²_adj = ${(result.adjustedRSquared ?? result.rSquared).toFixed(5)} (${regressionMode}). ${result.backgroundBiasNote || ''}`}
           metrics={[
             { label: 'D_V Volume Size', value: convertLength(result.sizeNm * 10, lengthUnit).toFixed(1), unit: lengthUnit },
-            { label: '⟨L⟩_A Area Size', value: convertLength(result.areaWeightedSizeNm! * 10, lengthUnit).toFixed(1), unit: lengthUnit },
+            { label: 'Groma ⟨L⟩_A', value: result.gromaAreaSizeNm ? convertLength(result.gromaAreaSizeNm * 10, lengthUnit).toFixed(1) : '—', unit: lengthUnit },
             { label: 'RMS Microstrain', value: (result.rmsStrain * 100).toFixed(3), unit: '%' },
             { label: 'Dislocation Density', value: result.dislocationDensity ? result.dislocationDensity.toExponential(2) : '0.0', unit: 'm⁻²' }
           ]}
         />
       )}
 
-      {/* 5. Main Unified Side-by-Side CAD Workstation */}
+      {/* 5. Main Side-by-Side Workstation */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (4 cols): Experimental Physics & Input Source Controls */}
+        {/* LEFT COLUMN (4 cols): Experimental Physics, Solver Controls & Data Source */}
         <div className="lg:col-span-4 space-y-4">
           {/* Card A: Experimental Geometry & Physics Parameters */}
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-md overflow-hidden">
-            <div className="px-4 py-3 bg-[#070A12] border-b border-slate-800 flex items-center justify-between">
+          <div className={`border rounded-md overflow-hidden ${surfaceCard}`}>
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${surfaceHeader}`}>
               <div className="flex items-center gap-2">
-                <Atom className="w-4 h-4 text-indigo-400" />
-                <h3 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+                <Atom className={`w-4 h-4 ${dark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                <h3 className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   Experimental Physics &amp; Corrections
                 </h3>
               </div>
-              <span className="text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/30">
-                Wilson Form
-              </span>
             </div>
 
             <div className="p-4 space-y-4">
               {/* Sub-tab Navigation */}
-              <div className="grid grid-cols-3 p-1 bg-[#070A12] rounded border border-slate-800 gap-1">
+              <div className={`grid grid-cols-3 p-1 rounded border gap-1 ${surfaceInset}`}>
                 <button
                   type="button"
                   onClick={() => setExpSubTab('wavelength')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    expSubTab === 'wavelength'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    expSubTab === 'wavelength' ? tabActive : tabIdle
                   }`}
                 >
                   <Sliders className="w-3 h-3" />
@@ -807,10 +925,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExpSubTab('instrument')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    expSubTab === 'instrument'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    expSubTab === 'instrument' ? tabActive : tabIdle
                   }`}
                 >
                   <Activity className="w-3 h-3" />
@@ -819,10 +935,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExpSubTab('corrections')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    expSubTab === 'corrections'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    expSubTab === 'corrections' ? tabActive : tabIdle
                   }`}
                 >
                   <Zap className="w-3 h-3" />
@@ -834,16 +948,16 @@ export const MethodOfMomentsModule: React.FC = () => {
               {expSubTab === 'wavelength' && (
                 <div className="space-y-3.5">
                   <div>
-                    <label className="block text-[11px] font-mono font-semibold text-slate-300 mb-1.5">
+                    <label className="block text-[11px] font-mono font-semibold mb-1.5 opacity-80">
                       X-Ray Wavelength (λ) [{lengthUnit}]
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         value={convertLength(wavelength, lengthUnit)}
-                        onChange={(e) => setWavelength(convertToAngstrom(parseFloat(e.target.value), lengthUnit))}
-                        className="w-full px-2.5 py-1.5 bg-[#070A12] text-indigo-300 border border-slate-700 rounded text-xs font-mono outline-none focus:border-indigo-500 cursor-pointer"
+                        onChange={e => setWavelength(convertToAngstrom(parseFloat(e.target.value), lengthUnit))}
+                        className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono outline-none cursor-pointer ${inputField}`}
                       >
-                        {XRAY_WAVELENGTHS.map((w) => (
+                        {XRAY_WAVELENGTHS.map(w => (
                           <option key={w.label} value={convertLength(w.value, lengthUnit)}>
                             {w.label} ({convertLength(w.value, lengthUnit).toFixed(4)})
                           </option>
@@ -853,18 +967,18 @@ export const MethodOfMomentsModule: React.FC = () => {
                         type="number"
                         step="0.0001"
                         value={convertLength(wavelength, lengthUnit)}
-                        onChange={(e) => setWavelength(convertToAngstrom(parseFloat(e.target.value) || 1.54056, lengthUnit))}
-                        className="w-full px-2.5 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums outline-none focus:border-indigo-500"
+                        onChange={e => setWavelength(convertToAngstrom(parseFloat(e.target.value) || 1.54056, lengthUnit))}
+                        className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                       />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between items-center mb-1.5">
-                      <label className="text-[11px] font-mono font-semibold text-slate-300">
+                      <label className="text-[11px] font-mono font-semibold opacity-80">
                         Peak Centroid (2θ₀) [deg]
                       </label>
-                      <span className="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/30 tabular-nums">
+                      <span className={`text-[11px] font-mono font-semibold tabular-nums ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
                         θ₀ = {(twoTheta0 / 2).toFixed(2)}°
                       </span>
                     </div>
@@ -872,15 +986,17 @@ export const MethodOfMomentsModule: React.FC = () => {
                       type="number"
                       step="0.01"
                       value={twoTheta0}
-                      onChange={(e) => setTwoTheta0(parseFloat(e.target.value) || 28.55)}
-                      className="w-full px-2.5 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums outline-none focus:border-indigo-500"
+                      onChange={e => setTwoTheta0(parseFloat(e.target.value) || 28.55)}
+                      className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                     />
                   </div>
 
-                  <div className="p-3 bg-[#070A12] rounded border border-slate-800 space-y-2">
+                  <div className={`p-3 rounded border space-y-2 ${surfaceInset}`}>
                     <div className="flex justify-between items-center text-xs font-mono">
-                      <span className="text-slate-300">Shape Habit Factor (K):</span>
-                      <span className="text-indigo-300 font-bold tabular-nums">K = {shapeK.toFixed(2)}</span>
+                      <span className="opacity-80">Shape Habit Factor (K):</span>
+                      <span className={`font-bold tabular-nums ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                        K = {shapeK.toFixed(2)}
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -888,10 +1004,10 @@ export const MethodOfMomentsModule: React.FC = () => {
                       max="1.20"
                       step="0.01"
                       value={shapeK}
-                      onChange={(e) => setShapeK(parseFloat(e.target.value))}
-                      className="w-full accent-indigo-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                      onChange={e => setShapeK(parseFloat(e.target.value))}
+                      className="w-full accent-indigo-600 cursor-pointer h-1.5"
                     />
-                    <div className="flex justify-between text-[9px] text-slate-500 font-mono">
+                    <div className="flex justify-between text-[9px] opacity-65 font-mono">
                       <span>0.89 (Sphere)</span>
                       <span>1.00 (Cubic/Wilson)</span>
                       <span>1.07 (Octahedral)</span>
@@ -907,10 +1023,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setInstrumentalMode('constant')}
-                      className={`py-1.5 px-2.5 rounded text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                        instrumentalMode === 'constant'
-                          ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                          : 'bg-[#070A12] text-slate-400 border-slate-800 hover:border-slate-700'
+                      className={`py-1.5 px-2.5 rounded text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                        instrumentalMode === 'constant' ? tabActive : `${surfaceInset} opacity-75 hover:opacity-100`
                       }`}
                     >
                       Constant FWHM
@@ -918,10 +1032,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setInstrumentalMode('caglioti')}
-                      className={`py-1.5 px-2.5 rounded text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                        instrumentalMode === 'caglioti'
-                          ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                          : 'bg-[#070A12] text-slate-400 border-slate-800 hover:border-slate-700'
+                      className={`py-1.5 px-2.5 rounded text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                        instrumentalMode === 'caglioti' ? tabActive : `${surfaceInset} opacity-75 hover:opacity-100`
                       }`}
                     >
                       Caglioti (U,V,W)
@@ -930,65 +1042,65 @@ export const MethodOfMomentsModule: React.FC = () => {
 
                   {instrumentalMode === 'constant' ? (
                     <div>
-                      <label className="block text-[11px] font-mono font-semibold text-slate-300 mb-1.5">
+                      <label className="block text-[11px] font-mono font-semibold mb-1.5 opacity-80">
                         Instrumental Standard FWHM [deg 2θ]
                       </label>
                       <input
                         type="number"
                         step="0.005"
                         value={instFwhm}
-                        onChange={(e) => setInstFwhm(parseFloat(e.target.value) || 0.05)}
-                        className="w-full px-2.5 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums outline-none focus:border-indigo-500"
+                        onChange={e => setInstFwhm(parseFloat(e.target.value) || 0.05)}
+                        className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                       />
-                      <span className="text-[10px] font-mono text-slate-500 block mt-1">
+                      <span className="text-[10px] font-mono opacity-65 block mt-1">
                         Subtracts additive Gaussian variance W_inst = β_inst² / (8 ln 2)
                       </span>
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-2 font-mono">
                       <div>
-                        <span className="block text-[10px] text-slate-400 mb-1">U (tan²θ)</span>
+                        <span className="block text-[10px] opacity-70 mb-1">U (tan²θ)</span>
                         <input
                           type="number"
                           step="0.001"
                           value={cagliotiU}
-                          onChange={(e) => setCagliotiU(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs tabular-nums outline-none focus:border-indigo-500"
+                          onChange={e => setCagliotiU(parseFloat(e.target.value) || 0)}
+                          className={`w-full px-2 py-1.5 border rounded text-xs tabular-nums outline-none ${inputField}`}
                         />
                       </div>
                       <div>
-                        <span className="block text-[10px] text-slate-400 mb-1">V (tanθ)</span>
+                        <span className="block text-[10px] opacity-70 mb-1">V (tanθ)</span>
                         <input
                           type="number"
                           step="0.001"
                           value={cagliotiV}
-                          onChange={(e) => setCagliotiV(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs tabular-nums outline-none focus:border-indigo-500"
+                          onChange={e => setCagliotiV(parseFloat(e.target.value) || 0)}
+                          className={`w-full px-2 py-1.5 border rounded text-xs tabular-nums outline-none ${inputField}`}
                         />
                       </div>
                       <div>
-                        <span className="block text-[10px] text-slate-400 mb-1">W (const)</span>
+                        <span className="block text-[10px] opacity-70 mb-1">W (const)</span>
                         <input
                           type="number"
                           step="0.001"
                           value={cagliotiW}
-                          onChange={(e) => setCagliotiW(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs tabular-nums outline-none focus:border-indigo-500"
+                          onChange={e => setCagliotiW(parseFloat(e.target.value) || 0)}
+                          className={`w-full px-2 py-1.5 border rounded text-xs tabular-nums outline-none ${inputField}`}
                         />
                       </div>
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-[11px] font-mono font-semibold text-slate-300 mb-1">
+                    <label className="block text-[11px] font-mono font-semibold mb-1 opacity-80">
                       Goniometer Zero-Shift Δ(2θ₀) [deg]
                     </label>
                     <input
                       type="number"
                       step="0.01"
                       value={zeroShiftDeg}
-                      onChange={(e) => setZeroShiftDeg(parseFloat(e.target.value) || 0)}
-                      className="w-full px-2.5 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums outline-none focus:border-indigo-500"
+                      onChange={e => setZeroShiftDeg(parseFloat(e.target.value) || 0)}
+                      className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                     />
                   </div>
                 </div>
@@ -998,100 +1110,206 @@ export const MethodOfMomentsModule: React.FC = () => {
               {expSubTab === 'corrections' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-[11px] font-mono font-semibold text-slate-300 mb-1">
+                    <label className="block text-[11px] font-mono font-semibold mb-1 opacity-80">
                       Burgers Vector Magnitude (b) [nm]
                     </label>
                     <input
                       type="number"
                       step="0.01"
                       value={burgersVectorNm}
-                      onChange={(e) => setBurgersVectorNm(parseFloat(e.target.value) || 0.25)}
-                      className="w-full px-2.5 py-1.5 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums outline-none focus:border-indigo-500"
+                      onChange={e => setBurgersVectorNm(parseFloat(e.target.value) || 0.25)}
+                      className={`w-full px-2.5 py-1.5 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                     />
-                    <span className="text-[10px] font-mono text-slate-500 block mt-1">
+                    <span className="text-[10px] font-mono opacity-65 block mt-1">
                       Governs Dislocation Density ρ = 2√3 ⟨ε²⟩¹/² / (D_V · b)
                     </span>
                   </div>
 
-                  <div className="p-2.5 bg-[#070A12] rounded border border-slate-800 flex items-center justify-between">
+                  <div className={`p-2.5 rounded border flex items-center justify-between ${surfaceInset}`}>
                     <div>
-                      <span className="text-xs font-mono font-semibold text-white block">Lorentz–Polarization (L–P)</span>
-                      <span className="text-[10px] text-slate-400">Angular scattering intensity correction</span>
+                      <span className="text-xs font-mono font-semibold block">Lorentz–Polarization (L–P)</span>
+                      <span className="text-[10px] opacity-65">Angular scattering intensity correction</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setApplyLPFactor(!applyLPFactor)}
-                      className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer ${applyLPFactor ? 'bg-indigo-500' : 'bg-slate-700'}`}
+                      aria-label="Toggle Lorentz-Polarization correction"
+                      className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer ${
+                        applyLPFactor ? 'bg-indigo-600' : dark ? 'bg-slate-700' : 'bg-slate-300'
+                      }`}
                     >
-                      <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${applyLPFactor ? 'translate-x-5' : 'translate-x-0'}`} />
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                          applyLPFactor ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
                     </button>
                   </div>
 
                   {applyLPFactor && (
                     <div>
-                      <label className="block text-[10px] font-mono text-slate-400 mb-1">
+                      <label className="block text-[10px] font-mono opacity-75 mb-1">
                         Monochromator 2θ_M [deg] (Graphite = 26.4°)
                       </label>
                       <input
                         type="number"
                         step="0.1"
                         value={monochromatorAngle}
-                        onChange={(e) => setMonochromatorAngle(parseFloat(e.target.value) || 26.4)}
-                        className="w-full px-2.5 py-1 bg-[#070A12] text-white border border-slate-700 rounded text-xs font-mono tabular-nums"
+                        onChange={e => setMonochromatorAngle(parseFloat(e.target.value) || 26.4)}
+                        className={`w-full px-2.5 py-1 border rounded text-xs font-mono tabular-nums outline-none ${inputField}`}
                       />
                     </div>
                   )}
 
-                  <div className="p-2.5 bg-[#070A12] rounded border border-slate-800 flex items-center justify-between">
+                  <div className={`p-2.5 rounded border flex items-center justify-between ${surfaceInset}`}>
                     <div>
-                      <span className="text-xs font-mono font-semibold text-white block">Kα₂ Doublet Stripping</span>
-                      <span className="text-[10px] text-slate-400">Rachinger variance subtraction</span>
+                      <span className="text-xs font-mono font-semibold block">Kα₂ Doublet Stripping</span>
+                      <span className="text-[10px] opacity-65">Rachinger variance subtraction</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setKAlpha2Correction(!kAlpha2Correction)}
-                      className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer ${kAlpha2Correction ? 'bg-indigo-500' : 'bg-slate-700'}`}
+                      aria-label="Toggle K-alpha2 doublet stripping"
+                      className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer ${
+                        kAlpha2Correction ? 'bg-indigo-600' : dark ? 'bg-slate-700' : 'bg-slate-300'
+                      }`}
                     >
-                      <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${kAlpha2Correction ? 'translate-x-5' : 'translate-x-0'}`} />
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                          kAlpha2Correction ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
                     </button>
                   </div>
                 </div>
               )}
 
               {/* Governing Wilson Equation Box */}
-              <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span className="uppercase font-bold text-indigo-300 flex items-center gap-1">
+              <div className={`pt-2 border-t space-y-1.5 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <div className="flex items-center justify-between text-[10px] font-mono opacity-75">
+                  <span className="uppercase font-bold flex items-center gap-1">
                     <Info className="w-3 h-3" /> Governing Parabola Law
                   </span>
                   <span>Additive Moments</span>
                 </div>
                 <div
-                  className="py-2 px-2 bg-[#070A12] border border-slate-800 rounded text-white text-xs overflow-x-auto text-center"
+                  className={`py-2 px-2 border rounded text-xs overflow-x-auto text-center ${surfaceInset}`}
                   dangerouslySetInnerHTML={{ __html: wilsonFormulaHtml }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Card B: Input Mode Switcher & Raw/Synthetic Generators */}
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-md overflow-hidden">
-            <div className="px-4 py-3 bg-[#070A12] border-b border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                Moment Data Source Mode
+          {/* Card B: Regression Solver & Fit-Range Window */}
+          <div className={`border rounded-md overflow-hidden ${surfaceCard}`}>
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${surfaceHeader}`}>
+              <span className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                Solver Weighting &amp; σ Fit Window
               </span>
-              <span className="text-[10px] font-mono text-slate-400">Live Sync</span>
+              {windowActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMinSigmaFitDeg(0);
+                    setMaxSigmaFitDeg(2.0);
+                    playSynthTone('tick');
+                  }}
+                  className={`text-[10px] font-mono font-semibold flex items-center gap-1 cursor-pointer ${dark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'}`}
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset Window
+                </button>
+              )}
+            </div>
+
+            <div className="p-3.5 space-y-3 text-xs font-mono">
+              <div className={`grid grid-cols-3 gap-1 p-1 rounded border ${surfaceInset}`}>
+                {(
+                  [
+                    { id: 'OLS', label: 'OLS' },
+                    { id: 'WLS-LowSigma', label: '1/σ WLS' },
+                    { id: 'Huber-Robust', label: 'Huber IRLS' }
+                  ] as const
+                ).map(mode => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => {
+                      setRegressionMode(mode.id);
+                      playSynthTone('tick');
+                    }}
+                    className={`py-1.5 px-2 rounded text-[11px] font-semibold transition-colors cursor-pointer border whitespace-nowrap ${
+                      regressionMode === mode.id ? tabActive : tabIdle
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 tabular-nums">
+                <div className={`p-2 rounded border space-y-1 ${surfaceInset}`}>
+                  <div className="flex justify-between text-[10px]">
+                    <span className="opacity-70">σ_min Cutoff</span>
+                    <span className="font-bold">{minSigmaFitDeg.toFixed(2)}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max={Math.max(0.4, dataSigmaBounds.max - 0.25)}
+                    step="0.05"
+                    value={minSigmaFitDeg}
+                    onChange={e => setMinSigmaFitDeg(parseFloat(e.target.value))}
+                    className="w-full accent-indigo-600 cursor-pointer h-1.5"
+                  />
+                </div>
+                <div className={`p-2 rounded border space-y-1 ${surfaceInset}`}>
+                  <div className="flex justify-between text-[10px]">
+                    <span className="opacity-70">σ_max Cutoff</span>
+                    <span className="font-bold">{maxSigmaFitDeg >= 2.0 ? 'All' : `${maxSigmaFitDeg.toFixed(2)}°`}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={Math.min(1.6, Math.max(0.45, minSigmaFitDeg + 0.25))}
+                    max="2.0"
+                    step="0.05"
+                    value={maxSigmaFitDeg}
+                    onChange={e => setMaxSigmaFitDeg(parseFloat(e.target.value))}
+                    className="w-full accent-indigo-600 cursor-pointer h-1.5"
+                  />
+                </div>
+              </div>
+
+              {result && result.backgroundBiasStatus && result.backgroundBiasStatus !== 'clean' && (
+                <div
+                  className={`p-2.5 rounded border text-[11px] flex items-start gap-2 ${
+                    dark
+                      ? 'bg-amber-950/30 border-amber-500/40 text-amber-200'
+                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="font-sans leading-relaxed">{result.backgroundBiasNote}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card C: Input Mode Switcher & Raw/Synthetic Generators */}
+          <div className={`border rounded-md overflow-hidden ${surfaceCard}`}>
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${surfaceHeader}`}>
+              <span className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                Moment Data Source
+              </span>
+              <span className="text-[10px] font-mono opacity-65">Live Sync</span>
             </div>
 
             <div className="p-3 space-y-3">
-              <div className="grid grid-cols-3 gap-1 bg-[#070A12] p-1 rounded border border-slate-800">
+              <div className={`grid grid-cols-3 gap-1 p-1 rounded border ${surfaceInset}`}>
                 <button
                   type="button"
                   onClick={() => setInputMode('table')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    inputMode === 'table'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    inputMode === 'table' ? tabActive : tabIdle
                   }`}
                 >
                   <Database className="w-3 h-3" />
@@ -1100,10 +1318,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setInputMode('rawProfile')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    inputMode === 'rawProfile'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    inputMode === 'rawProfile' ? tabActive : tabIdle
                   }`}
                 >
                   <Activity className="w-3 h-3" />
@@ -1112,10 +1328,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setInputMode('synthetic')}
-                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                    inputMode === 'synthetic'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                      : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 px-2 rounded text-[11px] font-mono font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border ${
+                    inputMode === 'synthetic' ? tabActive : tabIdle
                   }`}
                 >
                   <Sliders className="w-3 h-3" />
@@ -1124,20 +1338,22 @@ export const MethodOfMomentsModule: React.FC = () => {
               </div>
 
               {inputMode === 'table' && (
-                <div className="p-3 bg-[#070A12] border border-slate-800 rounded space-y-2 text-xs font-mono">
-                  <div className="flex items-center justify-between text-slate-300">
-                    <span>Active Dataset:</span>
-                    <span className="text-indigo-300 font-bold truncate max-w-[180px]">{selectedPresetName}</span>
+                <div className={`p-3 border rounded space-y-2 text-xs font-mono ${surfaceInset}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="opacity-70">Active Dataset:</span>
+                    <span className={`font-bold truncate max-w-[180px] ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                      {selectedPresetName}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 font-sans leading-relaxed">
-                    Edit individual range cutoffs <span className="font-mono text-white">σ</span> and variances <span className="font-mono text-white">W(σ)</span> directly in the <strong>Spreadsheet Matrix</strong> below, or switch to <strong>Raw Scan</strong> / <strong>Simulator</strong> to integrate moments from an intensity profile.
+                  <p className="text-[11px] opacity-75 font-sans leading-relaxed">
+                    Edit cutoff points <span className="font-mono font-semibold">σ</span> and variances <span className="font-mono font-semibold">W(σ)</span> directly in the Spreadsheet Matrix below, or switch to Raw Scan / Simulator.
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveResultTab('tableDetails')}
-                    className="w-full py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 rounded text-xs font-mono font-bold transition-colors cursor-pointer"
+                    className={`w-full py-1.5 border rounded text-xs font-mono font-semibold transition-colors cursor-pointer ${tabActive}`}
                   >
-                    Open Full Spreadsheet Matrix Tab
+                    Focus Dataset Matrix
                   </button>
                 </div>
               )}
@@ -1145,35 +1361,39 @@ export const MethodOfMomentsModule: React.FC = () => {
               {inputMode === 'rawProfile' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="text-[10px] text-slate-400 font-mono block mb-1">
+                    <label className="text-[10px] opacity-75 font-mono block mb-1">
                       Paste Raw 2θ [deg] vs Intensity [counts] Scan:
                     </label>
                     <textarea
                       rows={6}
                       value={rawScanText}
-                      onChange={(e) => setRawScanText(e.target.value)}
-                      className="w-full p-2.5 bg-[#070A12] text-indigo-300 font-mono text-xs border border-slate-700 rounded outline-none focus:border-indigo-500"
+                      onChange={e => setRawScanText(e.target.value)}
+                      className={`w-full p-2.5 font-mono text-xs border rounded outline-none ${inputField}`}
                     />
                   </div>
 
                   {rawIntegrationResult && (
-                    <div className="bg-[#070A12] p-3 rounded border border-slate-800 space-y-2 text-xs font-mono tabular-nums">
-                      <div className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider">
-                        Numerical Peak Integration Summary
+                    <div className={`p-3 rounded border space-y-1.5 text-xs font-mono tabular-nums ${surfaceInset}`}>
+                      <div className={`text-[10px] font-bold uppercase tracking-wider ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                        Numerical Peak Integration
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">1st Moment Centroid 2θ₀:</span>
-                        <span className="text-white font-bold">{rawIntegrationResult.twoThetaCentroid.toFixed(3)}°</span>
+                        <span className="opacity-70">1st Moment Centroid 2θ₀:</span>
+                        <span className="font-bold">{rawIntegrationResult.twoThetaCentroid.toFixed(3)}°</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Observed FWHM / β_I:</span>
-                        <span className="text-cyan-300 font-bold">
+                        <span className="opacity-70">FWHM / Integral Breadth β_I:</span>
+                        <span className="font-bold">
                           {rawIntegrationResult.fwhm.toFixed(3)}° / {rawIntegrationResult.integralBreadthDeg.toFixed(3)}°
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Lorentzian Fraction η:</span>
-                        <span className="text-amber-300 font-bold">{(rawIntegrationResult.lorentzianFractionEta * 100).toFixed(1)}%</span>
+                        <span className="opacity-70">Shape Factor φ = FWHM/β_I:</span>
+                        <span className="font-bold">{rawIntegrationResult.shapeFactorPhi.toFixed(3)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="opacity-70">Lorentzian Fraction η:</span>
+                        <span className="font-bold">{(rawIntegrationResult.lorentzianFractionEta * 100).toFixed(1)}%</span>
                       </div>
                       <button
                         type="button"
@@ -1190,16 +1410,16 @@ export const MethodOfMomentsModule: React.FC = () => {
 
               {inputMode === 'synthetic' && (
                 <div className="space-y-3 font-mono text-xs">
-                  <div className="h-28 w-full bg-[#070A12] p-2 rounded border border-slate-800">
+                  <div className={`h-28 w-full p-2 rounded border ${surfaceInset}`}>
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={syntheticProfileCurve} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="2 2" stroke="#1e293b" />
-                        <XAxis dataKey="twoTheta" stroke="#64748b" tick={{ fontSize: 9 }} />
-                        <YAxis stroke="#64748b" tick={{ fontSize: 9 }} domain={[0, 'auto']} />
-                        <ReferenceLine x={synthCentroid} stroke="#f59e0b" strokeDasharray="3 3" />
-                        <Line type="monotone" dataKey="profile" stroke="#10b981" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="gaussian" stroke="#38bdf8" strokeDasharray="3 3" strokeWidth={1} dot={false} />
-                        <Line type="monotone" dataKey="lorentzian" stroke="#c084fc" strokeDasharray="3 3" strokeWidth={1} dot={false} />
+                        <CartesianGrid strokeDasharray="2 2" stroke={chartColors.grid} />
+                        <XAxis dataKey="twoTheta" stroke={chartColors.axis} tick={{ fontSize: 9 }} />
+                        <YAxis stroke={chartColors.axis} tick={{ fontSize: 9 }} domain={[0, 'auto']} />
+                        <ReferenceLine x={synthCentroid} stroke={chartColors.strain} strokeDasharray="3 3" />
+                        <Line type="monotone" dataKey="profile" stroke={chartColors.emerald} strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="gaussian" stroke={chartColors.linear} strokeDasharray="3 3" strokeWidth={1} dot={false} />
+                        <Line type="monotone" dataKey="lorentzian" stroke={chartColors.fit} strokeDasharray="3 3" strokeWidth={1} dot={false} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
@@ -1207,8 +1427,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                   <div className="space-y-2 tabular-nums">
                     <div>
                       <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Centroid 2θ₀:</span>
-                        <span className="text-indigo-300 font-bold">{synthCentroid.toFixed(2)}°</span>
+                        <span className="opacity-75">Centroid 2θ₀:</span>
+                        <span className="font-bold">{synthCentroid.toFixed(2)}°</span>
                       </div>
                       <input
                         type="range"
@@ -1216,14 +1436,14 @@ export const MethodOfMomentsModule: React.FC = () => {
                         max="80"
                         step="0.1"
                         value={synthCentroid}
-                        onChange={(e) => setSynthCentroid(parseFloat(e.target.value))}
-                        className="w-full accent-indigo-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        onChange={e => setSynthCentroid(parseFloat(e.target.value))}
+                        className="w-full accent-indigo-600 cursor-pointer h-1.5"
                       />
                     </div>
                     <div>
                       <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Peak FWHM (Size):</span>
-                        <span className="text-cyan-300 font-bold">{synthFwhm.toFixed(2)}°</span>
+                        <span className="opacity-75">Peak FWHM (Size):</span>
+                        <span className="font-bold">{synthFwhm.toFixed(2)}°</span>
                       </div>
                       <input
                         type="range"
@@ -1231,14 +1451,14 @@ export const MethodOfMomentsModule: React.FC = () => {
                         max="1.2"
                         step="0.01"
                         value={synthFwhm}
-                        onChange={(e) => setSynthFwhm(parseFloat(e.target.value))}
-                        className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        onChange={e => setSynthFwhm(parseFloat(e.target.value))}
+                        className="w-full accent-indigo-600 cursor-pointer h-1.5"
                       />
                     </div>
                     <div>
                       <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Lorentzian Mixing η:</span>
-                        <span className="text-emerald-300 font-bold">{synthMixingEta.toFixed(2)}</span>
+                        <span className="opacity-75">Lorentzian Mixing η:</span>
+                        <span className="font-bold">{synthMixingEta.toFixed(2)}</span>
                       </div>
                       <input
                         type="range"
@@ -1246,14 +1466,14 @@ export const MethodOfMomentsModule: React.FC = () => {
                         max="1"
                         step="0.05"
                         value={synthMixingEta}
-                        onChange={(e) => setSynthMixingEta(parseFloat(e.target.value))}
-                        className="w-full accent-emerald-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        onChange={e => setSynthMixingEta(parseFloat(e.target.value))}
+                        className="w-full accent-indigo-600 cursor-pointer h-1.5"
                       />
                     </div>
                     <div>
                       <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Synthetic Microstrain:</span>
-                        <span className="text-amber-300 font-bold">{(synthMicrostrain * 100).toFixed(3)}%</span>
+                        <span className="opacity-75">Synthetic Microstrain:</span>
+                        <span className="font-bold">{(synthMicrostrain * 100).toFixed(3)}%</span>
                       </div>
                       <input
                         type="range"
@@ -1261,8 +1481,8 @@ export const MethodOfMomentsModule: React.FC = () => {
                         max="0.01"
                         step="0.0005"
                         value={synthMicrostrain}
-                        onChange={(e) => setSynthMicrostrain(parseFloat(e.target.value))}
-                        className="w-full accent-amber-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        onChange={e => setSynthMicrostrain(parseFloat(e.target.value))}
+                        className="w-full accent-indigo-600 cursor-pointer h-1.5"
                       />
                     </div>
                   </div>
@@ -1270,10 +1490,10 @@ export const MethodOfMomentsModule: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleLoadSyntheticToInput}
-                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-mono font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-mono font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Apply Synthetic Moments to Workstation</span>
+                    <span>Apply Synthetic Moments</span>
                   </button>
                 </div>
               )}
@@ -1281,239 +1501,466 @@ export const MethodOfMomentsModule: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT COLUMN (8 cols): Interactive Plots, Window Inspector & Spreadsheet Matrix */}
+        {/* RIGHT COLUMN (8 cols): Interactive Plots, Groma-Borbély, Window Inspector & Matrix */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Interactive Visualizer Navigation Tabs */}
-          <div className="bg-[#0B0F19] p-1.5 rounded-md border border-slate-800 flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveResultTab('variancePlot')}
-              className={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeResultTab === 'variancePlot'
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-indigo-400" />
-              <span>01. Variance Parabola W(σ)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveResultTab('reducedPlot')}
-              className={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeResultTab === 'reducedPlot'
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5 text-cyan-400" />
-              <span>02. Langford Linear Plot (W/σ)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveResultTab('momentsKurtosis')}
-              className={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeResultTab === 'momentsKurtosis'
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span>03. 4th Moment Kurtosis β₂</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveResultTab('rawInspector')}
-              className={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeResultTab === 'rawInspector'
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5 text-amber-400" />
-              <span>04. Window Inspector (±σ)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveResultTab('tableDetails')}
-              className={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeResultTab === 'tableDetails'
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Database className="w-3.5 h-3.5 text-purple-400" />
-              <span>05. Dataset Matrix ({result?.points.length || 0})</span>
-            </button>
+          {/* Visualization Tab Bar */}
+          <div className={`p-1.5 rounded-md border flex flex-wrap gap-1 ${surfaceCard}`}>
+            {(
+              [
+                { id: 'variancePlot', label: 'Variance Parabola W(σ)', icon: TrendingUp },
+                { id: 'reducedPlot', label: 'Langford Linear (W/σ)', icon: Sliders },
+                { id: 'gromaPlot', label: 'Groma–Borbély v₂(q)', icon: Layers },
+                { id: 'momentsKurtosis', label: 'Kurtosis β₂', icon: Activity },
+                { id: 'rawInspector', label: 'Window Inspector (±σ)', icon: Crosshair },
+                { id: 'tableDetails', label: `Dataset Matrix (${result?.points.length || 0})`, icon: Database }
+              ] as const
+            ).map(tab => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveResultTab(tab.id)}
+                  className={`px-3 py-1.5 rounded text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
+                    activeResultTab === tab.id ? tabActive : tabIdle
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Tab 1: Variance Parabola W(sigma) vs sigma */}
+          {/* TAB 1: Variance Parabola W(sigma) + Synchronized Residuals Strip */}
           {activeResultTab === 'variancePlot' && result && (
-            <div className="bg-[#0B0F19] p-4 rounded-md border border-slate-800 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div className={`p-4 rounded-md border space-y-4 ${surfaceCard}`}>
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <h4 className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-indigo-400" />
+                  <h4 className={`text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <TrendingUp className="w-4 h-4" style={{ color: chartColors.fit }} />
                     <span>Wilson Variance–Range Parabola: W(σ) = W₀ + K₁σ + K₂σ²</span>
                   </h4>
-                  <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                    Linear Size Tangent K₁ → D_V = {result.sizeNm.toFixed(2)} nm | Quadratic Strain Curvature K₂ → ⟨ε²⟩¹/² = {(result.rmsStrain * 100).toFixed(3)}%
+                  <p className="text-[11px] opacity-75 font-mono tabular-nums mt-0.5">
+                    D_V = {result.sizeNm.toFixed(2)} ± {(result.sizeUncertaintyNm || 0).toFixed(2)} nm | ⟨ε²⟩¹/² = {(result.rmsStrain * 100).toFixed(3)}% | RMSE = {(result.rmseDeg2 || 0).toExponential(2)} deg²
                   </p>
-                </div>
-                <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block" /> Observed W</span>
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-0.5 bg-purple-400 inline-block" /> Total Fit</span>
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-0.5 bg-sky-400 inline-block" /> Linear Size</span>
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-0.5 bg-amber-400 inline-block" /> Strain Part</span>
                 </div>
               </div>
 
-              <div className="h-80 w-full bg-[#070A12] p-2 rounded border border-slate-800">
+              <div className={`h-80 w-full p-2 rounded border ${surfaceInset}`}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartVarianceData} margin={{ top: 10, right: 25, left: 10, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <ComposedChart data={chartVarianceData} margin={{ top: 10, right: 24, left: 10, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis
                       dataKey="sigmaDeg"
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Integration Cutoff Range σ = |2θ − 2θ₀| (deg)', position: 'insideBottom', offset: -10, fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Integration Cutoff Range σ = |2θ − 2θ₀| (deg)',
+                        position: 'insideBottom',
+                        offset: -10,
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
                     <YAxis
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Profile Variance W(σ) (deg²)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Profile Variance W(σ) (deg²)',
+                        angle: -90,
+                        position: 'insideLeft',
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
-                    <Tooltip contentStyle={{ backgroundColor: '#070A12', borderColor: '#334155', borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px' }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
+                        borderColor: chartColors.tooltipBorder,
+                        color: chartColors.tooltipText,
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontSize: '11px'
+                      }}
+                    />
                     <Legend verticalAlign="top" wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                    <Scatter name="Observed Variance W(σ)" dataKey="varianceDeg2" fill="#6366f1" />
-                    <Line type="monotone" name="Quadratic Fit W(σ)" dataKey="fittedWDeg2" stroke="#a855f7" strokeWidth={2.5} dot={false} />
-                    <Line type="monotone" name="Linear Size Component (W₀ + K₁σ)" dataKey="linearComponentDeg2" stroke="#38bdf8" strokeDasharray="5 5" strokeWidth={1.8} dot={false} />
-                    <Line type="monotone" name="Quadratic Strain Component (K₂σ²)" dataKey="quadraticComponentDeg2" stroke="#f59e0b" strokeDasharray="3 3" strokeWidth={1.8} dot={false} />
+                    <Scatter name="Active Observed W(σ)" dataKey="varianceActive" fill={chartColors.obs} />
+                    <Scatter name="Excluded / Out-of-Window" dataKey="varianceExcluded" fill={chartColors.muted} />
+                    <Line type="monotone" name="Quadratic Fit W(σ)" dataKey="fittedWDeg2" stroke={chartColors.fit} strokeWidth={2.4} dot={false} />
+                    <Line type="monotone" name="Linear Size (W₀ + K₁σ)" dataKey="linearComponentDeg2" stroke={chartColors.linear} strokeDasharray="5 5" strokeWidth={1.8} dot={false} />
+                    <Line type="monotone" name="Quadratic Strain (K₂σ²)" dataKey="quadraticComponentDeg2" stroke={chartColors.strain} strokeDasharray="3 3" strokeWidth={1.8} dot={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
+              </div>
+
+              {/* Synchronized Residuals Bar Chart */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="font-semibold opacity-80">Parabola Fit Residuals ΔW = W_obs − W_fit [×10⁻⁴ deg²]</span>
+                  <span className="opacity-65 tabular-nums">Outliers flagged at |z| &gt; 2.2σ</span>
+                </div>
+                <div className={`h-32 w-full p-2 rounded border ${surfaceInset}`}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartVarianceData} margin={{ top: 4, right: 24, left: 10, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="2 2" stroke={chartColors.grid} />
+                      <XAxis dataKey="sigmaDeg" stroke={chartColors.axis} tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }} />
+                      <YAxis stroke={chartColors.axis} tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }} />
+                      <ReferenceLine y={0} stroke={chartColors.axis} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: chartColors.tooltipBg,
+                          borderColor: chartColors.tooltipBorder,
+                          color: chartColors.tooltipText,
+                          borderRadius: '6px',
+                          fontFamily: 'monospace',
+                          fontSize: '11px'
+                        }}
+                      />
+                      <Bar dataKey="residualE4" name="ΔW (×10⁻⁴ deg²)">
+                        {chartVarianceData.map((entry, index) => (
+                          <Cell
+                            key={`cell-${index}`}
+                            fill={
+                              entry.inactive
+                                ? chartColors.muted
+                                : entry.isOutlier
+                                  ? chartColors.danger
+                                  : chartColors.obs
+                            }
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Tab 2: Langford Reduced Variance Plot */}
+          {/* TAB 2: Langford Reduced Variance Linearization */}
           {activeResultTab === 'reducedPlot' && result && (
-            <div className="bg-[#0B0F19] p-4 rounded-md border border-slate-800 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div className={`p-4 rounded-md border space-y-4 ${surfaceCard}`}>
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <h4 className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-cyan-400" />
-                    <span>Langford Reduced Variance Linearization: W(σ)/σ vs. σ</span>
+                  <h4 className={`text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <Sliders className="w-4 h-4" style={{ color: chartColors.linear }} />
+                    <span>
+                      Langford Reduced Linearization: {subtractW0InLangford ? '[W(σ) − W₀]/σ' : 'W(σ)/σ'} vs. σ
+                    </span>
                   </h4>
-                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    Dividing by σ linearizes the parabola: Y-Intercept = K₁ (Size Slope), Line Slope = K₂ (Microstrain).
+                  <p className="text-[11px] opacity-75 font-mono mt-0.5">
+                    Y-Intercept = K₁ (Size Slope) • Line Slope = K₂ (Strain Curvature) • Horizontal line = Strain-free
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSubtractW0InLangford(!subtractW0InLangford)}
+                  className={`px-2.5 py-1 rounded border text-[11px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                    subtractW0InLangford ? tabActive : surfaceInset
+                  }`}
+                >
+                  {subtractW0InLangford ? 'Showing (W − W₀)/σ' : 'Showing W/σ'}
+                </button>
               </div>
 
-              <div className="h-80 w-full bg-[#070A12] p-2 rounded border border-slate-800">
+              <div className={`h-80 w-full p-2 rounded border ${surfaceInset}`}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartReducedData} margin={{ top: 10, right: 25, left: 10, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <ComposedChart data={chartReducedData} margin={{ top: 10, right: 24, left: 10, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis
                       dataKey="sigmaDeg"
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Integration Range Cutoff σ (deg)', position: 'insideBottom', offset: -10, fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Integration Range Cutoff σ (deg)',
+                        position: 'insideBottom',
+                        offset: -10,
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
                     <YAxis
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Reduced Variance W(σ)/σ (deg)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: subtractW0InLangford ? '[W(σ) − W₀] / σ (deg)' : 'W(σ) / σ (deg)',
+                        angle: -90,
+                        position: 'insideLeft',
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
-                    <Tooltip contentStyle={{ backgroundColor: '#070A12', borderColor: '#334155', borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px' }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
+                        borderColor: chartColors.tooltipBorder,
+                        color: chartColors.tooltipText,
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontSize: '11px'
+                      }}
+                    />
                     <Legend verticalAlign="top" wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                    <Scatter name="Observed W(σ)/σ" dataKey="wOverSigmaObs" fill="#22d3ee" />
-                    <Line type="monotone" name="Linearized Fit (K₁ + K₂·σ)" dataKey="wOverSigmaFit" stroke="#a855f7" strokeWidth={2.5} dot={false} />
+                    <ReferenceLine
+                      y={result.slopeK1 * (180 / Math.PI)}
+                      stroke={chartColors.linear}
+                      strokeDasharray="4 4"
+                      label={{
+                        value: `Zero-Strain K₁ = ${(result.slopeK1 * (180 / Math.PI)).toFixed(4)}°`,
+                        fill: chartColors.linear,
+                        position: 'insideBottomRight',
+                        fontSize: 10
+                      }}
+                    />
+                    <Scatter name="Active Observed" dataKey="wOverSigmaActive" fill={chartColors.obs} />
+                    <Scatter name="Excluded" dataKey="wOverSigmaExcluded" fill={chartColors.muted} />
+                    <Line type="monotone" name="Linearized Fit (K₁ + K₂·σ)" dataKey="wOverSigmaFit" stroke={chartColors.fit} strokeWidth={2.4} dot={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
             </div>
           )}
 
-          {/* Tab 3: Moments & Kurtosis Hierarchy */}
-          {activeResultTab === 'momentsKurtosis' && result && (
-            <div className="bg-[#0B0F19] p-4 rounded-md border border-slate-800 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          {/* TAB 3: GROMA–BORBÉLY RECIPROCAL-SPACE RESTRICTED MOMENTS v2(q) & v4(q)/q^2 */}
+          {activeResultTab === 'gromaPlot' && result && (
+            <div className={`p-4 rounded-md border space-y-4 ${surfaceCard}`}>
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <h4 className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-emerald-400" />
+                  <h4 className={`text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <Layers className="w-4 h-4" style={{ color: chartColors.emerald }} />
+                    <span>Groma–Borbély Reciprocal-Space Restricted Moments: v₂(q) &amp; v₄(q)/q²</span>
+                  </h4>
+                  <p className="text-[11px] opacity-75 font-mono tabular-nums mt-0.5">
+                    q = (cos θ₀ / λ) σ_rad [nm⁻¹] • v₂(q) = q / (π²⟨L⟩_A) + (Λ⟨ρ⟩ / 2π²) ln(q/q₀)
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-xs tabular-nums">
+                <div className={`p-2.5 rounded border ${surfaceInset}`}>
+                  <span className="text-[10px] opacity-65 uppercase block">Groma Area Size ⟨L⟩_A</span>
+                  <span className="text-base font-bold" style={{ color: chartColors.linear }}>
+                    {result.gromaAreaSizeNm ? `${result.gromaAreaSizeNm.toFixed(2)} nm` : '—'}
+                  </span>
+                </div>
+                <div className={`p-2.5 rounded border ${surfaceInset}`}>
+                  <span className="text-[10px] opacity-65 uppercase block">Wilson–Langford ⟨L⟩_A</span>
+                  <span className="text-base font-bold" style={{ color: chartColors.fit }}>
+                    {result.areaWeightedSizeNm ? `${result.areaWeightedSizeNm.toFixed(2)} nm` : '—'}
+                  </span>
+                </div>
+                <div className={`p-2.5 rounded border ${surfaceInset}`}>
+                  <span className="text-[10px] opacity-65 uppercase block">Log Dislocation Factor Λ⟨ρ⟩</span>
+                  <span className="text-base font-bold" style={{ color: chartColors.emerald }}>
+                    {result.gromaDislocationFactor !== undefined ? `${result.gromaDislocationFactor.toExponential(2)} nm⁻²` : '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div className={`h-72 w-full p-2 rounded border ${surfaceInset}`}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartGromaData} margin={{ top: 10, right: 24, left: 10, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
+                    <XAxis
+                      dataKey="qNmInv"
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Reciprocal-Space Range q [nm⁻¹]',
+                        position: 'insideBottom',
+                        offset: -10,
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
+                    />
+                    <YAxis
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Restricted 2nd Moment v₂(q) [nm⁻²]',
+                        angle: -90,
+                        position: 'insideLeft',
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
+                        borderColor: chartColors.tooltipBorder,
+                        color: chartColors.tooltipText,
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontSize: '11px'
+                      }}
+                    />
+                    <Legend verticalAlign="top" wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
+                    <Scatter name="Observed v₂(q)" dataKey="v2ObsActive" fill={chartColors.obs} />
+                    <Scatter name="Excluded" dataKey="v2ObsExcluded" fill={chartColors.muted} />
+                    <Line type="monotone" name="Groma Asymptotic Fit (q + ln q)" dataKey="v2Fit" stroke={chartColors.emerald} strokeWidth={2.3} dot={false} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+
+              {chartGromaData.some(d => d.v4OverQ2 !== undefined) && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-mono font-semibold opacity-80 block">
+                    Restricted 4th Moment Ratio v₄(q) / q² vs. q (Slope = 1 / 3π²⟨L⟩_A, Intercept = Λ⟨ρ⟩ / 4π²)
+                  </span>
+                  <div className={`h-48 w-full p-2 rounded border ${surfaceInset}`}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartGromaData} margin={{ top: 8, right: 24, left: 10, bottom: 16 }}>
+                        <CartesianGrid strokeDasharray="2 2" stroke={chartColors.grid} />
+                        <XAxis
+                          dataKey="qNmInv"
+                          stroke={chartColors.axis}
+                          tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }}
+                        />
+                        <YAxis
+                          stroke={chartColors.axis}
+                          tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: chartColors.tooltipBg,
+                            borderColor: chartColors.tooltipBorder,
+                            color: chartColors.tooltipText,
+                            borderRadius: '6px',
+                            fontFamily: 'monospace',
+                            fontSize: '11px'
+                          }}
+                        />
+                        <Line type="monotone" name="v₄(q) / q² [nm⁻²]" dataKey="v4OverQ2" stroke={chartColors.strain} strokeWidth={2} dot />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: Kurtosis & Higher Moments */}
+          {activeResultTab === 'momentsKurtosis' && result && (
+            <div className={`p-4 rounded-md border space-y-4 ${surfaceCard}`}>
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <div>
+                  <h4 className={`text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <Activity className="w-4 h-4" style={{ color: chartColors.emerald }} />
                     <span>Pearson Kurtosis (β₂ = μ₄ / W²) &amp; Excess Kurtosis (γ₂ = β₂ − 3)</span>
                   </h4>
-                  <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                    Mean Kurtosis β₂ = {result.meanKurtosis.toFixed(2)} | Gaussian Reference = 3.00 (Values &gt; 3.5 indicate heavy Lorentzian size/fault tails)
+                  <p className="text-[11px] opacity-75 font-mono tabular-nums mt-0.5">
+                    Mean β₂ = {result.meanKurtosis.toFixed(2)} | Gaussian Limit = 3.00 (Values &gt; 3.5 indicate heavy Lorentzian tails)
                   </p>
                 </div>
               </div>
 
-              <div className="h-80 w-full bg-[#070A12] p-2 rounded border border-slate-800">
+              <div className={`h-80 w-full p-2 rounded border ${surfaceInset}`}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartKurtosisData} margin={{ top: 10, right: 25, left: 10, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <LineChart data={chartKurtosisData} margin={{ top: 10, right: 24, left: 10, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis
                       dataKey="sigmaDeg"
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Integration Range σ (deg)', position: 'insideBottom', offset: -10, fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Integration Range σ (deg)',
+                        position: 'insideBottom',
+                        offset: -10,
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
                     <YAxis
-                      stroke="#94a3b8"
-                      tick={{ fontSize: 11, fontFamily: 'monospace' }}
-                      label={{ value: 'Kurtosis (μ₄ / W²)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 }}
+                      stroke={chartColors.axis}
+                      tick={{ fontSize: 11, fontFamily: 'monospace', fill: chartColors.axis }}
+                      label={{
+                        value: 'Kurtosis (μ₄ / W²)',
+                        angle: -90,
+                        position: 'insideLeft',
+                        fill: chartColors.axis,
+                        fontSize: 11
+                      }}
                     />
-                    <Tooltip contentStyle={{ backgroundColor: '#070A12', borderColor: '#334155', borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px' }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
+                        borderColor: chartColors.tooltipBorder,
+                        color: chartColors.tooltipText,
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontSize: '11px'
+                      }}
+                    />
                     <Legend verticalAlign="top" wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                    <ReferenceLine y={3} stroke="#ef4444" strokeDasharray="4 4" label={{ value: 'Gaussian Limit β₂ = 3.0', fill: '#ef4444', position: 'insideTopRight', fontSize: 10 }} />
-                    <Line type="monotone" name="Kurtosis β₂" dataKey="kurtosis" stroke="#10b981" strokeWidth={2.5} dot />
-                    <Line type="monotone" name="Excess Kurtosis γ₂" dataKey="excessKurtosis" stroke="#f59e0b" strokeDasharray="3 3" strokeWidth={1.8} dot />
+                    <ReferenceLine
+                      y={3}
+                      stroke={chartColors.danger}
+                      strokeDasharray="4 4"
+                      label={{ value: 'Gaussian β₂ = 3.0', fill: chartColors.danger, position: 'insideTopRight', fontSize: 10 }}
+                    />
+                    <Line type="monotone" name="Kurtosis β₂" dataKey="kurtosis" stroke={chartColors.emerald} strokeWidth={2.4} dot />
+                    <Line type="monotone" name="Excess Kurtosis γ₂" dataKey="excessKurtosis" stroke={chartColors.strain} strokeDasharray="3 3" strokeWidth={1.8} dot />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             </div>
           )}
 
-          {/* Tab 4: Raw Window Inspector */}
+          {/* TAB 5: Dynamic Window Inspector */}
           {activeResultTab === 'rawInspector' && result && (
-            <div className="bg-[#0B0F19] p-4 rounded-md border border-slate-800 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className={`p-4 rounded-md border space-y-4 ${surfaceCard}`}>
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <h4 className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                    <Crosshair className="w-4 h-4 text-cyan-400" />
+                  <h4 className={`text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-2 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <Crosshair className="w-4 h-4" style={{ color: chartColors.linear }} />
                     <span>Dynamic Integration Window Inspector [2θ₀ − σ, 2θ₀ + σ]</span>
                   </h4>
-                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    Inspect how widening the symmetric cutoff σ captures asymptotic Lorentzian tails and shifts the size/strain variance ratio.
+                  <p className="text-[11px] opacity-75 font-mono mt-0.5">
+                    Inspect tail capture, x²·I(x) variance integrand weight, and size/strain ratio as σ widens.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 bg-[#070A12] px-3 py-1.5 rounded border border-slate-800 font-mono tabular-nums">
-                  <span className="text-xs text-slate-400">Active Window:</span>
-                  <span className="text-xs font-bold text-cyan-300">±{inspectSigma.toFixed(2)}°</span>
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded border font-mono tabular-nums ${surfaceInset}`}>
+                  <span className="text-xs opacity-70">Window:</span>
+                  <span className="text-xs font-bold" style={{ color: chartColors.linear }}>±{inspectSigma.toFixed(2)}°</span>
                 </div>
               </div>
 
-              <div className="h-64 w-full bg-[#070A12] p-2 rounded border border-slate-800">
+              <div className={`h-64 w-full p-2 rounded border ${surfaceInset}`}>
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={inspectorProfileCurve.pts} margin={{ top: 10, right: 15, left: -10, bottom: 5 }}>
                     <defs>
                       <linearGradient id="windowAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.55} />
-                        <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.05} />
+                        <stop offset="5%" stopColor={chartColors.linear} stopOpacity={0.45} />
+                        <stop offset="95%" stopColor={chartColors.linear} stopOpacity={0.05} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="twoTheta" stroke="#64748b" tick={{ fontSize: 10, fontFamily: 'monospace' }} />
-                    <YAxis stroke="#64748b" tick={{ fontSize: 10, fontFamily: 'monospace' }} />
-                    <Tooltip contentStyle={{ backgroundColor: '#070A12', borderColor: '#334155', borderRadius: '6px', fontSize: '11px', fontFamily: 'monospace' }} />
-                    <ReferenceLine x={twoTheta0} stroke="#f59e0b" strokeDasharray="3 3" strokeWidth={1.5} label={{ value: '2θ₀', fill: '#f59e0b', fontSize: 10, position: 'top' }} />
-                    <ReferenceLine x={parseFloat((twoTheta0 - inspectSigma).toFixed(2))} stroke="#22d3ee" strokeDasharray="2 2" />
-                    <ReferenceLine x={parseFloat((twoTheta0 + inspectSigma).toFixed(2))} stroke="#22d3ee" strokeDasharray="2 2" />
-                    <Area type="monotone" dataKey="windowIntensity" stroke="#06b6d4" strokeWidth={2} fill="url(#windowAreaGrad)" name="Integrated Window" />
-                    <Line type="monotone" dataKey="totalIntensity" stroke="#64748b" strokeDasharray="3 3" strokeWidth={1.5} dot={false} name="Full Peak Profile" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
+                    <XAxis dataKey="twoTheta" stroke={chartColors.axis} tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }} />
+                    <YAxis stroke={chartColors.axis} tick={{ fontSize: 10, fontFamily: 'monospace', fill: chartColors.axis }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
+                        borderColor: chartColors.tooltipBorder,
+                        color: chartColors.tooltipText,
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontFamily: 'monospace'
+                      }}
+                    />
+                    <ReferenceLine
+                      x={twoTheta0}
+                      stroke={chartColors.strain}
+                      strokeDasharray="3 3"
+                      strokeWidth={1.5}
+                      label={{ value: '2θ₀', fill: chartColors.strain, fontSize: 10, position: 'top' }}
+                    />
+                    <ReferenceLine x={parseFloat((twoTheta0 - inspectSigma).toFixed(2))} stroke={chartColors.linear} strokeDasharray="2 2" />
+                    <ReferenceLine x={parseFloat((twoTheta0 + inspectSigma).toFixed(2))} stroke={chartColors.linear} strokeDasharray="2 2" />
+                    <Area type="monotone" dataKey="windowIntensity" stroke={chartColors.linear} strokeWidth={2} fill="url(#windowAreaGrad)" name="Integrated Window I(2θ)" />
+                    <Line type="monotone" dataKey="varianceIntegrand" stroke={chartColors.strain} strokeDasharray="4 2" strokeWidth={1.6} dot={false} name="Variance Integrand x²·I(x)" />
+                    <Line type="monotone" dataKey="totalIntensity" stroke={chartColors.muted} strokeDasharray="3 3" strokeWidth={1.4} dot={false} name="Full Peak Profile" />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -1525,42 +1972,55 @@ export const MethodOfMomentsModule: React.FC = () => {
                   max="1.50"
                   step="0.05"
                   value={inspectSigma}
-                  onChange={(e) => setInspectSigma(parseFloat(e.target.value))}
-                  className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded"
+                  onChange={e => setInspectSigma(parseFloat(e.target.value))}
+                  className="w-full accent-indigo-600 cursor-pointer h-1.5"
                 />
-                <div className="flex justify-between text-[10px] font-mono text-slate-500">
+                <div className="flex justify-between text-[10px] font-mono opacity-65">
                   <span>σ = 0.10° (Bragg Core)</span>
                   <span>σ = 0.75° (Intermediate Wing)</span>
                   <span>σ = 1.50° (Asymptotic Tail)</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 bg-[#070A12] rounded border border-slate-800 text-xs font-mono tabular-nums">
+              <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded border text-xs font-mono tabular-nums ${surfaceInset}`}>
                 <div>
-                  <span className="text-slate-500 block text-[10px]">Angular Span:</span>
-                  <span className="text-cyan-300 font-bold">{(twoTheta0 - inspectSigma).toFixed(2)}° → {(twoTheta0 + inspectSigma).toFixed(2)}°</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Captured Area M₀:</span>
-                  <span className="text-emerald-300 font-bold">{inspectorProfileCurve.capturedPct.toFixed(1)}% of total</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Variance W(σ):</span>
-                  <span className="text-indigo-300 font-bold">
-                    {(result.interceptW0 + result.slopeK1 * (inspectSigma * Math.PI / 180) + result.quadraticK2 * Math.pow(inspectSigma * Math.PI / 180, 2)).toExponential(3)} rad²
+                  <span className="opacity-65 block text-[10px]">Angular Span</span>
+                  <span className="font-bold" style={{ color: chartColors.linear }}>
+                    {(twoTheta0 - inspectSigma).toFixed(2)}° → {(twoTheta0 + inspectSigma).toFixed(2)}°
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[10px]">Size / Strain Ratio:</span>
-                  <span className="text-amber-300 font-bold">
-                    {((result.slopeK1 * (inspectSigma * Math.PI / 180)) / Math.max(1e-12, result.quadraticK2 * Math.pow(inspectSigma * Math.PI / 180, 2))).toFixed(2)}× (K₁σ / K₂σ²)
+                  <span className="opacity-65 block text-[10px]">Captured Area M₀</span>
+                  <span className="font-bold" style={{ color: chartColors.emerald }}>
+                    {inspectorProfileCurve.capturedPct.toFixed(1)}%
+                  </span>
+                </div>
+                <div>
+                  <span className="opacity-65 block text-[10px]">Variance W(σ)</span>
+                  <span className="font-bold" style={{ color: chartColors.fit }}>
+                    {(
+                      result.interceptW0 +
+                      result.slopeK1 * ((inspectSigma * Math.PI) / 180) +
+                      result.quadraticK2 * Math.pow((inspectSigma * Math.PI) / 180, 2)
+                    ).toExponential(3)}{' '}
+                    rad²
+                  </span>
+                </div>
+                <div>
+                  <span className="opacity-65 block text-[10px]">Size / Strain Ratio</span>
+                  <span className="font-bold" style={{ color: chartColors.strain }}>
+                    {(
+                      (result.slopeK1 * ((inspectSigma * Math.PI) / 180)) /
+                      Math.max(1e-12, Math.abs(result.quadraticK2) * Math.pow((inspectSigma * Math.PI) / 180, 2))
+                    ).toFixed(2)}
+                    × (K₁σ / K₂σ²)
                   </span>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Tab 5: Full Editable Variance-Range Dataset Matrix (also shown below when on other tabs for quick editing) */}
+          {/* Full Editable Variance-Range Dataset Matrix (always accessible right below active plot) */}
           <VarianceRangeDatasetMatrix
             inputData={inputData}
             onInputDataChange={setInputData}
@@ -1572,17 +2032,17 @@ export const MethodOfMomentsModule: React.FC = () => {
         </div>
       </div>
 
-      {/* 6. Scientific Math Control & AI / Python Exporters */}
+      {/* 6. Scientific Math Control, AI Analysis & Python Exporter */}
       {result && (
         <div className="space-y-5 pt-2">
           <ScientificMathControl
             title="Wilson–Langford Variance–Range Deconvolution"
             formula="W(\\sigma) = W_0 + \\frac{K\\lambda \\cdot \\sigma}{\\pi^2 D_V \\cos\\theta_0} + 4 \\langle\\varepsilon^2\\rangle \\tan^2\\theta_0 \\cdot \\sigma^2"
-            description="Separates crystallite domain size and microstrain from a single reflection by evaluating profile variance across progressive integration cutoffs σ. Linear slope gives domain size, quadratic curvature gives microstrain distortion."
+            description="Separates crystallite domain size and microstrain from a single reflection by evaluating profile variance across progressive integration cutoffs σ. Linear slope yields domain size D_V; quadratic curvature yields RMS microstrain."
             variables={[
               { symbol: 'D_V', name: 'Volume-Weighted Size', value: convertLength(result.sizeNm * 10, lengthUnit), unit: lengthUnit },
               { symbol: '⟨L⟩_A', name: 'Area-Weighted Size', value: convertLength((result.areaWeightedSizeNm || 0) * 10, lengthUnit), unit: lengthUnit },
-              { symbol: '⟨ε²⟩', name: 'Mean-Square Strain', value: (result.rmsStrain * result.rmsStrain) * 10000, unit: '×10⁻⁴' },
+              { symbol: '⟨ε²⟩', name: 'Mean-Square Strain', value: result.rmsStrain * result.rmsStrain * 10000, unit: '×10⁻⁴' },
               { symbol: 'K_1', name: 'Linear Slope (Size)', value: result.slopeK1, unit: 'rad' },
               { symbol: 'K_2', name: 'Curvature (Strain)', value: result.quadraticK2, unit: '' }
             ]}
@@ -1593,18 +2053,24 @@ export const MethodOfMomentsModule: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <AIAnalysis
-              methodName="Method of Moments (Wilson-Langford Variance Parabola)"
+              methodName="Method of Moments (Wilson-Langford & Groma-Borbély)"
               resultData={{
                 crystalliteSizeNm: result.sizeNm,
+                sizeUncertaintyNm: result.sizeUncertaintyNm,
                 areaWeightedSizeNm: result.areaWeightedSizeNm,
+                gromaAreaSizeNm: result.gromaAreaSizeNm,
                 rmsMicrostrainPercent: result.rmsStrain * 100,
+                rmsStrainUncertaintyPercent: (result.rmsStrainUncertainty || 0) * 100,
                 dislocationDensityM2: result.dislocationDensity,
                 slopeK1: result.slopeK1,
                 quadraticK2: result.quadraticK2,
                 interceptW0: result.interceptW0,
                 meanKurtosis: result.meanKurtosis,
                 fitRSquared: result.rSquared,
-                qualityScore: result.qualityScore,
+                adjustedRSquared: result.adjustedRSquared,
+                rmseDeg2: result.rmseDeg2,
+                backgroundBiasStatus: result.backgroundBiasStatus,
+                regressionMode: regressionMode,
                 twoThetaCentroid: twoTheta0,
                 wavelengthAngstrom: wavelength,
                 shapeMultiplierK: shapeK,
@@ -1612,15 +2078,17 @@ export const MethodOfMomentsModule: React.FC = () => {
               }}
             />
             <PythonCodeExporter
-              methodName="Method of Moments (Wilson-Langford Variance-Range Analysis)"
+              methodName="Method of Moments (Wilson-Langford & Groma-Borbély)"
               customScript={`import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 
-# 1. Experimental Range Cutoff & Variance Data
-# Format: Range sigma [deg], Variance W [deg^2]
+# 1. Experimental Range Cutoff & Variance Data (Active Cuts)
 data = np.array([
-${result.points.map(p => `    [${p.sigmaDeg}, ${p.varianceDeg2}],`).join('\n')}
+${result.points
+  .filter(p => !p.excluded && !p.outOfWindow)
+  .map(p => `    [${p.sigmaDeg}, ${p.varianceDeg2}],`)
+  .join('\n')}
 ])
 
 sigma_deg, W_deg2 = data[:, 0], data[:, 1]
@@ -1631,55 +2099,59 @@ W_rad2 = W_deg2 * (np.pi / 180.0)**2
 def wilson_variance_model(sig, W0, K1, K2):
     return W0 + K1 * sig + K2 * (sig**2)
 
-popt, pcov = curve_fit(wilson_variance_model, sigma_rad, W_rad2)
+sigma_weights = np.sqrt(sigma_deg) if "${regressionMode}" == "WLS-LowSigma" else None
+popt, pcov = curve_fit(wilson_variance_model, sigma_rad, W_rad2, sigma=sigma_weights)
+perr = np.sqrt(np.diag(pcov))
 W0_fit, K1_fit, K2_fit = popt
+W0_se, K1_se, K2_se = perr
 
-# Physical Constants & Parameters
+# Physical Constants & Geometry
 wavelength = ${wavelength} * 1e-10  # meters
-two_theta_0 = np.radians(${twoTheta0})
-theta_0 = two_theta_0 / 2.0
-cos_theta = np.cos(theta_0)
-tan_theta = np.tan(theta_0)
+theta_0 = np.radians(${twoTheta0}) / 2.0
+cos_theta, tan_theta = np.cos(theta_0), np.tan(theta_0)
 shape_K = ${shapeK}
 burgers_vector = ${burgersVectorNm} * 1e-9  # meters
 
-# 3. Deconvolving Microstructural Parameters
-# Volume-Weighted Domain Size D_V
-D_V = (shape_K * wavelength) / (np.pi**2 * K1_fit * cos_theta)  # meters
-# Area-Weighted Domain Size <L>_A
-L_A = D_V / 2.0  # meters
-# RMS Microstrain <epsilon^2>^(1/2)
-rms_strain = np.sqrt(max(0, K2_fit)) / (2.0 * tan_theta)
-# Dislocation Density rho
+# 3. Deconvolving Microstructural Parameters & 1-Sigma Uncertainties
+D_V = (shape_K * wavelength) / (np.pi**2 * K1_fit * cos_theta)
+D_V_err = D_V * (K1_se / abs(K1_fit))
+L_A = D_V / 2.0
+rms_strain = np.sqrt(max(0.0, K2_fit)) / (2.0 * tan_theta)
+rms_strain_err = K2_se / (4.0 * tan_theta * np.sqrt(max(1e-18, K2_fit))) if K2_fit > 0 else 0.0
 rho = (2.0 * np.sqrt(3.0) * rms_strain) / (D_V * burgers_vector)
 
-print("="*60)
-print("METHOD OF MOMENTS (WILSON-LANGFORD) XRD ANALYSIS")
-print("="*60)
-print(f"Volume-Weighted Size (D_V):       {D_V * 1e9:.2f} nm")
-print(f"Area-Weighted Size (<L>_A):       {L_A * 1e9:.2f} nm")
-print(f"RMS Microstrain (<e^2>^0.5):      {rms_strain * 100:.4f} %")
-print(f"Dislocation Density (rho):        {rho:.3e} m^-2")
-print(f"Linear Size Factor (K1):          {K1_fit:.4e} rad")
-print(f"Quadratic Strain Factor (K2):     {K2_fit:.4e}")
-print("="*60)
+# 4. Groma-Borbely Reciprocal-Space Restricted 2nd Moment v2(q)
+q_nm = (cos_theta / (wavelength * 1e9)) * sigma_rad
+v2_nm2 = ((cos_theta / (wavelength * 1e9))**2) * W_rad2
 
-# 4. Publication-Ready Plot
+print("=" * 64)
+print("METHOD OF MOMENTS (WILSON-LANGFORD) XRD ANALYSIS")
+print("=" * 64)
+print(f"Volume-Weighted Size (D_V):   {D_V * 1e9:.2f} +/- {D_V_err * 1e9:.2f} nm")
+print(f"Area-Weighted Size (<L>_A):   {L_A * 1e9:.2f} nm")
+print(f"RMS Microstrain (<e^2>^0.5):  {rms_strain * 100:.4f} +/- {rms_strain_err * 100:.4f} %")
+print(f"Dislocation Density (rho):    {rho:.3e} m^-2")
+print("=" * 64)
+
+# 5. Publication-Ready 2-Panel Plot (Parabola + Langford Linearization)
 sig_fine = np.linspace(sigma_rad.min(), sigma_rad.max(), 200)
 W_fit_fine = wilson_variance_model(sig_fine, W0_fit, K1_fit, K2_fit)
-W_linear_fine = W0_fit + K1_fit * sig_fine
+W_lin_fine = W0_fit + K1_fit * sig_fine
 
-plt.figure(figsize=(7, 5), dpi=300)
-plt.plot(np.degrees(sigma_rad), np.degrees(np.degrees(W_rad2)), 'o', color='#4f46e5', label='Observed Variance $W(\\sigma)$')
-plt.plot(np.degrees(sig_fine), np.degrees(np.degrees(W_fit_fine)), '-', color='#9333ea', lw=2, label='Quadratic Fit ($W_0 + K_1\\sigma + K_2\\sigma^2$)')
-plt.plot(np.degrees(sig_fine), np.degrees(np.degrees(W_linear_fine)), '--', color='#0284c7', label='Linear Size Component ($K_1\\sigma$)')
-plt.xlabel('Integration Range $\\sigma = \\Delta(2\\theta)$ [deg]', fontsize=11)
-plt.ylabel('Profile Variance $W(\\sigma)$ [deg$^2$]', fontsize=11)
-plt.title(f'Method of Moments ($D_V={D_V * 1e9:.1f}$ nm, $\\langle\\epsilon^2\\rangle^{{1/2}}={rms_strain * 100:.3f}\\%$)', fontsize=12)
-plt.grid(True, linestyle=':', alpha=0.6)
-plt.legend(frameon=True)
-plt.tight_layout()
-plt.show()
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.5), dpi=300)
+ax1.plot(sigma_deg, W_deg2, 'o', color='#2563eb', label='Observed $W(\\\\sigma)$')
+ax1.plot(np.degrees(sig_fine), W_fit_fine * (180/np.pi)**2, '-', color='#6d28d9', lw=2, label='Quadratic Fit')
+ax1.plot(np.degrees(sig_fine), W_lin_fine * (180/np.pi)**2, '--', color='#0284c7', label='Size Tangent ($K_1\\\\sigma$)')
+ax1.set_xlabel('Cutoff $\\\\sigma$ [deg]')
+ax1.set_ylabel('Variance $W(\\\\sigma)$ [deg$^2$]')
+ax1.legend(); ax1.grid(True, ls=':', alpha=0.6)
+
+ax2.plot(sigma_deg, (W_deg2 - W0_fit*(180/np.pi)**2) / sigma_deg, 's', color='#047857', label='Observed $(W-W_0)/\\\\sigma$')
+ax2.plot(np.degrees(sig_fine), (K1_fit*sig_fine + K2_fit*sig_fine**2)*(180/np.pi)**2 / np.degrees(sig_fine), '-', color='#6d28d9', lw=2)
+ax2.set_xlabel('Cutoff $\\\\sigma$ [deg]')
+ax2.set_ylabel('$(W - W_0)/\\\\sigma$ [deg]')
+ax2.legend(); ax2.grid(True, ls=':', alpha=0.6)
+plt.tight_layout(); plt.show()
 `}
             />
           </div>

@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { MethodOfMomentsResult } from '../../types';
-import { Layers, TrendingUp, Activity, Crosshair, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
+import { TrendingUp, Activity, Crosshair, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import katex from 'katex';
+import { useSettings, convertLength } from '../SettingsContext';
+import { COLOR_VISION_MODES, getThemeSpec, isDarkTheme } from '../../utils/themeSystem';
 
 interface MomentsCadSchematicProps {
   result: MethodOfMomentsResult | null;
@@ -20,7 +22,33 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
   inspectSigma,
   onInspectSigmaChange
 }) => {
+  const { theme = 'light', colorVisionMode = 'normal', lengthUnit = 'Å' } = useSettings();
+  const dark = isDarkTheme(theme);
+  const spec = getThemeSpec(theme);
+  const cvdSwatches = useMemo(
+    () => (COLOR_VISION_MODES.find(m => m.id === colorVisionMode) || COLOR_VISION_MODES[0]).swatches,
+    [colorVisionMode]
+  );
+
+  // Theme-aware scientific palette (CVD-safe)
+  const palette = useMemo(() => {
+    const isNormal = colorVisionMode === 'normal';
+    const primary = isNormal ? (dark ? '#38bdf8' : '#0284c7') : cvdSwatches[0];
+    const secondary = isNormal ? (dark ? '#f59e0b' : '#b45309') : cvdSwatches[1];
+    const tertiary = isNormal ? (dark ? '#a78bfa' : '#4f46e5') : cvdSwatches[2];
+    const emerald = isNormal ? (dark ? '#34d399' : '#047857') : cvdSwatches[0];
+    const warn = dark ? '#fbbf24' : '#b45309';
+    const danger = dark ? '#f87171' : '#b91c1c';
+    const plotBg = dark ? '#080c16' : spec.tokens.surfaceAlt;
+    const gridStroke = dark ? '#1e293b' : '#cbd5e1';
+    const axisStroke = dark ? '#475569' : '#64748b';
+    const ink = spec.tokens.textPrimary;
+    const inkMuted = spec.tokens.textMuted;
+    return { primary, secondary, tertiary, emerald, warn, danger, plotBg, gridStroke, axisStroke, ink, inkMuted };
+  }, [colorVisionMode, cvdSwatches, dark, spec]);
+
   const [activeMode, setActiveMode] = useState<'truncation' | 'parabola' | 'kurtosis'>('truncation');
+  const [hoverDxDeg, setHoverDxDeg] = useState<number | null>(null);
 
   // Pre-rendered KaTeX equations
   const eqVarianceDef = useMemo(
@@ -35,7 +63,7 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
   const eqWilsonParabola = useMemo(
     () =>
       katex.renderToString(
-        'W(\\sigma) = W_0 + \\underbrace{\\left(\\frac{K\\lambda}{\\pi^2 D_V \\cos\\theta_0}\\right)}_{K_1 \\text{ (Size Slope)}} \\sigma + \\underbrace{\\left(4\\langle\\varepsilon^2\\rangle \\tan^2\\theta_0\\right)}_{K_2 \\text{ (Strain Curvature)}} \\sigma^2',
+        'W(\\sigma) = W_0 + \\underbrace{\\left(\\frac{K\\lambda}{\\pi^2 D_V \\cos\\theta_0}\\right)}_{K_1 \\text{ (Size)}} \\sigma + \\underbrace{\\left(4\\langle\\varepsilon^2\\rangle \\tan^2\\theta_0\\right)}_{K_2 \\text{ (Strain)}} \\sigma^2',
         { throwOnError: false, displayMode: false }
       ),
     []
@@ -44,7 +72,7 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
   const eqLangfordLinear = useMemo(
     () =>
       katex.renderToString(
-        '\\frac{W(\\sigma) - W_0}{\\sigma} = K_1 + K_2 \\cdot \\sigma',
+        '\\frac{W(\\sigma) - W_0}{\\sigma} = K_1 + K_2 \\cdot \\sigma \\qquad | \\qquad v_2(q) = \\frac{1}{\\pi^2 \\langle L \\rangle_A} q + \\frac{\\Lambda \\langle \\rho \\rangle}{2\\pi^2} \\ln\\!\\left(\\frac{q}{q_0}\\right)',
         { throwOnError: false, displayMode: false }
       ),
     []
@@ -67,19 +95,23 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
     const k2 = result?.quadraticK2 ?? 0.0015;
     const w0 = result?.interceptW0 ?? 0.00001;
 
-    const linearPartRad2 = k1 * sigRad;
-    const quadPartRad2 = k2 * sigRad * sigRad;
-    const totalWRad2 = Math.max(1e-9, w0 + linearPartRad2 + quadPartRad2);
+    const linearPartRad2 = Math.max(0, k1 * sigRad);
+    const quadPartRad2 = Math.max(0, k2 * sigRad * sigRad);
+    const totalWRad2 = Math.max(1e-9, w0 + k1 * sigRad + k2 * sigRad * sigRad);
 
-    const sizeFractionPct = Math.min(100, Math.max(0, (linearPartRad2 / (linearPartRad2 + quadPartRad2 + 1e-12)) * 100));
+    const denom = linearPartRad2 + quadPartRad2 + 1e-12;
+    const sizeFractionPct = Math.min(100, Math.max(0, (linearPartRad2 / denom) * 100));
     const strainFractionPct = 100 - sizeFractionPct;
 
-    // Asymptotic Lorentzian tail capture fraction: atan(sigma / gamma) / (pi/2)
     const gammaDeg = 0.18;
     const capturedAreaPct = (Math.atan(inspectSigma / gammaDeg) / (Math.PI / 2)) * 100;
 
+    const theta0Rad = ((twoTheta0 / 2) * Math.PI) / 180;
+    const qNmInv = (Math.cos(theta0Rad) / (wavelength * 0.1)) * sigRad;
+
     return {
       sigRad,
+      qNmInv,
       wDeg2: totalWRad2 * RAD_TO_DEG2,
       linearDeg2: linearPartRad2 * RAD_TO_DEG2,
       quadDeg2: quadPartRad2 * RAD_TO_DEG2,
@@ -87,42 +119,44 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
       strainFractionPct,
       capturedAreaPct
     };
-  }, [inspectSigma, result]);
+  }, [inspectSigma, result, twoTheta0, wavelength]);
 
   // Generate SVG path for the diffraction profile and truncated window
   const profileSvgData = useMemo(() => {
-    const width = 520;
-    const height = 190;
-    const padX = 40;
-    const padY = 24;
+    const width = 540;
+    const height = 200;
+    const padX = 42;
+    const padY = 26;
     const plotW = width - 2 * padX;
     const plotH = height - 2 * padY;
-    const maxSpan = 1.5; // deg
+    const maxSpan = 1.5;
 
     const xToPx = (dx: number) => padX + ((dx + maxSpan) / (2 * maxSpan)) * plotW;
     const yToPx = (normI: number) => padY + plotH - normI * (plotH - 12);
 
     const fullPts: string[] = [];
     const windowPts: string[] = [];
-    const integrandPts: string[] = []; // x^2 * I(x) integrand showing why tails matter!
+    const integrandPts: string[] = [];
 
     const gamma = 0.22;
     const sigmaG = 0.18;
     const eta = result && result.meanKurtosis > 3.4 ? 0.72 : 0.45;
 
-    const nSteps = 120;
+    const evalProfile = (dx: number) => {
+      const g = Math.exp(-(dx * dx) / (2 * sigmaG * sigmaG));
+      const l = 1 / (1 + (dx * dx) / (gamma * gamma));
+      const intensity = eta * l + (1 - eta) * g;
+      const x2I = Math.min(0.95, ((dx * dx) / (gamma * gamma)) * intensity * 0.85);
+      return { intensity, x2I };
+    };
+
+    const nSteps = 140;
     let firstWindowPx: number | null = null;
     let lastWindowPx: number | null = null;
 
     for (let i = 0; i <= nSteps; i++) {
       const dx = -maxSpan + (i / nSteps) * (2 * maxSpan);
-      const g = Math.exp(-(dx * dx) / (2 * sigmaG * sigmaG));
-      const l = 1 / (1 + (dx * dx) / (gamma * gamma));
-      const intensity = eta * l + (1 - eta) * g;
-
-      // x^2 * I(x) scaled for visual display
-      const x2I = Math.min(0.95, ((dx * dx) / (gamma * gamma)) * intensity * 0.85);
-
+      const { intensity, x2I } = evalProfile(dx);
       const px = xToPx(dx);
       const py = yToPx(intensity);
       const pyIntegrand = yToPx(x2I);
@@ -143,186 +177,265 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
         ? `${firstWindowPx.toFixed(1)},${basePy.toFixed(1)} ${windowPts.join(' ')} ${lastWindowPx.toFixed(1)},${basePy.toFixed(1)}`
         : '';
 
+    const probe =
+      hoverDxDeg !== null
+        ? {
+            dx: hoverDxDeg,
+            px: xToPx(hoverDxDeg),
+            ...evalProfile(hoverDxDeg),
+            pyI: yToPx(evalProfile(hoverDxDeg).intensity),
+            pyX2I: yToPx(evalProfile(hoverDxDeg).x2I),
+            inWindow: Math.abs(hoverDxDeg) <= inspectSigma + 1e-4
+          }
+        : null;
+
     return {
       width,
       height,
+      padX,
+      plotW,
+      maxSpan,
       basePy,
       centerPx: xToPx(0),
       leftCutPx: xToPx(-inspectSigma),
       rightCutPx: xToPx(inspectSigma),
       fullPolyline: fullPts.join(' '),
       integrandPolyline: integrandPts.join(' '),
-      areaPolygon
+      areaPolygon,
+      probe
     };
-  }, [inspectSigma, result]);
+  }, [inspectSigma, result, hoverDxDeg]);
+
+  // Live data-driven SVG coordinates for Mode 2 (Actual Parabola + Actual Langford Linearization)
+  const liveParabolaGeometry = useMemo(() => {
+    const W = 420;
+    const H = 175;
+    const padL = 46;
+    const padR = 18;
+    const padT = 18;
+    const padB = 30;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    if (!result || result.points.length < 3) return null;
+
+    const maxSig = Math.max(...result.points.map(p => p.sigmaDeg), 0.5) * 1.05;
+    const maxW = Math.max(
+      ...result.points.map(p => p.varianceDeg2),
+      ...result.fittedPoints.map(f => f.fittedWDeg2),
+      1e-4
+    ) * 1.1;
+
+    const xPx = (s: number) => padL + (s / maxSig) * plotW;
+    const yPx = (w: number) => padT + plotH - Math.max(0, Math.min(1, w / maxW)) * plotH;
+
+    const RAD_TO_DEG2 = (180 / Math.PI) * (180 / Math.PI);
+    const DEG_TO_RAD = Math.PI / 180;
+    const fitCurve: string[] = [];
+    const linCurve: string[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const sDeg = (i / 40) * maxSig;
+      const sRad = sDeg * DEG_TO_RAD;
+      const wFit = (result.interceptW0 + result.slopeK1 * sRad + result.quadraticK2 * sRad * sRad) * RAD_TO_DEG2;
+      const wLin = (result.interceptW0 + result.slopeK1 * sRad) * RAD_TO_DEG2;
+      fitCurve.push(`${xPx(sDeg).toFixed(1)},${yPx(wFit).toFixed(1)}`);
+      linCurve.push(`${xPx(sDeg).toFixed(1)},${yPx(wLin).toFixed(1)}`);
+    }
+
+    const pts = result.points.map((p, idx) => ({
+      x: xPx(p.sigmaDeg),
+      y: yPx(p.varianceDeg2),
+      excluded: Boolean(p.excluded || p.outOfWindow),
+      sigmaDeg: p.sigmaDeg,
+      wDeg2: p.varianceDeg2,
+      isOutlier: Boolean(result.fittedPoints[idx]?.isOutlier)
+    }));
+
+    // Langford plot: [W(sigma) - W0] / sigma vs sigma
+    const w0Deg2 = result.interceptW0 * RAD_TO_DEG2;
+    const langObs = result.points.map(p => ({
+      sigmaDeg: p.sigmaDeg,
+      val: (p.varianceDeg2 - w0Deg2) / Math.max(1e-4, p.sigmaDeg),
+      excluded: Boolean(p.excluded || p.outOfWindow)
+    }));
+    const langFitVals = result.points.map(p => {
+      const sRad = p.sigmaRad;
+      return ((result.slopeK1 * sRad + result.quadraticK2 * sRad * sRad) * RAD_TO_DEG2) / Math.max(1e-4, p.sigmaDeg);
+    });
+    const k1Deg = result.slopeK1 * (180 / Math.PI);
+    const k2Factor = result.quadraticK2;
+    const allLangVals = [...langObs.map(o => o.val), ...langFitVals, k1Deg];
+    const minL = Math.min(0, ...allLangVals) * 0.95;
+    const maxL = Math.max(...allLangVals, 1e-4) * 1.15;
+    const yLang = (v: number) => padT + plotH - ((v - minL) / Math.max(1e-6, maxL - minL)) * plotH;
+
+    const langLineStart = { x: xPx(0), y: yLang(k1Deg) };
+    const langLineEnd = { x: xPx(maxSig), y: yLang(k1Deg + k2Factor * maxSig) };
+    const zeroStrainY = yLang(k1Deg);
+
+    return {
+      W, H, padL, padR, padT, padB, maxSig, maxW,
+      fitPolyline: fitCurve.join(' '),
+      linPolyline: linCurve.join(' '),
+      pts,
+      w0Px: yPx(w0Deg2),
+      langPts: langObs.map(o => ({ x: xPx(o.sigmaDeg), y: yLang(o.val), excluded: o.excluded })),
+      langLineStart,
+      langLineEnd,
+      zeroStrainY
+    };
+  }, [result]);
+
+  const cardSurface = dark ? 'bg-slate-950/90 border-slate-800' : 'bg-white border-slate-200';
+  const subSurface = dark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const eqBoxClass = dark
+    ? 'bg-slate-950 border-slate-800 text-slate-100'
+    : 'bg-white border-slate-200 text-slate-900';
 
   return (
-    <div className="bg-[#0B0F19] border border-slate-800 rounded-md overflow-hidden">
-      {/* Top CAD Bar & 3-Mode Selector */}
-      <div className="px-4 py-3 bg-[#070A12] border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="w-2 h-2 rounded-full bg-indigo-400" />
-          <div>
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-white">
-              Method of Moments Metrology & Statistical Profile Guide
-            </h3>
-            <p className="text-[11px] font-mono text-slate-400">
-              Single-Peak Size–Strain Decoupling via Progressive Integration Cutoff σ = |2θ − 2θ₀|
-            </p>
-          </div>
+    <div className={`border rounded-md overflow-hidden ${cardSurface}`}>
+      {/* Header & 3-Mode Selector */}
+      <div className={`px-4 py-3 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${subSurface}`}>
+        <div>
+          <h3 className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+            Wilson–Langford &amp; Groma–Borbély Metrology Reference
+          </h3>
+          <p className={`text-[11px] font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+            Single-peak size–strain decoupling across symmetric cutoff window σ = |2θ − 2θ₀| (K = {shapeK.toFixed(2)})
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#0B0F19] p-1 rounded border border-slate-800">
+        <div className={`flex flex-wrap items-center gap-1 p-1 rounded border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
           <button
             type="button"
             onClick={() => setActiveMode('truncation')}
-            className={`px-3 py-1.5 rounded text-[11px] font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded text-[11px] font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
               activeMode === 'truncation'
-                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? dark
+                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
+                  : 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                : dark
+                  ? 'border-transparent text-slate-400 hover:text-slate-200'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
-            <span>01. How Moments Work (±σ Window)</span>
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>Truncation Window (±σ)</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveMode('parabola')}
-            className={`px-3 py-1.5 rounded text-[11px] font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded text-[11px] font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
               activeMode === 'parabola'
-                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? dark
+                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
+                  : 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                : dark
+                  ? 'border-transparent text-slate-400 hover:text-slate-200'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <TrendingUp className="w-3.5 h-3.5 text-indigo-400" />
-            <span>02. Wilson Parabola vs. Langford Plot</span>
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Parabola vs. Langford</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveMode('kurtosis')}
-            className={`px-3 py-1.5 rounded text-[11px] font-mono font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded text-[11px] font-mono font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
               activeMode === 'kurtosis'
-                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? dark
+                  ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
+                  : 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                : dark
+                  ? 'border-transparent text-slate-400 hover:text-slate-200'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            <span>03. 4th Moment Kurtosis & Tail Physics</span>
+            <Activity className="w-3.5 h-3.5" />
+            <span>Moment Hierarchy (μ₀–μ₄)</span>
           </button>
         </div>
       </div>
 
-      {/* MODE 1: HOW MOMENTS WORK & PROGRESSIVE TRUNCATION CAD */}
+      {/* MODE 1: PROGRESSIVE TRUNCATION INTERACTIVE SCHEMATIC */}
       {activeMode === 'truncation' && (
         <div className="p-4 space-y-4">
-          {/* 3-Step Pedagogical Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-[#070A12] border border-slate-800 rounded p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400">
-                  Step 1 • Why Single-Peak?
-                </span>
-                <span className="text-[10px] font-mono text-slate-500">No Multi-Peak Needed</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Unlike Williamson–Hall (which needs multiple reflections), the <strong>Method of Moments</strong> extracts both crystallite size <span className="font-mono text-cyan-300">D_V</span> and microstrain <span className="font-mono text-amber-300">⟨ε²⟩¹/²</span> from a <strong>single diffraction peak</strong> by measuring how variance <span className="font-mono text-indigo-300">W(σ)</span> grows as you widen the integration window <span className="font-mono text-white">±σ</span>.
-              </p>
-            </div>
-
-            <div className="bg-[#070A12] border border-slate-800 rounded p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-400">
-                  Step 2 • Why Variance Grows with σ
-                </span>
-                <span className="text-[10px] font-mono text-slate-500">I(x) ∝ x⁻² Tails</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Finite crystallites cause peak tails to decay slowly as <span className="font-mono text-indigo-300">I(x) ∝ 1/x²</span>. When multiplied by <span className="font-mono text-amber-300">x²</span> inside the variance integral <span className="font-mono text-white">∫ x² I(x) dx</span>, the integrand stays non-zero in the tails—causing <span className="font-mono text-cyan-300">W(σ)</span> to grow linearly with <span className="font-mono text-cyan-300">σ</span>!
-              </p>
-            </div>
-
-            <div className="bg-[#070A12] border border-slate-800 rounded p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400">
-                  Step 3 • Slope = Size, Curvature = Strain
-                </span>
-                <span className="text-[10px] font-mono text-slate-500">W(σ) = W₀ + K₁σ + K₂σ²</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Fitting a parabola to <span className="font-mono text-white">W(σ) vs. σ</span> separates the two effects: the <strong>linear slope K₁</strong> gives volume-weighted size <span className="font-mono text-cyan-300">D_V ∝ 1/K₁</span>, while the <strong>upward curvature K₂</strong> gives RMS microstrain <span className="font-mono text-amber-300">⟨ε²⟩¹/² ∝ √K₂</span>.
-              </p>
-            </div>
-          </div>
-
-          {/* Interactive SVG CAD Schematic + Live Cutoff Controls */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            <div className="lg:col-span-7 bg-[#070A12] border border-slate-800 rounded p-3 flex flex-col justify-between">
+            {/* Left: Interactive SVG with Hover Probe */}
+            <div className={`lg:col-span-7 border rounded p-3 flex flex-col justify-between ${subSurface}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-mono font-bold text-slate-200 uppercase tracking-wider">
-                  CAD Schematic: Symmetric Truncation Limits [2θ₀ − σ, 2θ₀ + σ]
+                <span className={`text-[11px] font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                  Symmetric Truncation Limits [2θ₀ − σ, 2θ₀ + σ]
                 </span>
                 <div className="flex items-center gap-3 text-[10px] font-mono">
-                  <span className="flex items-center gap-1 text-cyan-300">
-                    <span className="w-2.5 h-2.5 bg-cyan-500/30 border border-cyan-400 inline-block" /> Peak I(2θ)
+                  <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
+                    <span className="w-2.5 h-2.5 inline-block border" style={{ borderColor: palette.primary, backgroundColor: `${palette.primary}33` }} />
+                    Peak I(2θ)
                   </span>
-                  <span className="flex items-center gap-1 text-amber-300">
-                    <span className="w-2.5 h-0.5 bg-amber-400 inline-block" /> Variance Integrand (x²·I)
+                  <span className="flex items-center gap-1.5" style={{ color: palette.secondary }}>
+                    <span className="w-3 h-0.5 inline-block" style={{ backgroundColor: palette.secondary }} />
+                    Integrand x²·I(x)
                   </span>
                 </div>
               </div>
 
               <svg
                 viewBox={`0 0 ${profileSvgData.width} ${profileSvgData.height}`}
-                className="w-full h-44 bg-[#050811] border border-slate-800/80 rounded"
+                className="w-full h-48 rounded border cursor-crosshair select-none"
+                style={{ backgroundColor: palette.plotBg, borderColor: palette.gridStroke }}
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const relX = ((e.clientX - rect.left) / rect.width) * profileSvgData.width;
+                  const frac = (relX - profileSvgData.padX) / profileSvgData.plotW;
+                  const dx = Math.max(-profileSvgData.maxSpan, Math.min(profileSvgData.maxSpan, -profileSvgData.maxSpan + frac * 2 * profileSvgData.maxSpan));
+                  setHoverDxDeg(dx);
+                }}
+                onMouseLeave={() => setHoverDxDeg(null)}
               >
-                {/* Subtle CAD Grid */}
                 {[0.25, 0.5, 0.75].map((frac, i) => (
                   <line
                     key={i}
-                    x1={40}
-                    y1={24 + frac * (profileSvgData.height - 48)}
-                    x2={profileSvgData.width - 40}
-                    y2={24 + frac * (profileSvgData.height - 48)}
-                    stroke="#1e293b"
+                    x1={profileSvgData.padX}
+                    y1={26 + frac * (profileSvgData.height - 52)}
+                    x2={profileSvgData.width - profileSvgData.padX}
+                    y2={26 + frac * (profileSvgData.height - 52)}
+                    stroke={palette.gridStroke}
                     strokeDasharray="2 2"
                     strokeWidth="1"
                   />
                 ))}
 
-                {/* Shaded Truncation Window Area */}
                 {profileSvgData.areaPolygon && (
                   <polygon
                     points={profileSvgData.areaPolygon}
-                    fill="rgba(6, 182, 212, 0.18)"
-                    stroke="none"
+                    fill={palette.primary}
+                    fillOpacity={dark ? 0.2 : 0.16}
                   />
                 )}
 
-                {/* Full Peak Profile Curve */}
                 <polyline
                   fill="none"
-                  stroke="#475569"
+                  stroke={palette.axisStroke}
                   strokeWidth="1.5"
                   strokeDasharray="3 3"
                   points={profileSvgData.fullPolyline}
                 />
 
-                {/* Variance Integrand Curve x^2 * I(x) */}
                 <polyline
                   fill="none"
-                  stroke="#f59e0b"
-                  strokeWidth="1.5"
+                  stroke={palette.secondary}
+                  strokeWidth="1.8"
                   strokeDasharray="4 2"
                   points={profileSvgData.integrandPolyline}
                 />
 
-                {/* Centroid 2Theta0 Line */}
+                {/* Centroid 2Theta0 */}
                 <line
                   x1={profileSvgData.centerPx}
                   y1={16}
                   x2={profileSvgData.centerPx}
                   y2={profileSvgData.basePy}
-                  stroke="#818cf8"
+                  stroke={palette.tertiary}
                   strokeWidth="1.2"
                   strokeDasharray="3 3"
                 />
@@ -330,20 +443,21 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
                   x={profileSvgData.centerPx}
                   y={13}
                   textAnchor="middle"
-                  fill="#a5b4fc"
-                  fontSize="9"
+                  fill={palette.tertiary}
+                  fontSize="9.5"
                   fontFamily="monospace"
+                  fontWeight="bold"
                 >
                   2θ₀ = {twoTheta0.toFixed(2)}°
                 </text>
 
-                {/* Left & Right Cutoff Lines (-sigma, +sigma) */}
+                {/* Cutoff boundaries */}
                 <line
                   x1={profileSvgData.leftCutPx}
                   y1={22}
                   x2={profileSvgData.leftCutPx}
                   y2={profileSvgData.basePy}
-                  stroke="#22d3ee"
+                  stroke={palette.primary}
                   strokeWidth="1.8"
                 />
                 <line
@@ -351,133 +465,151 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
                   y1={22}
                   x2={profileSvgData.rightCutPx}
                   y2={profileSvgData.basePy}
-                  stroke="#22d3ee"
+                  stroke={palette.primary}
                   strokeWidth="1.8"
                 />
-
-                {/* Dimension Arrow Between -sigma and +sigma */}
                 <line
                   x1={profileSvgData.leftCutPx}
                   y1={profileSvgData.basePy - 14}
                   x2={profileSvgData.rightCutPx}
                   y2={profileSvgData.basePy - 14}
-                  stroke="#22d3ee"
+                  stroke={palette.primary}
                   strokeWidth="1.2"
                 />
                 <text
                   x={profileSvgData.centerPx}
                   y={profileSvgData.basePy - 18}
                   textAnchor="middle"
-                  fill="#67e8f9"
+                  fill={palette.primary}
                   fontSize="9.5"
                   fontFamily="monospace"
                   fontWeight="bold"
                 >
-                  Window 2σ = ±{inspectSigma.toFixed(2)}° ({liveWindowMetrics.capturedAreaPct.toFixed(1)}% Area)
+                  2σ = ±{inspectSigma.toFixed(2)}° ({liveWindowMetrics.capturedAreaPct.toFixed(1)}% Area)
                 </text>
 
-                {/* Base Axis */}
+                {/* Hover Crosshair Probe */}
+                {profileSvgData.probe && (
+                  <g>
+                    <line
+                      x1={profileSvgData.probe.px}
+                      y1={22}
+                      x2={profileSvgData.probe.px}
+                      y2={profileSvgData.basePy}
+                      stroke={palette.ink}
+                      strokeOpacity="0.45"
+                      strokeDasharray="2 2"
+                    />
+                    <circle cx={profileSvgData.probe.px} cy={profileSvgData.probe.pyI} r="3.5" fill={palette.primary} />
+                    <circle cx={profileSvgData.probe.px} cy={profileSvgData.probe.pyX2I} r="3.5" fill={palette.secondary} />
+                    <text
+                      x={profileSvgData.probe.px > profileSvgData.width - 145 ? profileSvgData.probe.px - 8 : profileSvgData.probe.px + 8}
+                      y={34}
+                      textAnchor={profileSvgData.probe.px > profileSvgData.width - 145 ? 'end' : 'start'}
+                      fill={palette.ink}
+                      fontSize="9"
+                      fontFamily="monospace"
+                    >
+                      Δ2θ={profileSvgData.probe.dx >= 0 ? '+' : ''}{profileSvgData.probe.dx.toFixed(2)}° | I={profileSvgData.probe.intensity.toFixed(2)}
+                    </text>
+                  </g>
+                )}
+
                 <line
                   x1={35}
                   y1={profileSvgData.basePy}
                   x2={profileSvgData.width - 35}
                   y2={profileSvgData.basePy}
-                  stroke="#334155"
+                  stroke={palette.axisStroke}
                   strokeWidth="1"
                 />
-                <text
-                  x={profileSvgData.leftCutPx}
-                  y={profileSvgData.height - 6}
-                  textAnchor="middle"
-                  fill="#22d3ee"
-                  fontSize="9"
-                  fontFamily="monospace"
-                >
+                <text x={profileSvgData.leftCutPx} y={profileSvgData.height - 7} textAnchor="middle" fill={palette.primary} fontSize="9" fontFamily="monospace">
                   −σ ({(-inspectSigma).toFixed(2)}°)
                 </text>
-                <text
-                  x={profileSvgData.rightCutPx}
-                  y={profileSvgData.height - 6}
-                  textAnchor="middle"
-                  fill="#22d3ee"
-                  fontSize="9"
-                  fontFamily="monospace"
-                >
+                <text x={profileSvgData.rightCutPx} y={profileSvgData.height - 7} textAnchor="middle" fill={palette.primary} fontSize="9" fontFamily="monospace">
                   +σ (+{inspectSigma.toFixed(2)}°)
                 </text>
               </svg>
 
-              {/* Interactive Range Cutoff Slider */}
-              <div className="mt-3 pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <span className="text-slate-400">Interactive Cutoff σ:</span>
-                  <span className="text-cyan-300 font-bold tabular-nums">±{inspectSigma.toFixed(2)}°</span>
-                  <span className="text-slate-500 tabular-nums">({liveWindowMetrics.sigRad.toFixed(4)} rad)</span>
+              {/* Range Cutoff Slider */}
+              <div className={`mt-3 pt-2.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+                  <span className={dark ? 'text-slate-400' : 'text-slate-600'}>Cutoff σ:</span>
+                  <span className="font-bold" style={{ color: palette.primary }}>±{inspectSigma.toFixed(2)}°</span>
+                  <span className={dark ? 'text-slate-500' : 'text-slate-500'}>
+                    ({liveWindowMetrics.sigRad.toFixed(4)} rad | q = {liveWindowMetrics.qNmInv.toFixed(3)} nm⁻¹)
+                  </span>
                 </div>
-                <div className="flex items-center gap-2 flex-1 max-w-xs">
-                  <input
-                    type="range"
-                    min="0.15"
-                    max="1.40"
-                    step="0.05"
-                    value={inspectSigma}
-                    onChange={(e) => onInspectSigmaChange(parseFloat(e.target.value))}
-                    className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded"
-                  />
-                </div>
+                <input
+                  type="range"
+                  min="0.15"
+                  max="1.40"
+                  step="0.05"
+                  value={inspectSigma}
+                  onChange={(e) => onInspectSigmaChange(parseFloat(e.target.value))}
+                  aria-label="Inspect truncation range sigma"
+                  className="w-full sm:max-w-[220px] accent-indigo-600 cursor-pointer h-1.5"
+                />
               </div>
             </div>
 
-            {/* Right Column: Formula & Live Variance Partition at Selected Sigma */}
-            <div className="lg:col-span-5 bg-[#070A12] border border-slate-800 rounded p-3 flex flex-col justify-between space-y-3">
+            {/* Right: Governing Equations & Variance Partition */}
+            <div className={`lg:col-span-5 border rounded p-3 flex flex-col justify-between space-y-3 ${subSurface}`}>
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-300">
-                    2nd Central Moment Definition
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className={`font-bold uppercase tracking-wider ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    2nd Central Moment &amp; Parabola Law
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400">Zero-Mean at 2θ₀</span>
+                  <span className={dark ? 'text-slate-400' : 'text-slate-500'}>Zero-Mean at 2θ₀</span>
                 </div>
                 <div
-                  className="py-2 px-3 bg-[#050811] border border-slate-800 rounded text-slate-200 text-xs overflow-x-auto text-center"
+                  className={`py-2 px-3 border rounded text-xs overflow-x-auto text-center ${eqBoxClass}`}
                   dangerouslySetInnerHTML={{ __html: eqVarianceDef }}
                 />
                 <div
-                  className="py-2 px-3 bg-[#050811] border border-slate-800 rounded text-slate-200 text-xs overflow-x-auto text-center"
+                  className={`py-2 px-3 border rounded text-xs overflow-x-auto text-center ${eqBoxClass}`}
                   dangerouslySetInnerHTML={{ __html: eqWilsonParabola }}
                 />
               </div>
 
               {/* Live Variance Partition Meter */}
-              <div className="bg-[#0B0F19] border border-slate-800 rounded p-3 space-y-2 font-mono text-xs">
+              <div className={`border rounded p-3 space-y-2 font-mono text-xs tabular-nums ${cardSurface}`}>
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400 uppercase font-bold">Variance Partition at σ = {inspectSigma.toFixed(2)}°</span>
-                  <span className="text-white font-bold tabular-nums">W(σ) = {liveWindowMetrics.wDeg2.toFixed(5)} deg²</span>
+                  <span className={`uppercase font-bold ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    Variance Partition at σ = {inspectSigma.toFixed(2)}°
+                  </span>
+                  <span className={`font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    W(σ) = {liveWindowMetrics.wDeg2.toFixed(5)} deg²
+                  </span>
                 </div>
 
-                {/* Progress Bar Splitting Linear Size vs Quadratic Strain */}
-                <div className="w-full h-2.5 bg-slate-900 rounded overflow-hidden flex border border-slate-800">
+                <div className={`w-full h-2.5 rounded overflow-hidden flex border ${dark ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-300'}`}>
                   <div
-                    style={{ width: `${liveWindowMetrics.sizeFractionPct}%` }}
-                    className="bg-cyan-500 h-full transition-all duration-200"
-                    title="Linear Size Broadening Contribution (K₁·σ)"
+                    style={{ width: `${liveWindowMetrics.sizeFractionPct}%`, backgroundColor: palette.primary }}
+                    className="h-full transition-all duration-200"
+                    title="Linear Size Broadening Contribution (K1·σ)"
                   />
                   <div
-                    style={{ width: `${liveWindowMetrics.strainFractionPct}%` }}
-                    className="bg-amber-500 h-full transition-all duration-200"
-                    title="Quadratic Strain Broadening Contribution (K₂·σ²)"
+                    style={{ width: `${liveWindowMetrics.strainFractionPct}%`, backgroundColor: palette.secondary }}
+                    className="h-full transition-all duration-200"
+                    title="Quadratic Strain Broadening Contribution (K2·σ²)"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                  <div className="bg-[#070A12] p-2 rounded border border-slate-800/80">
-                    <span className="text-cyan-400 block text-[10px]">Linear Size Part (K₁·σ)</span>
-                    <span className="text-white font-bold tabular-nums">
+                  <div className={`p-2 rounded border ${subSurface}`}>
+                    <span className="block text-[10px] font-semibold" style={{ color: palette.primary }}>
+                      Linear Size (K₁·σ)
+                    </span>
+                    <span className={`font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                       {liveWindowMetrics.linearDeg2.toFixed(5)} deg² ({liveWindowMetrics.sizeFractionPct.toFixed(1)}%)
                     </span>
                   </div>
-                  <div className="bg-[#070A12] p-2 rounded border border-slate-800/80">
-                    <span className="text-amber-400 block text-[10px]">Quadratic Strain (K₂·σ²)</span>
-                    <span className="text-white font-bold tabular-nums">
+                  <div className={`p-2 rounded border ${subSurface}`}>
+                    <span className="block text-[10px] font-semibold" style={{ color: palette.secondary }}>
+                      Quadratic Strain (K₂·σ²)
+                    </span>
+                    <span className={`font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                       {liveWindowMetrics.quadDeg2.toFixed(5)} deg² ({liveWindowMetrics.strainFractionPct.toFixed(1)}%)
                     </span>
                   </div>
@@ -488,171 +620,174 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
         </div>
       )}
 
-      {/* MODE 2: WILSON PARABOLA VS LANGFORD LINEARIZATION CAD */}
+      {/* MODE 2: LIVE DATA-DRIVEN PARABOLA VS LANGFORD LINEARIZATION */}
       {activeMode === 'parabola' && (
         <div className="p-4 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Left: Wilson Variance-Range Parabola Schematic */}
-            <div className="bg-[#070A12] border border-slate-800 rounded p-3.5 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            {/* Left: Live Wilson Variance-Range Parabola */}
+            <div className={`border rounded p-3.5 space-y-3 ${subSurface}`}>
+              <div className={`flex items-center justify-between border-b pb-2 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <span className="text-xs font-mono font-bold text-indigo-300 uppercase tracking-wider block">
-                    A. Wilson Variance–Range Parabola
+                  <span className={`text-xs font-mono font-bold uppercase tracking-wider block ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    A. Wilson Variance–Range Parabola (Live Fit)
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Direct Quadratic Polynomial Fit: W(σ) = W₀ + K₁σ + K₂σ²
+                  <span className={`text-[11px] font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    W(σ) = W₀ + K₁σ + K₂σ² • Active cuts: {result?.activeCount ?? 0}
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/30 text-[10px] font-mono text-indigo-300">
-                  Parabola Space
-                </span>
               </div>
 
-              <svg viewBox="0 0 420 165" className="w-full h-40 bg-[#050811] border border-slate-800 rounded">
-                {/* Axes */}
-                <line x1="45" y1="138" x2="395" y2="138" stroke="#475569" strokeWidth="1.2" />
-                <line x1="45" y1="18" x2="45" y2="138" stroke="#475569" strokeWidth="1.2" />
+              <svg
+                viewBox="0 0 420 175"
+                className="w-full h-44 rounded border"
+                style={{ backgroundColor: palette.plotBg, borderColor: palette.gridStroke }}
+              >
+                <line x1="46" y1="145" x2="402" y2="145" stroke={palette.axisStroke} strokeWidth="1.2" />
+                <line x1="46" y1="18" x2="46" y2="145" stroke={palette.axisStroke} strokeWidth="1.2" />
 
-                {/* Linear Size Tangent (K1*sigma) */}
-                <line
-                  x1="45"
-                  y1="125"
-                  x2="370"
-                  y2="58"
-                  stroke="#38bdf8"
-                  strokeWidth="1.8"
-                  strokeDasharray="5 4"
-                />
-                <text x="295" y="78" fill="#38bdf8" fontSize="9.5" fontFamily="monospace">
-                  Pure Size Tangent (K₁·σ)
-                </text>
+                {liveParabolaGeometry ? (
+                  <>
+                    <polyline
+                      fill="none"
+                      stroke={palette.primary}
+                      strokeWidth="1.7"
+                      strokeDasharray="5 4"
+                      points={liveParabolaGeometry.linPolyline}
+                    />
+                    <polyline
+                      fill="none"
+                      stroke={palette.tertiary}
+                      strokeWidth="2.3"
+                      points={liveParabolaGeometry.fitPolyline}
+                    />
+                    {liveParabolaGeometry.pts.map((pt, i) => (
+                      <circle
+                        key={i}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={pt.excluded ? 2.5 : 3.6}
+                        fill={pt.excluded ? palette.axisStroke : pt.isOutlier ? palette.danger : palette.secondary}
+                        fillOpacity={pt.excluded ? 0.4 : 0.95}
+                      />
+                    ))}
+                    <circle cx={46} cy={liveParabolaGeometry.w0Px} r="3.5" fill={palette.emerald} />
+                    <text x="54" y="30" fill={palette.tertiary} fontSize="9.5" fontFamily="monospace" fontWeight="bold">
+                      Solid: Total Fit W(σ)
+                    </text>
+                    <text x="54" y="43" fill={palette.primary} fontSize="9" fontFamily="monospace">
+                      Dashed: Linear Size (W₀ + K₁σ)
+                    </text>
+                  </>
+                ) : (
+                  <text x="210" y="90" textAnchor="middle" fill={palette.inkMuted} fontSize="10" fontFamily="monospace">
+                    Requires ≥ 3 active range cuts
+                  </text>
+                )}
 
-                {/* Quadratic Total Curve (W0 + K1*sigma + K2*sigma^2) */}
-                <path
-                  d="M 45 125 Q 210 92 370 24"
-                  fill="none"
-                  stroke="#a855f7"
-                  strokeWidth="2.5"
-                />
-                <text x="210" y="34" fill="#c084fc" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
-                  Total W(σ) = W₀ + K₁σ + K₂σ²
+                <text x="224" y="166" textAnchor="middle" fill={palette.inkMuted} fontSize="9.5" fontFamily="monospace">
+                  Truncation Cutoff σ [deg] →
                 </text>
-
-                {/* Strain Curvature Bracket */}
-                <line x1="350" y1="33" x2="350" y2="62" stroke="#f59e0b" strokeWidth="1.5" />
-                <text x="342" y="49" textAnchor="end" fill="#fbbf24" fontSize="9" fontFamily="monospace">
-                  ΔW_strain = K₂·σ²
-                </text>
-
-                {/* W0 Intercept Dot */}
-                <circle cx="45" cy="125" r="3.5" fill="#10b981" />
-                <text x="53" y="130" fill="#34d399" fontSize="9" fontFamily="monospace">
-                  W₀ (Background/Core)
-                </text>
-
-                <text x="220" y="156" textAnchor="middle" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
-                  Truncation Range Cutoff σ [rad or deg] →
-                </text>
-                <text
-                  x="15"
-                  y="78"
-                  textAnchor="middle"
-                  fill="#94a3b8"
-                  fontSize="9.5"
-                  fontFamily="monospace"
-                  transform="rotate(-90, 15, 78)"
-                >
-                  Variance W(σ)
+                <text x="15" y="82" textAnchor="middle" fill={palette.inkMuted} fontSize="9.5" fontFamily="monospace" transform="rotate(-90, 15, 82)">
+                  W(σ) [deg²]
                 </text>
               </svg>
 
-              <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-                <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-                  <span className="text-slate-500 text-[9px] uppercase block">Initial Slope K₁</span>
-                  <span className="text-cyan-300 font-bold tabular-nums">
-                    {result ? `${result.slopeK1.toExponential(3)} rad` : '—'}
+              <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                <div className={`p-2 rounded border ${cardSurface}`}>
+                  <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Slope K₁ ± SE</span>
+                  <span className="font-bold" style={{ color: palette.primary }}>
+                    {result ? result.slopeK1.toExponential(2) : '—'}
                   </span>
                 </div>
-                <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-                  <span className="text-slate-500 text-[9px] uppercase block">Curvature K₂</span>
-                  <span className="text-amber-300 font-bold tabular-nums">
-                    {result ? result.quadraticK2.toExponential(3) : '—'}
+                <div className={`p-2 rounded border ${cardSurface}`}>
+                  <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Curvature K₂</span>
+                  <span className="font-bold" style={{ color: palette.secondary }}>
+                    {result ? result.quadraticK2.toExponential(2) : '—'}
                   </span>
                 </div>
-                <div className="bg-[#0B0F19] p-2 rounded border border-slate-800">
-                  <span className="text-slate-500 text-[9px] uppercase block">Intercept W₀</span>
-                  <span className="text-emerald-300 font-bold tabular-nums">
-                    {result ? `${result.interceptW0.toExponential(2)} rad²` : '—'}
+                <div className={`p-2 rounded border ${cardSurface}`}>
+                  <span className={`text-[9px] uppercase block ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Intercept W₀</span>
+                  <span className="font-bold" style={{ color: palette.emerald }}>
+                    {result ? result.interceptW0.toExponential(2) : '—'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Right: Langford Reduced Variance Linearization Schematic */}
-            <div className="bg-[#070A12] border border-slate-800 rounded p-3.5 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            {/* Right: Live Langford Linearized Plot */}
+            <div className={`border rounded p-3.5 space-y-3 ${subSurface}`}>
+              <div className={`flex items-center justify-between border-b pb-2 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div>
-                  <span className="text-xs font-mono font-bold text-cyan-300 uppercase tracking-wider block">
-                    B. Langford Reduced Variance Plot
+                  <span className={`text-xs font-mono font-bold uppercase tracking-wider block ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    B. Langford Reduced Linearization (Live Fit)
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Linearized Form: [W(σ) − W₀] / σ = K₁ + K₂·σ
+                  <span className={`text-[11px] font-mono ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    [W(σ) − W₀]/σ = K₁ + K₂·σ • Horizontal = Strain-Free
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
-                  Linearized Space
-                </span>
               </div>
 
-              <svg viewBox="0 0 420 165" className="w-full h-40 bg-[#050811] border border-slate-800 rounded">
-                {/* Axes */}
-                <line x1="45" y1="138" x2="395" y2="138" stroke="#475569" strokeWidth="1.2" />
-                <line x1="45" y1="18" x2="45" y2="138" stroke="#475569" strokeWidth="1.2" />
+              <svg
+                viewBox="0 0 420 175"
+                className="w-full h-44 rounded border"
+                style={{ backgroundColor: palette.plotBg, borderColor: palette.gridStroke }}
+              >
+                <line x1="46" y1="145" x2="402" y2="145" stroke={palette.axisStroke} strokeWidth="1.2" />
+                <line x1="46" y1="18" x2="46" y2="145" stroke={palette.axisStroke} strokeWidth="1.2" />
 
-                {/* Strain-free Horizontal Reference Line (K2 = 0) */}
-                <line
-                  x1="45"
-                  y1="98"
-                  x2="375"
-                  y2="98"
-                  stroke="#38bdf8"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 4"
-                />
-                <text x="255" y="112" fill="#38bdf8" fontSize="9" fontFamily="monospace">
-                  Zero-Strain Baseline (K₂ = 0)
-                </text>
+                {liveParabolaGeometry ? (
+                  <>
+                    <line
+                      x1="46"
+                      y1={liveParabolaGeometry.zeroStrainY}
+                      x2="400"
+                      y2={liveParabolaGeometry.zeroStrainY}
+                      stroke={palette.primary}
+                      strokeWidth="1.4"
+                      strokeDasharray="4 4"
+                    />
+                    <line
+                      x1={liveParabolaGeometry.langLineStart.x}
+                      y1={liveParabolaGeometry.langLineStart.y}
+                      x2={liveParabolaGeometry.langLineEnd.x}
+                      y2={liveParabolaGeometry.langLineEnd.y}
+                      stroke={palette.emerald}
+                      strokeWidth="2.3"
+                    />
+                    {liveParabolaGeometry.langPts.map((pt, i) => (
+                      <circle
+                        key={i}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={pt.excluded ? 2.5 : 3.6}
+                        fill={pt.excluded ? palette.axisStroke : palette.tertiary}
+                        fillOpacity={pt.excluded ? 0.4 : 0.95}
+                      />
+                    ))}
+                    <circle cx={liveParabolaGeometry.langLineStart.x} cy={liveParabolaGeometry.langLineStart.y} r="3.8" fill={palette.primary} />
+                    <text x="54" y="30" fill={palette.emerald} fontSize="9.5" fontFamily="monospace" fontWeight="bold">
+                      Slope = K₂ (Strain Curvature)
+                    </text>
+                    <text x="54" y="43" fill={palette.primary} fontSize="9" fontFamily="monospace">
+                      Y-Intercept = K₁ ∝ 1 / D_V
+                    </text>
+                  </>
+                ) : (
+                  <text x="210" y="90" textAnchor="middle" fill={palette.inkMuted} fontSize="10" fontFamily="monospace">
+                    Requires ≥ 3 active range cuts
+                  </text>
+                )}
 
-                {/* Strained Linear Line (K1 + K2*sigma) */}
-                <line x1="45" y1="98" x2="370" y2="34" stroke="#10b981" strokeWidth="2.5" />
-                <text x="195" y="48" fill="#34d399" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
-                  Slope = K₂ = 4⟨ε²⟩tan²θ₀
+                <text x="224" y="166" textAnchor="middle" fill={palette.inkMuted} fontSize="9.5" fontFamily="monospace">
+                  Truncation Cutoff σ [deg] →
                 </text>
-
-                {/* Y-Intercept K1 */}
-                <circle cx="45" cy="98" r="4" fill="#38bdf8" />
-                <text x="54" y="93" fill="#7dd3fc" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
-                  Y-Intercept = K₁ ∝ 1/D_V
-                </text>
-
-                <text x="220" y="156" textAnchor="middle" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
-                  Truncation Range Cutoff σ [rad or deg] →
-                </text>
-                <text
-                  x="15"
-                  y="78"
-                  textAnchor="middle"
-                  fill="#94a3b8"
-                  fontSize="9.5"
-                  fontFamily="monospace"
-                  transform="rotate(-90, 15, 78)"
-                >
-                  W(σ) / σ
+                <text x="15" y="82" textAnchor="middle" fill={palette.inkMuted} fontSize="9.5" fontFamily="monospace" transform="rotate(-90, 15, 82)">
+                  (W − W₀)/σ
                 </text>
               </svg>
 
               <div
-                className="py-1.5 px-3 bg-[#050811] border border-slate-800 rounded text-slate-200 text-xs overflow-x-auto text-center"
+                className={`py-2 px-3 border rounded text-[11px] overflow-x-auto text-center ${eqBoxClass}`}
                 dangerouslySetInnerHTML={{ __html: eqLangfordLinear }}
               />
             </div>
@@ -660,100 +795,123 @@ export const MomentsCadSchematic: React.FC<MomentsCadSchematicProps> = ({
         </div>
       )}
 
-      {/* MODE 3: 4TH MOMENT KURTOSIS & STATISTICAL TAIL HIERARCHY */}
+      {/* MODE 3: 4TH MOMENT KURTOSIS & COMPLETE MOMENT HIERARCHY */}
       {activeMode === 'kurtosis' && (
         <div className="p-4 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 bg-[#070A12] border border-slate-800 rounded p-3.5 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-wider">
-                  Statistical Moment Hierarchy
+            <div className={`lg:col-span-5 border rounded p-3.5 space-y-3 ${subSurface}`}>
+              <div className={`flex items-center justify-between border-b pb-2 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <span className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  Tail Kurtosis &amp; Background Probe
                 </span>
-                <span className="text-[10px] font-mono text-slate-400">Pearson Kurtosis β₂</span>
+                <span className="text-[10px] font-mono" style={{ color: palette.emerald }}>
+                  Pearson β₂
+                </span>
               </div>
 
               <div
-                className="py-2 px-3 bg-[#050811] border border-slate-800 rounded text-slate-200 text-xs overflow-x-auto text-center"
+                className={`py-2 px-3 border rounded text-xs overflow-x-auto text-center ${eqBoxClass}`}
                 dangerouslySetInnerHTML={{ __html: eqKurtosisDef }}
               />
 
               <div className="space-y-2 text-xs">
-                <div className="p-2.5 bg-[#0B0F19] border border-slate-800 rounded">
-                  <div className="flex items-center justify-between font-mono font-bold text-sky-300 mb-0.5">
+                <div className={`p-2.5 border rounded ${cardSurface}`}>
+                  <div className="flex items-center justify-between font-mono font-bold mb-0.5" style={{ color: palette.primary }}>
                     <span>Mesokurtic (Gaussian Core)</span>
-                    <span>β₂ = 3.00 (γ₂ = 0)</span>
+                    <span>β₂ ≈ 3.00</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">
-                    Rapid <span className="font-mono text-slate-200">exp(−x²)</span> tail decay characteristic of random dislocation strain fields and instrumental resolution.
+                  <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    Rapid <span className="font-mono">exp(−x²)</span> tail decay characteristic of random dislocation strain fields and instrumental resolution.
                   </p>
                 </div>
 
-                <div className="p-2.5 bg-[#0B0F19] border border-slate-800 rounded">
-                  <div className="flex items-center justify-between font-mono font-bold text-amber-300 mb-0.5">
-                    <span>Leptokurtic (Cauchy / Lorentzian Tails)</span>
-                    <span>β₂ &gt; 3.50 (γ₂ &gt; 0.5)</span>
+                <div className={`p-2.5 border rounded ${cardSurface}`}>
+                  <div className="flex items-center justify-between font-mono font-bold mb-0.5" style={{ color: palette.secondary }}>
+                    <span>Leptokurtic (Cauchy Tails)</span>
+                    <span>β₂ &gt; 3.50</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">
-                    Heavy asymptotic <span className="font-mono text-slate-200">x⁻²</span> tails governed by finite crystallite size <span className="font-mono text-slate-200">D_V</span> and twin/deformation stacking faults.
+                  <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    Heavy asymptotic <span className="font-mono">x⁻²</span> wings governed by finite crystallite domains <span className="font-mono">D_V</span> and stacking faults.
                   </p>
                 </div>
+
+                {result && (
+                  <div className={`p-2.5 border rounded ${cardSurface}`}>
+                    <div className="flex items-center justify-between font-mono text-[11px] font-bold mb-1">
+                      <span className="flex items-center gap-1.5" style={{ color: result.backgroundBiasStatus === 'clean' ? palette.emerald : palette.warn }}>
+                        {result.backgroundBiasStatus === 'clean' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        )}
+                        Cubic Background Probe (K₃σ³)
+                      </span>
+                      <span className="uppercase">{result.backgroundBiasStatus || 'clean'}</span>
+                    </div>
+                    <p className={`text-[11px] leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                      {result.backgroundBiasNote}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-[#070A12] border border-slate-800 rounded p-3.5 flex flex-col justify-between space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                  Complete Central Moments Reference Table
+            <div className={`lg:col-span-7 border rounded p-3.5 flex flex-col justify-between space-y-3 ${subSurface}`}>
+              <div className={`flex items-center justify-between border-b pb-2 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <span className={`text-xs font-mono font-bold uppercase tracking-wider ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  Complete Central Moments Hierarchy
                 </span>
-                <span className="text-[10px] font-mono text-emerald-400">
-                  Current Mean β₂ = {result ? result.meanKurtosis.toFixed(2) : '3.00'}
+                <span className="text-[11px] font-mono font-bold tabular-nums" style={{ color: palette.emerald }}>
+                  Mean β₂ = {result ? result.meanKurtosis.toFixed(2) : '3.00'}
                 </span>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs font-mono">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400 bg-[#0B0F19]">
-                      <th className="p-2">Moment Order</th>
-                      <th className="p-2">Symbol & Integral</th>
+                    <tr className={`border-b ${dark ? 'border-slate-800 text-slate-400 bg-slate-950/60' : 'border-slate-200 text-slate-600 bg-white'}`}>
+                      <th className="p-2">Order</th>
+                      <th className="p-2">Definition</th>
                       <th className="p-2">Crystallographic Meaning</th>
                       <th className="p-2 text-right">Live Readout</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70 text-slate-300">
+                  <tbody className={`divide-y ${dark ? 'divide-slate-800 text-slate-300' : 'divide-slate-200 text-slate-700'}`}>
                     <tr>
-                      <td className="p-2 font-bold text-slate-200">0th Moment</td>
-                      <td className="p-2 text-indigo-300">M₀ = ∫ I(2θ) d(2θ)</td>
-                      <td className="p-2 text-slate-400 font-sans">Integrated peak intensity (phase abundance)</td>
-                      <td className="p-2 text-right tabular-nums text-slate-200">Normalized (1.0)</td>
+                      <td className="p-2 font-bold">0th (M₀)</td>
+                      <td className="p-2" style={{ color: palette.tertiary }}>∫ I(2θ) d(2θ)</td>
+                      <td className="p-2 font-sans text-[11px]">Integrated peak intensity (phase fraction)</td>
+                      <td className="p-2 text-right tabular-nums">Normalized (1.0)</td>
                     </tr>
                     <tr>
-                      <td className="p-2 font-bold text-slate-200">1st Moment</td>
-                      <td className="p-2 text-cyan-300">2θ₀ = ∫ 2θ·I d(2θ) / M₀</td>
-                      <td className="p-2 text-slate-400 font-sans">Center of gravity (lattice d-spacing & macrostrain)</td>
-                      <td className="p-2 text-right tabular-nums text-cyan-300 font-bold">{twoTheta0.toFixed(3)}°</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 font-bold text-slate-200">2nd Moment</td>
-                      <td className="p-2 text-purple-300">W(σ) = μ₂(σ)</td>
-                      <td className="p-2 text-slate-400 font-sans">Variance parabola → Size D_V (K₁) & Microstrain (K₂)</td>
-                      <td className="p-2 text-right tabular-nums text-purple-300 font-bold">
-                        {result ? `D_V = ${result.sizeNm.toFixed(1)} nm` : '—'}
+                      <td className="p-2 font-bold">1st (M₁)</td>
+                      <td className="p-2" style={{ color: palette.primary }}>2θ₀ = ∫ 2θ·I / M₀</td>
+                      <td className="p-2 font-sans text-[11px]">Center of gravity (d-spacing &amp; macrostrain)</td>
+                      <td className="p-2 text-right tabular-nums font-bold" style={{ color: palette.primary }}>
+                        {twoTheta0.toFixed(3)}°
                       </td>
                     </tr>
                     <tr>
-                      <td className="p-2 font-bold text-slate-200">3rd Moment</td>
-                      <td className="p-2 text-amber-300">γ₁ = μ₃ / W³ᐟ²</td>
-                      <td className="p-2 text-slate-400 font-sans">Peak skewness → Twin faults & compositional gradients</td>
-                      <td className="p-2 text-right tabular-nums text-amber-300 font-bold">
-                        {result?.meanSkewness !== undefined ? result.meanSkewness.toFixed(3) : '0.000 (Symmetric)'}
+                      <td className="p-2 font-bold">2nd (μ₂)</td>
+                      <td className="p-2" style={{ color: palette.tertiary }}>W(σ) = W₀ + K₁σ + K₂σ²</td>
+                      <td className="p-2 font-sans text-[11px]">Volume size D_V (K₁) &amp; microstrain (K₂)</td>
+                      <td className="p-2 text-right tabular-nums font-bold" style={{ color: palette.tertiary }}>
+                        {result ? `${convertLength(result.sizeNm * 10, lengthUnit).toFixed(1)} ${lengthUnit}` : '—'}
                       </td>
                     </tr>
                     <tr>
-                      <td className="p-2 font-bold text-slate-200">4th Moment</td>
-                      <td className="p-2 text-emerald-300">β₂ = μ₄ / W²</td>
-                      <td className="p-2 text-slate-400 font-sans">Tail kurtosis → Lorentzian (β₂ &gt; 3) vs Gaussian (β₂ = 3)</td>
-                      <td className="p-2 text-right tabular-nums text-emerald-300 font-bold">
+                      <td className="p-2 font-bold">3rd (μ₃)</td>
+                      <td className="p-2" style={{ color: palette.secondary }}>γ₁ = μ₃ / W³ᐟ²</td>
+                      <td className="p-2 font-sans text-[11px]">Skewness (twin faults &amp; concentration gradients)</td>
+                      <td className="p-2 text-right tabular-nums font-bold" style={{ color: palette.secondary }}>
+                        {result?.meanSkewness !== undefined ? result.meanSkewness.toFixed(3) : '0.000'}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="p-2 font-bold">4th (μ₄)</td>
+                      <td className="p-2" style={{ color: palette.emerald }}>β₂ = μ₄ / W²</td>
+                      <td className="p-2 font-sans text-[11px]">Tail decay: Cauchy (&gt;3.5) vs Gaussian (3.0)</td>
+                      <td className="p-2 text-right tabular-nums font-bold" style={{ color: palette.emerald }}>
                         {result ? `${result.meanKurtosis.toFixed(2)} (${result.meanKurtosis > 3.5 ? 'Leptokurtic' : 'Gaussian'})` : '—'}
                       </td>
                     </tr>

@@ -253,6 +253,8 @@ export interface MonshiScherrerResult {
   broadeningModelUsed?: string;
 }
 
+export type MomentRegressionMode = 'OLS' | 'WLS-LowSigma' | 'Huber-Robust';
+
 export interface MomentDataPoint {
   sigmaDeg: number;       // Integration range limit sigma = Delta(2theta)/2 in degrees
   sigmaRad: number;       // Integration range limit sigma in radians
@@ -263,7 +265,12 @@ export interface MomentDataPoint {
   skewness?: number;      // Skewness gamma_1 = mu_3 / W^(3/2)
   kurtosis?: number;      // Kurtosis K = mu_4 / W^2
   excessKurtosis?: number;// Excess kurtosis gamma_2 = K - 3
-  excluded?: boolean;     // Whether point is excluded from regression
+  qNmInv?: number;        // Reciprocal-space range q = (cos(theta0) / lambda_nm) * sigma_rad [nm^-1]
+  v2NmInv2?: number;      // Restricted 2nd moment v2(q) in reciprocal space [nm^-2]
+  v4OverQ2?: number;      // Restricted 4th moment ratio v4(q) / q^2 [nm^-2]
+  excluded?: boolean;     // Manually excluded from regression
+  outOfWindow?: boolean;  // Excluded by [minSigmaFitDeg, maxSigmaFitDeg] window
+  weight?: number;        // Effective regression weight used by solver
 }
 
 export interface MethodOfMomentsResult {
@@ -271,17 +278,33 @@ export interface MethodOfMomentsResult {
   theta0Rad: number;          // Centroid Theta (rad)
   wavelength: number;         // X-ray wavelength (Angstrom)
   slopeK1: number;            // Linear term K1 = dW / d_sigma (rad)
+  slopeK1StdErr?: number;     // 1-sigma standard error of K1 (rad)
   quadraticK2: number;        // Quadratic term K2 = d^2 W / d_sigma^2
+  quadraticK2StdErr?: number; // 1-sigma standard error of K2
   interceptW0: number;        // Constant variance term W0 (rad^2)
-  sizeNm: number;             // Volume-weighted crystallite size D_V = lambda / (pi^2 * K1 * cos(theta0)) in nm
+  interceptW0StdErr?: number; // 1-sigma standard error of W0 (rad^2)
+  sizeNm: number;             // Volume-weighted crystallite size D_V = K*lambda / (pi^2 * K1 * cos(theta0)) in nm
+  sizeUncertaintyNm?: number; // Propagated 1-sigma uncertainty of D_V in nm
   rmsStrain: number;          // RMS microstrain <e^2>^0.5 = sqrt(K2) / (2 * tan(theta0))
+  rmsStrainUncertainty?: number; // Propagated 1-sigma uncertainty of RMS microstrain
   meanKurtosis: number;       // Average kurtosis ratio mu_4 / W^2
   meanSkewness?: number;      // Average skewness
   rSquared: number;           // Regression R^2 for W(sigma) = W0 + K1*sigma + K2*sigma^2
+  adjustedRSquared?: number;  // Degrees-of-freedom adjusted R^2
+  rmseDeg2?: number;          // Root-mean-square residual error in deg^2
+  activeCount?: number;       // Number of range cuts used in fit
+  regressionModeUsed?: MomentRegressionMode;
+  minSigmaFitDeg?: number;
+  maxSigmaFitDeg?: number;
   areaWeightedSizeNm?: number;// Area-weighted column length <L>_A (~ D_V / 2 for Cauchy)
   dislocationDensity?: number;// Dislocation density rho = (2*sqrt(3)*rmsStrain) / (D_V * b) in m^-2
   burgersVectorNm?: number;   // Burgers vector (default 0.25 nm)
-  qualityScore?: number;      // 0-100 composite regression quality index
+  gromaAreaSizeNm?: number;   // Groma-Borbély asymptotic area-weighted size <L>_A [nm]
+  gromaDislocationFactor?: number; // Groma logarithmic tail factor Lambda*<rho> [nm^-2]
+  cubicCoeffK3?: number;      // Cubic background-error probe coefficient K3 [rad^-1]
+  backgroundBiasStatus?: 'clean' | 'over-subtracted' | 'under-subtracted';
+  backgroundBiasNote?: string;
+  qualityScore?: number;      // Legacy compatibility index
   points: MomentDataPoint[];  // Range-variance data points
   fittedPoints: {
     sigmaDeg: number;
@@ -291,6 +314,11 @@ export interface MethodOfMomentsResult {
     linearComponentDeg2: number;
     quadraticComponentDeg2: number;
     residualDeg2?: number;
+    stdResidual?: number;
+    isOutlier?: boolean;
+    excluded?: boolean;
+    outOfWindow?: boolean;
+    gromaV2FitNmInv2?: number;
   }[];
   profileInterpretation: string;
   zeroShiftApplied?: number;

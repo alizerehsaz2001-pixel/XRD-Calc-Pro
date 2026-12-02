@@ -37,13 +37,14 @@ import {
   Scale,
   Star,
   Copy,
-  Zap
+  Zap,
+  Crosshair
 } from 'lucide-react';
 import { playSynthTone } from '../utils/sound';
 import { MATERIAL_DB } from '../utils/materialDB';
 import { mergeWithCanonicalMaterials } from '../utils/materialsHelper';
 import { calculateThermodynamics, generateTemperatureSweep } from '../utils/thermodynamics';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { ResponsiveContainer, AreaChart, Area, ComposedChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, ReferenceDot } from 'recharts';
 import { db, useAuth, auth } from '../services/firebase';
 import { collection, query, where, getDocs, doc, setDoc } from 'firebase/firestore';
 import { bulkSaveOfflineMaterials } from '../utils/offlineDb';
@@ -53,6 +54,13 @@ import { CrystallographicIntelligencePanel } from './CrystallographicIntelligenc
 import { ConstituentPhaseElementsPanel } from './ConstituentPhaseElementsPanel';
 import { fetchLearnedMaterials } from '../services/geminiService';
 import { PDF2DatabaseWorkbench } from './deeplearning/PDF2DatabaseWorkbench';
+import { useSettings } from './SettingsContext';
+import { COLOR_VISION_MODES, getThemeSpec } from '../utils/themeSystem';
+import { RegistryDiffractogramPanel } from './registry/RegistryDiffractogramPanel';
+import { RegistryComparisonPanel } from './registry/RegistryComparisonPanel';
+import { RegistryAnalyticsDrawer } from './registry/RegistryAnalyticsDrawer';
+import { RegistryPeakSearchBar, PeakSearchMode } from './registry/RegistryPeakSearchBar';
+import { ChemicalFormula, computeUnitCellVolume, formatFixed, formatInt } from './registry/formatters';
 
 const LOCAL_STORAGE_KEY = 'crystal_suite_materials_v1';
 
@@ -797,7 +805,34 @@ const getUniversityLogo = (id: string, active: boolean, type: string) => {
 
 export const MaterialDatabaseExplorer: React.FC<{ pythonFeaturesEnabled?: boolean }> = ({ pythonFeaturesEnabled = false }) => {
   const { t } = useTranslation();
+  const { theme, colorVisionMode } = useSettings();
+  const themeSpec = getThemeSpec(theme);
+  const dark = themeSpec.isDark;
   const inspectorRef = useRef<HTMLDivElement>(null);
+
+  // Calibrated CVD-safe trace palette for sparklines & charts
+  const tracePalette = useMemo(() => {
+    const cvd = COLOR_VISION_MODES.find(m => m.id === colorVisionMode);
+    if (colorVisionMode !== 'normal' && cvd) {
+      return {
+        primary: cvd.swatches[0],
+        highlight: cvd.swatches[1],
+        secondary: cvd.swatches[2],
+      };
+    }
+    return {
+      primary: themeSpec.tokens.chartObs,
+      highlight: themeSpec.tokens.chartCalc,
+      secondary: themeSpec.tokens.chartResid,
+    };
+  }, [colorVisionMode, themeSpec]);
+
+  // Collapsible Analytics & Hanawalt Bragg Peak Search-Match state
+  const [showAnalyticsDrawer, setShowAnalyticsDrawer] = useState<boolean>(false);
+  const [showPeakSearch, setShowPeakSearch] = useState<boolean>(false);
+  const [peakSearchQuery, setPeakSearchQuery] = useState<string>('');
+  const [peakSearchMode, setPeakSearchMode] = useState<PeakSearchMode>('twoTheta');
+  const [peakSearchTolerance, setPeakSearchTolerance] = useState<number>(0.35);
 
   // Load and preserve materials with local overrides while purging deprecated records
   const [materials, setMaterials] = useState<any[]>(() => {
@@ -914,7 +949,7 @@ export const MaterialDatabaseExplorer: React.FC<{ pythonFeaturesEnabled?: boolea
   const [xrdFwhm, setXrdFwhm] = useState<number>(0.3);
   const [activeDetailTab, setActiveDetailTab] = useState<'spectrum' | 'lattice' | 'composition' | 'thermo'>('spectrum');
   const [thermoTemperature, setThermoTemperature] = useState<number>(298);
-  const [hoveredTwoTheta, setHoveredTwoTheta] = useState<number | null>(null);
+  const [thermoChartMode, setThermoChartMode] = useState<'gibbs' | 'cpEntropy'>('gibbs');
   const [selectedPeakIdx, setSelectedPeakIdx] = useState<number | null>(null);
 
   // Smooth continuous spin duration & manual drag-to-rotate for 3D crystal lattice visualizer
@@ -2312,6 +2347,77 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     };
   }, [materials]);
 
+  // Parse Hanawalt peak search targets (2theta or d-spacing)
+  const parsedPeakTargets = useMemo(() => {
+    if (!peakSearchQuery.trim()) return [];
+    return peakSearchQuery
+      .split(/[\s,;]+/)
+      .map(s => parseFloat(s.trim()))
+      .filter(n => Number.isFinite(n) && n > 0)
+      .slice(0, 6);
+  }, [peakSearchQuery]);
+
+  // Convert parsed targets into 2theta angles at current wavelength for diffractogram overlay markers
+  const peakTargetsAsTwoTheta = useMemo(() => {
+    if (parsedPeakTargets.length === 0) return [];
+    if (peakSearchMode === 'twoTheta') return parsedPeakTargets;
+    return parsedPeakTargets
+      .map(d => {
+        const sinTheta = xrdWavelength / (2 * d);
+        if (sinTheta <= 0 || sinTheta >= 1) return null;
+        return (Math.asin(sinTheta) * 180 / Math.PI) * 2;
+      })
+      .filter((v): v is number => v !== null);
+  }, [parsedPeakTargets, peakSearchMode, xrdWavelength]);
+
+  // Compute Hanawalt peak-overlap match metrics across materials when peak search is active
+  const peakMatchScores = useMemo(() => {
+    const scores = new Map<string, { matched: number; total: number; fom: number; avgErr: number }>();
+    if (parsedPeakTargets.length === 0) return scores;
+
+    for (const m of materials) {
+      const mPeaks = getShiftedPeaksForMaterial(m, xrdWavelength);
+      if (mPeaks.length === 0) continue;
+
+      let matchedCount = 0;
+      let weightedSum = 0;
+      let errSum = 0;
+
+      for (const target of parsedPeakTargets) {
+        let bestDelta = Infinity;
+        let bestIntensity = 0;
+        for (const pk of mPeaks) {
+          const val = peakSearchMode === 'twoTheta' ? pk.twoTheta : pk.dSpacing;
+          const delta = Math.abs(val - target);
+          if (delta <= peakSearchTolerance && delta < bestDelta) {
+            bestDelta = delta;
+            bestIntensity = pk.intensity;
+          }
+        }
+        if (bestDelta <= peakSearchTolerance) {
+          matchedCount += 1;
+          errSum += bestDelta;
+          const proximity = 1 - bestDelta / Math.max(1e-6, peakSearchTolerance);
+          const intensityFactor = 0.55 + 0.45 * (Math.min(100, bestIntensity) / 100);
+          weightedSum += proximity * intensityFactor;
+        }
+      }
+
+      if (matchedCount > 0) {
+        const coverage = matchedCount / parsedPeakTargets.length;
+        const quality = weightedSum / parsedPeakTargets.length;
+        const fom = Math.min(100, Math.round((coverage * 0.65 + quality * 0.35) * 100));
+        scores.set(m.name, {
+          matched: matchedCount,
+          total: parsedPeakTargets.length,
+          fom,
+          avgErr: errSum / matchedCount,
+        });
+      }
+    }
+    return scores;
+  }, [materials, parsedPeakTargets, peakSearchMode, peakSearchTolerance, xrdWavelength]);
+
   // Filter and Sort dataset
   const filteredAndSortedMaterials = useMemo(() => {
     let list = materials;
@@ -2322,12 +2428,17 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
       list = list.filter(m => {
         const nameMatch = m.name?.toLowerCase().includes(q);
         const formulaMatch = m.formula?.toLowerCase().includes(q);
-        const elementMatch = m.elements?.some(el => el.toLowerCase() === q);
+        const elementMatch = m.elements?.some((el: string) => el.toLowerCase() === q);
         const systemMatch = m.crystalSystem?.toLowerCase().includes(q);
         const spaceGroupMatch = m.spaceGroup?.toLowerCase().includes(q);
         const descMatch = m.description?.toLowerCase().includes(q);
         return nameMatch || formulaMatch || elementMatch || systemMatch || spaceGroupMatch || descMatch;
       });
+    }
+
+    // Apply Hanawalt Peak Search-Match Filter
+    if (parsedPeakTargets.length > 0) {
+      list = list.filter(m => peakMatchScores.has(m.name));
     }
 
     // Apply Category Filter
@@ -2385,8 +2496,18 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
       });
     }
 
-    // Apply Sorting
+    // Apply Sorting (prioritize Hanawalt FoM when Peak Search is active)
     list = [...list].sort((a, b) => {
+      if (parsedPeakTargets.length > 0) {
+        const scoreA = peakMatchScores.get(a.name);
+        const scoreB = peakMatchScores.get(b.name);
+        if (scoreA && scoreB) {
+          if (scoreB.matched !== scoreA.matched) return scoreB.matched - scoreA.matched;
+          if (scoreB.fom !== scoreA.fom) return scoreB.fom - scoreA.fom;
+          return scoreA.avgErr - scoreB.avgErr;
+        }
+      }
+
       let aVal: any = a[sortBy];
       let bVal: any = b[sortBy];
 
@@ -2395,7 +2516,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
       if (bVal === undefined || bVal === null) bVal = sortBy === 'name' ? '' : -1;
 
       if (typeof aVal === 'string') {
-        return sortOrder === 'asc' 
+        return sortOrder === 'asc'
           ? aVal.localeCompare(bVal)
           : bVal.localeCompare(aVal);
       } else {
@@ -2406,7 +2527,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     });
 
     return list;
-  }, [materials, deferredSearchQuery, selectedCategory, selectedCrystalSystem, densityRange, elasticRange, sortBy, sortOrder, showStarredOnly, starredMaterials, selectedElementFilter]);
+  }, [materials, deferredSearchQuery, parsedPeakTargets, peakMatchScores, selectedCategory, selectedCrystalSystem, densityRange, elasticRange, sortBy, sortOrder, showStarredOnly, starredMaterials, selectedElementFilter]);
 
   // Current page records
   const paginatedMaterials = useMemo(() => {
@@ -2419,7 +2540,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
   // Reset page when queries change
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedCategory, selectedCrystalSystem, densityRange, elasticRange, sortBy, sortOrder]);
+  }, [searchQuery, peakSearchQuery, peakSearchMode, peakSearchTolerance, selectedCategory, selectedCrystalSystem, densityRange, elasticRange, sortBy, sortOrder]);
 
   // Toggle Sorting
   const triggerSort = (field: typeof sortBy) => {
@@ -3050,7 +3171,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
 
     return (
       <div className="space-y-2.5">
-        <div 
+        <div
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUpOrLeave}
@@ -3058,34 +3179,49 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleMouseUpOrLeave}
-          className={`flex flex-col items-center justify-center p-4 bg-[#030712] rounded-2xl border ${isDraggingLattice ? 'border-cyan-400/70 shadow-[0_0_25px_rgba(34,211,238,0.2)]' : 'border-slate-800'} relative w-full overflow-hidden select-none cursor-grab active:cursor-grabbing transition-all group`}
+          style={{
+            backgroundColor: themeSpec.tokens.canvas,
+            borderColor: isDraggingLattice ? themeSpec.tokens.accent : themeSpec.tokens.border,
+          }}
+          className="flex flex-col items-center justify-center p-4 rounded-xl border relative w-full overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors group"
         >
-          {/* Subtle Crystallographic Polar Reticle Background */}
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_52%,rgba(34,211,238,0.08),transparent_65%)] pointer-events-none" />
-
           {/* Top Left Header: Bravais Class & Constraints */}
           <div className="w-full flex flex-wrap justify-between items-start gap-2 z-20 mb-1">
             <div className="flex flex-col pointer-events-none">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-black uppercase text-cyan-300 font-mono tracking-tight">{title}</span>
-                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                <span className="text-xs font-bold uppercase font-mono tracking-tight" style={{ color: themeSpec.tokens.textPrimary }}>
+                  {title}
+                </span>
+                <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                  dark
+                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                }`}>
                   {bravaisCode}
                 </span>
               </div>
-              <span className="text-[9px] text-slate-400 font-mono tracking-wide mt-0.5">{desc}</span>
+              <span className="text-[10px] font-mono tracking-wide mt-0.5" style={{ color: themeSpec.tokens.textMuted }}>
+                {desc}
+              </span>
             </div>
 
             {/* Render Mode Switcher */}
-            <div className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800">
+            <div className={`flex items-center gap-1 p-0.5 rounded-lg border ${
+              dark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-300'
+            }`}>
               {(['wireframe', 'ball-stick', 'space-filling'] as const).map(mode => (
                 <button
                   key={mode}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); setLatticeStyle(mode); }}
-                  className={`px-2 py-0.5 rounded text-[8px] font-mono font-bold uppercase transition-all cursor-pointer ${
+                  className={`px-2 py-0.5 rounded text-[9px] font-mono font-semibold uppercase whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     latticeStyle === mode
-                      ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      ? dark
+                        ? 'bg-cyan-500/20 text-cyan-200'
+                        : 'bg-slate-900 text-white'
+                      : dark
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {mode === 'wireframe' ? 'Wire' : mode === 'ball-stick' ? 'Ball & Stick' : 'Packing'}
@@ -3099,8 +3235,8 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
             <defs>
               <radialGradient id="standardAtomGrad" cx="32%" cy="30%" r="68%">
                 <stop offset="0%" stopColor="#E0F2FE" />
-                <stop offset="45%" stopColor="#22D3EE" />
-                <stop offset="85%" stopColor="#0284C7" />
+                <stop offset="45%" stopColor={dark ? '#22D3EE' : '#0284C7'} />
+                <stop offset="85%" stopColor="#0369A1" />
                 <stop offset="100%" stopColor="#082F49" />
               </radialGradient>
               <radialGradient id="anchorAtomGrad" cx="32%" cy="30%" r="68%">
@@ -3116,19 +3252,19 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 <stop offset="100%" stopColor="#3B0764" />
               </radialGradient>
               <linearGradient id="millerPlaneGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.34" />
-                <stop offset="50%" stopColor="#EC4899" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#6366F1" stopOpacity="0.30" />
+                <stop offset="0%" stopColor="#F43F5E" stopOpacity={dark ? '0.32' : '0.22'} />
+                <stop offset="100%" stopColor="#6366F1" stopOpacity={dark ? '0.26' : '0.18'} />
               </linearGradient>
             </defs>
 
-            {/* Ewald / Goniometer Polar Rings */}
-            <circle cx="160" cy="122" r="96" fill="none" stroke="rgba(148,163,184,0.08)" strokeWidth="1" strokeDasharray="3,4" />
-            <circle cx="160" cy="122" r="68" fill="none" stroke="rgba(56,189,248,0.07)" strokeWidth="0.75" />
-            <line x1="50" y1="122" x2="270" y2="122" stroke="rgba(148,163,184,0.06)" strokeWidth="0.75" />
-            <line x1="160" y1="22" x2="160" y2="222" stroke="rgba(148,163,184,0.06)" strokeWidth="0.75" />
+            {/* Goniometer Polar Reticle & Ground Depth Shadow */}
+            <ellipse cx="160" cy="212" rx="68" ry="11" fill={dark ? 'rgba(2, 6, 23, 0.55)' : 'rgba(15, 23, 42, 0.08)'} />
+            <circle cx="160" cy="122" r="96" fill="none" stroke={themeSpec.tokens.border} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="3,4" />
+            <circle cx="160" cy="122" r="68" fill="none" stroke={themeSpec.tokens.border} strokeOpacity="0.22" strokeWidth="0.75" />
+            <line x1="50" y1="122" x2="270" y2="122" stroke={themeSpec.tokens.border} strokeOpacity="0.22" strokeWidth="0.75" />
+            <line x1="160" y1="22" x2="160" y2="222" stroke={themeSpec.tokens.border} strokeOpacity="0.22" strokeWidth="0.75" />
 
-            {/* Translucent Unit Cell Bounding Facets */}
+            {/* Unit Cell Bounding Facets */}
             {faces.map((faceIndices, fIdx) => {
               const pts = faceIndices.map(i => projected[i]).filter(Boolean);
               if (pts.length < 3) return null;
@@ -3137,7 +3273,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 <polygon
                   key={`face-${fIdx}`}
                   points={pointsAttr}
-                  fill="rgba(34, 211, 238, 0.035)"
+                  fill={dark ? 'rgba(34, 211, 238, 0.04)' : 'rgba(2, 132, 199, 0.05)'}
                   stroke="none"
                 />
               );
@@ -3149,16 +3285,16 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 <polygon
                   points={millerPolygon.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
                   fill="url(#millerPlaneGrad)"
-                  stroke="#F43F5E"
+                  stroke="#E11D48"
                   strokeWidth="1.4"
                   strokeDasharray="3,2"
                 />
                 <text
                   x={millerPolygon[0].x.toFixed(1)}
                   y={(millerPolygon[0].y - 6).toFixed(1)}
-                  fill="#FDA4AF"
-                  fontSize="9"
-                  fontFamily="monospace"
+                  fill={dark ? '#FDA4AF' : '#BE123C'}
+                  fontSize="9.5"
+                  fontFamily="ui-monospace, monospace"
                   fontWeight="bold"
                 >
                   ({selectedMillerPlane})
@@ -3166,15 +3302,15 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
               </g>
             )}
 
-            {/* Draw Unit Cell Edges (Depth-shaded) */}
+            {/* Unit Cell Edges */}
             {latticeStyle !== 'space-filling' && edges.map(([p1, p2], idx) => {
               const v1 = projected[p1];
               const v2 = projected[p2];
               if (!v1 || !v2) return null;
               const avgZ = (v1.z + v2.z) / 2;
-              const opacity = Math.max(0.22, Math.min(0.92, (avgZ + 1.25) / 2));
-              const strokeWidth = latticeStyle === 'ball-stick' ? (avgZ > 0 ? "2.4" : "1.4") : "1.3";
-              const strokeColor = avgZ > 0 ? "#38BDF8" : "#6366F1";
+              const opacity = Math.max(0.28, Math.min(0.95, (avgZ + 1.25) / 2));
+              const strokeWidth = latticeStyle === 'ball-stick' ? (avgZ > 0 ? '2.2' : '1.3') : '1.4';
+              const strokeColor = avgZ > 0 ? (dark ? '#38BDF8' : '#0284C7') : (dark ? '#818CF8' : '#4F46E5');
               return (
                 <line
                   key={`e-${idx}`}
@@ -3190,7 +3326,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
               );
             })}
 
-            {/* Draw Coordination Bonds from Interior Atoms to Nearest Vertices */}
+            {/* Coordination Bonds */}
             {latticeStyle === 'ball-stick' && projectedInterior.map((intAtom, iIdx) =>
               projected.slice(0, 8).map((v, vIdx) => (
                 <line
@@ -3199,7 +3335,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   y1={intAtom.proj.y.toFixed(1)}
                   x2={v.x.toFixed(1)}
                   y2={v.y.toFixed(1)}
-                  stroke="#A855F7"
+                  stroke="#9333EA"
                   strokeWidth="1.1"
                   strokeDasharray="2,2.5"
                   strokeOpacity="0.45"
@@ -3210,24 +3346,21 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
             {/* 3D Crystallographic Basis Axes (a, b, c) */}
             {showLatticeAxes && (
               <g>
-                {/* a-axis (Rose) */}
-                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisA.x} y2={axisA.y} stroke="#F43F5E" strokeWidth="2" strokeLinecap="round" />
-                <circle cx={axisA.x} cy={axisA.y} r="2.5" fill="#F43F5E" />
-                <text x={axisA.x + 5} y={axisA.y + 3} fill="#FDA4AF" fontSize="9" fontFamily="monospace" fontWeight="bold">a</text>
+                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisA.x} y2={axisA.y} stroke="#E11D48" strokeWidth="2" strokeLinecap="round" />
+                <circle cx={axisA.x} cy={axisA.y} r="2.5" fill="#E11D48" />
+                <text x={axisA.x + 5} y={axisA.y + 3} fill={dark ? '#FDA4AF' : '#BE123C'} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="bold">a</text>
 
-                {/* b-axis (Emerald) */}
-                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisB.x} y2={axisB.y} stroke="#10B981" strokeWidth="2" strokeLinecap="round" />
-                <circle cx={axisB.x} cy={axisB.y} r="2.5" fill="#10B981" />
-                <text x={axisB.x + 5} y={axisB.y + 3} fill="#6EE7B7" fontSize="9" fontFamily="monospace" fontWeight="bold">b</text>
+                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisB.x} y2={axisB.y} stroke="#059669" strokeWidth="2" strokeLinecap="round" />
+                <circle cx={axisB.x} cy={axisB.y} r="2.5" fill="#059669" />
+                <text x={axisB.x + 5} y={axisB.y + 3} fill={dark ? '#6EE7B7' : '#047857'} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="bold">b</text>
 
-                {/* c-axis (Cyan) */}
-                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisC.x} y2={axisC.y} stroke="#06B6D4" strokeWidth="2" strokeLinecap="round" />
-                <circle cx={axisC.x} cy={axisC.y} r="2.5" fill="#06B6D4" />
-                <text x={axisC.x - 3} y={axisC.y - 6} fill="#67E8F9" fontSize="9" fontFamily="monospace" fontWeight="bold">c</text>
+                <line x1={axisOrigin.x} y1={axisOrigin.y} x2={axisC.x} y2={axisC.y} stroke="#0284C7" strokeWidth="2" strokeLinecap="round" />
+                <circle cx={axisC.x} cy={axisC.y} r="2.5" fill="#0284C7" />
+                <text x={axisC.x - 3} y={axisC.y - 6} fill={dark ? '#67E8F9' : '#0369A1'} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="bold">c</text>
               </g>
             )}
 
-            {/* Draw Interior Motif / Centering Atoms */}
+            {/* Interior Motif Atoms */}
             {projectedInterior.map((item, idx) => {
               const baseRadius = latticeStyle === 'wireframe' ? 5 : latticeStyle === 'space-filling' ? 21 : 9.5;
               const radius = Math.max(4, baseRadius + item.proj.z * 2.5);
@@ -3243,17 +3376,17 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   <circle
                     cx={item.proj.x.toFixed(1)}
                     cy={item.proj.y.toFixed(1)}
-                    r={(radius + 1.8).toFixed(1)}
+                    r={(radius + 1.4).toFixed(1)}
                     fill="none"
-                    stroke="#C084FC"
-                    strokeOpacity="0.5"
-                    strokeWidth="0.9"
+                    stroke="#A855F7"
+                    strokeOpacity="0.45"
+                    strokeWidth="0.8"
                   />
                 </g>
               );
             })}
 
-            {/* Draw Corner Lattice Atoms (Sorted by Z depth) */}
+            {/* Corner Lattice Atoms */}
             {projected
               .map((v, idx) => ({ v, idx }))
               .sort((a, b) => a.v.z - b.v.z)
@@ -3268,7 +3401,7 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   range = 7;
                 }
                 const radius = Math.max(baseRadius - range, Math.min(baseRadius + range, baseRadius + v.z * range));
-                const opacity = Math.max(0.38, Math.min(1, (v.z + 1.25) / 2));
+                const opacity = Math.max(0.42, Math.min(1, (v.z + 1.25) / 2));
                 const isAnchor = idx === 0;
                 return (
                   <g key={`v-${idx}`}>
@@ -3276,15 +3409,15 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                       cx={v.x.toFixed(1)}
                       cy={v.y.toFixed(1)}
                       r={radius.toFixed(1)}
-                      fill={isAnchor ? "url(#anchorAtomGrad)" : "url(#standardAtomGrad)"}
+                      fill={isAnchor ? 'url(#anchorAtomGrad)' : 'url(#standardAtomGrad)'}
                       fillOpacity={latticeStyle === 'space-filling' ? opacity * 0.94 : opacity}
                     />
                     <circle
                       cx={v.x.toFixed(1)}
                       cy={v.y.toFixed(1)}
-                      r={(radius + 1.4).toFixed(1)}
+                      r={(radius + 1.2).toFixed(1)}
                       fill="none"
-                      stroke={isAnchor ? "#F59E0B" : "#22D3EE"}
+                      stroke={isAnchor ? '#D97706' : (dark ? '#22D3EE' : '#0284C7')}
                       strokeOpacity={opacity * 0.45}
                       strokeWidth="0.8"
                     />
@@ -3293,20 +3426,61 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
               })}
           </svg>
 
+          {/* Quantitative Unit Cell Telemetry Strip */}
+          {selectedMaterial?.latticeParams && (() => {
+            const lp = selectedMaterial.latticeParams;
+            const vol = computeUnitCellVolume(lp);
+            return (
+              <div
+                className={`w-full grid grid-cols-4 gap-2 py-2 px-2.5 mb-2 rounded-lg border font-mono tabular-nums text-[10px] ${
+                  dark ? 'bg-slate-950/75 border-slate-800' : 'bg-white/90 border-slate-200'
+                }`}
+              >
+                <div>
+                  <span className={`block text-[8.5px] uppercase ${mutedTextCls}`}>a (Å)</span>
+                  <span className="font-bold text-xs text-rose-600 dark:text-rose-400">{formatFixed(lp.a, 3)}</span>
+                </div>
+                <div>
+                  <span className={`block text-[8.5px] uppercase ${mutedTextCls}`}>b (Å)</span>
+                  <span className="font-bold text-xs text-emerald-600 dark:text-emerald-400">{formatFixed(lp.b, 3)}</span>
+                </div>
+                <div>
+                  <span className={`block text-[8.5px] uppercase ${mutedTextCls}`}>c (Å)</span>
+                  <span className="font-bold text-xs text-sky-600 dark:text-cyan-400">{formatFixed(lp.c, 3)}</span>
+                </div>
+                <div className="text-right">
+                  <span className={`block text-[8.5px] uppercase ${mutedTextCls}`}>Volume V</span>
+                  <span className="font-bold text-xs">
+                    {vol ? vol.toFixed(1) : '—'}
+                    {vol && <span className={`text-[9px] ml-0.5 font-normal ${mutedTextCls}`}>Å³</span>}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Bottom Interactive HUD Toolbar */}
-          <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 z-20">
+          <div className={`w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t z-20 ${
+            dark ? 'border-slate-800' : 'border-slate-200'
+          }`}>
             {/* Miller Plane Overlay Selector */}
             <div className="flex items-center gap-1">
-              <span className="text-[8px] font-mono uppercase text-slate-500 mr-1">Miller Plane:</span>
+              <span className={`text-[9px] font-mono uppercase mr-1 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Plane:
+              </span>
               {(['none', '100', '110', '111'] as const).map(plane => (
                 <button
                   key={plane}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); setSelectedMillerPlane(plane); }}
-                  className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-bold transition-all cursor-pointer ${
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
                     selectedMillerPlane === plane
-                      ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40'
-                      : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                      ? dark
+                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                        : 'bg-rose-600 text-white border-rose-600'
+                      : dark
+                      ? 'bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800'
+                      : 'bg-white text-slate-700 hover:bg-slate-100 border-slate-300'
                   }`}
                 >
                   {plane === 'none' ? 'Off' : `(${plane})`}
@@ -3315,14 +3489,18 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
             </div>
 
             {/* Orbit, Axes, Zoom & Reset Controls */}
-            <div className="flex items-center gap-1 font-mono text-[8px]">
+            <div className="flex items-center gap-1 font-mono text-[9px]">
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setShowLatticeAxes(a => !a); }}
-                className={`px-2 py-0.5 rounded border transition-all cursor-pointer font-bold ${
+                className={`px-2 py-0.5 rounded border whitespace-nowrap shrink-0 transition-colors cursor-pointer font-semibold ${
                   showLatticeAxes
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-900 text-slate-400 border-slate-800'
+                    ? dark
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-emerald-600 text-white border-emerald-600'
+                    : dark
+                    ? 'bg-slate-900 text-slate-400 border-slate-800'
+                    : 'bg-white text-slate-700 border-slate-300'
                 }`}
               >
                 Axes
@@ -3330,13 +3508,17 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setAutoRotateLattice(r => !r); }}
-                className={`px-2 py-0.5 rounded border transition-all cursor-pointer font-bold ${
+                className={`px-2 py-0.5 rounded border whitespace-nowrap shrink-0 transition-colors cursor-pointer font-semibold ${
                   autoRotateLattice
-                    ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                    : 'bg-slate-900 text-slate-400 border-slate-800'
+                    ? dark
+                      ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                      : 'bg-indigo-600 text-white border-indigo-600'
+                    : dark
+                    ? 'bg-slate-900 text-slate-400 border-slate-800'
+                    : 'bg-white text-slate-700 border-slate-300'
                 }`}
               >
-                {autoRotateLattice ? 'Orbit: ON' : 'Orbit: PAUSED'}
+                {autoRotateLattice ? 'Orbit ON' : 'Paused'}
               </button>
               <button
                 type="button"
@@ -3344,7 +3526,11 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   e.stopPropagation();
                   setLatticeZoom(z => Math.min(1.4, Math.max(0.75, z === 1.0 ? 1.2 : 1.0)));
                 }}
-                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 cursor-pointer font-bold"
+                className={`px-2 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-pointer font-semibold ${
+                  dark
+                    ? 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                }`}
                 title="Toggle Zoom"
               >
                 {latticeZoom > 1.05 ? '1.2x' : '1.0x'}
@@ -3357,7 +3543,11 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   setDragRotY(0.55);
                   setLatticeZoom(1.0);
                 }}
-                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 cursor-pointer font-bold"
+                className={`px-2 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-pointer font-semibold ${
+                  dark
+                    ? 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                }`}
                 title="Reset Euler Orientation"
               >
                 Reset
@@ -3369,14 +3559,16 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     );
   };
 
-  // Helper SVG generator for 3D Isometric Crystal System Icons in Analytics Panel
+  // Helper SVG generator for 3D Isometric Crystal System Icons (theme-aware)
   const renderCrystalSystemMiniIcon = (sysName: string, isActive: boolean) => {
     const lower = sysName.toLowerCase();
-    const stroke = isActive ? "#22D3EE" : "#38BDF8";
+    const stroke = isActive
+      ? (dark ? '#22D3EE' : '#0284C7')
+      : (dark ? '#38BDF8' : '#475569');
     if (lower.includes('hexagonal')) {
       return (
-        <svg className="w-7 h-7 shrink-0" viewBox="0 0 36 36" fill="none">
-          <polygon points="18,3 30,9 30,27 18,33 6,27 6,9" fill="rgba(34,211,238,0.08)" stroke={stroke} strokeWidth="1.5" />
+        <svg className="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+          <polygon points="18,3 30,9 30,27 18,33 6,27 6,9" fill={dark ? 'rgba(34,211,238,0.08)' : 'rgba(2,132,199,0.08)'} stroke={stroke} strokeWidth="1.5" />
           <polyline points="6,9 18,15 30,9" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
           <line x1="18" y1="15" x2="18" y2="33" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
         </svg>
@@ -3384,8 +3576,8 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     }
     if (lower.includes('tetragonal')) {
       return (
-        <svg className="w-7 h-7 shrink-0" viewBox="0 0 36 36" fill="none">
-          <polygon points="18,2 28,7 28,29 18,34 8,29 8,7" fill="rgba(99,102,241,0.1)" stroke={stroke} strokeWidth="1.5" />
+        <svg className="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+          <polygon points="18,2 28,7 28,29 18,34 8,29 8,7" fill={dark ? 'rgba(99,102,241,0.1)' : 'rgba(79,70,229,0.08)'} stroke={stroke} strokeWidth="1.5" />
           <polyline points="8,7 18,12 28,7" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
           <line x1="18" y1="12" x2="18" y2="34" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
         </svg>
@@ -3393,8 +3585,8 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     }
     if (lower.includes('orthorhombic')) {
       return (
-        <svg className="w-7 h-7 shrink-0" viewBox="0 0 36 36" fill="none">
-          <polygon points="16,4 30,9 30,28 20,33 6,28 6,9" fill="rgba(16,185,129,0.08)" stroke={stroke} strokeWidth="1.5" />
+        <svg className="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+          <polygon points="16,4 30,9 30,28 20,33 6,28 6,9" fill={dark ? 'rgba(16,185,129,0.08)' : 'rgba(5,150,105,0.08)'} stroke={stroke} strokeWidth="1.5" />
           <polyline points="6,9 20,14 30,9" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
           <line x1="20" y1="14" x2="20" y2="33" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
         </svg>
@@ -3402,8 +3594,8 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     }
     if (lower.includes('monoclinic') || lower.includes('triclinic') || lower.includes('trigonal')) {
       return (
-        <svg className="w-7 h-7 shrink-0" viewBox="0 0 36 36" fill="none">
-          <polygon points="21,4 32,10 27,29 15,33 5,27 10,8" fill="rgba(244,63,94,0.08)" stroke={stroke} strokeWidth="1.5" />
+        <svg className="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+          <polygon points="21,4 32,10 27,29 15,33 5,27 10,8" fill={dark ? 'rgba(244,63,94,0.08)' : 'rgba(225,29,72,0.08)'} stroke={stroke} strokeWidth="1.5" />
           <polyline points="10,8 20,14 32,10" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
           <line x1="20" y1="14" x2="15" y2="33" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.7" />
         </svg>
@@ -3411,85 +3603,132 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
     }
     // Default Isometric Cubic
     return (
-      <svg className="w-7 h-7 shrink-0" viewBox="0 0 36 36" fill="none">
-        <polygon points="18,4 30,11 30,25 18,32 6,25 6,11" fill="rgba(34,211,238,0.1)" stroke={stroke} strokeWidth="1.5" />
+      <svg className="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+        <polygon points="18,4 30,11 30,25 18,32 6,25 6,11" fill={dark ? 'rgba(34,211,238,0.1)' : 'rgba(2,132,199,0.08)'} stroke={stroke} strokeWidth="1.5" />
         <polyline points="6,11 18,18 30,11" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.75" />
         <line x1="18" y1="18" x2="18" y2="32" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.75" />
-        <circle cx="18" cy="18" r="2" fill="#F59E0B" />
+        <circle cx="18" cy="18" r="2" fill="#D97706" />
       </svg>
     );
   };
 
+  const surfacePanelCls = dark
+    ? 'bg-slate-900/85 border-slate-800 text-slate-100'
+    : 'bg-white border-slate-200 text-slate-900 shadow-xs';
+  const subtleBoxCls = dark
+    ? 'bg-slate-950/80 border-slate-800 text-slate-200'
+    : 'bg-slate-50 border-slate-200 text-slate-800';
+  const inputControlCls = dark
+    ? 'bg-slate-950 border-slate-700/80 text-slate-100 placeholder:text-slate-500 focus:border-cyan-400'
+    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-600';
+  const mutedTextCls = dark ? 'text-slate-400' : 'text-slate-600';
+
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 text-slate-100">
-      
-      {/* 1. SCIENTIFIC MATERIALS REGISTRY HEADER */}
-      <div className="relative p-6 sm:p-8 rounded-3xl bg-[#070D19] border border-slate-800/90 shadow-2xl overflow-hidden flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
-        {/* Subtle Precision Crystallographic Grid & Radial Glow */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.03)_1px,transparent_1px)] bg-[size:28px_28px] pointer-events-none" />
-        <div className="absolute -top-24 -right-24 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 relative z-10">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-cyan-500/15 border border-cyan-400/30 shadow-inner flex items-center justify-center shrink-0">
-            <Database className="w-8 h-8 text-cyan-300" />
+    <div className={`space-y-5 animate-in fade-in duration-300 ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+
+      {/* 1. COMPACT SCIENTIFIC MATERIALS REGISTRY HEADER */}
+      <div className={`p-5 sm:p-6 rounded-2xl border flex flex-col xl:flex-row justify-between items-start xl:items-center gap-5 ${surfacePanelCls}`}>
+        <div className="flex items-start sm:items-center gap-4">
+          <div
+            className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${
+              dark
+                ? 'bg-slate-950 border-slate-700 text-cyan-400'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-700'
+            }`}
+          >
+            <Database className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] px-2.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
-                ICDD / COD / Materials Project Sync
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <span className={`font-semibold uppercase tracking-wider ${dark ? 'text-cyan-400' : 'text-indigo-700'}`}>
+                ICDD · COD · Materials Project Reference
               </span>
-              <span className="text-[10px] font-mono text-slate-400">
-                λ = {xrdWavelength.toFixed(4)} Å
-              </span>
+              <span className={mutedTextCls}>|</span>
+              <label className={`inline-flex items-center gap-1.5 ${mutedTextCls}`}>
+                <span>Anode:</span>
+                <select
+                  value={xrdWavelength}
+                  onChange={e => setXrdWavelength(parseFloat(e.target.value))}
+                  className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
+                >
+                  <option value={1.54059}>Cu Kα₁ (1.5406 Å)</option>
+                  <option value={0.71073}>Mo Kα₁ (0.7107 Å)</option>
+                  <option value={1.78896}>Co Kα₁ (1.7890 Å)</option>
+                  <option value={1.93604}>Fe Kα₁ (1.9360 Å)</option>
+                  <option value={2.2897}>Cr Kα₁ (2.2897 Å)</option>
+                </select>
+              </label>
             </div>
-            <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight mt-1.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mt-1">
               {t('Crystallographic Materials Registry', 'Crystallographic Materials Registry')}
             </h1>
-            <p className="text-xs text-slate-400 font-mono mt-1">
-              Interactive Powder Diffraction Reference Library, 3D Bravais Unit Cells &amp; Solid-Solution Phase Workbench
+            <p className={`text-xs mt-0.5 ${mutedTextCls}`}>
+              Powder diffraction reference standards, Hanawalt peak search-match, 3D Bravais unit cells &amp; phase comparison
             </p>
           </div>
         </div>
 
-        {/* Global Telemetry Strip & Primary Actions */}
-        <div className="flex flex-wrap items-center gap-3 sm:gap-4 relative z-10 w-full xl:w-auto justify-between xl:justify-end">
-          <div className="grid grid-cols-3 gap-3 flex-1 sm:flex-initial">
-            <div className="rounded-2xl bg-slate-950/90 border border-slate-800 px-4 py-3 text-left">
-              <span className="block text-[9px] uppercase font-mono font-bold text-slate-400 tracking-wider">Standards</span>
-              <span className="text-2xl sm:text-3xl font-black text-indigo-400 font-mono tabular-nums tracking-tight">{stats.totalCount}</span>
+        {/* Registry Metrics & Primary Actions */}
+        <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto justify-between xl:justify-end">
+          <div className={`grid grid-cols-3 divide-x rounded-xl border ${dark ? 'bg-slate-950/70 border-slate-800 divide-slate-800' : 'bg-slate-50 border-slate-200 divide-slate-200'}`}>
+            <div className="px-3.5 py-2">
+              <span className={`block text-[9.5px] uppercase font-mono font-semibold tracking-wider ${mutedTextCls}`}>Standards</span>
+              <div className="font-mono tabular-nums flex items-baseline gap-1">
+                <span className="text-xl font-bold tracking-tight">{formatInt(stats.totalCount)}</span>
+                {filteredAndSortedMaterials.length !== stats.totalCount && (
+                  <span className={`text-[10px] font-semibold ${dark ? 'text-cyan-400' : 'text-indigo-600'}`}>
+                    ({formatInt(filteredAndSortedMaterials.length)})
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="rounded-2xl bg-slate-950/90 border border-slate-800 px-4 py-3 text-left">
-              <span className="block text-[9px] uppercase font-mono font-bold text-slate-400 tracking-wider">Taxonomies</span>
-              <span className="text-2xl sm:text-3xl font-black text-cyan-400 font-mono tabular-nums tracking-tight">{categories.length}</span>
+            <div className="px-3.5 py-2">
+              <span className={`block text-[9.5px] uppercase font-mono font-semibold tracking-wider ${mutedTextCls}`}>Taxonomies</span>
+              <span className="text-xl font-bold font-mono tabular-nums tracking-tight">{formatInt(categories.length)}</span>
             </div>
-            <div className="rounded-2xl bg-slate-950/90 border border-slate-800 px-4 py-3 text-left">
-              <span className="block text-[9px] uppercase font-mono font-bold text-slate-400 tracking-wider">Elements</span>
-              <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono tabular-nums tracking-tight">{stats.uniqueElements}</span>
+            <div className="px-3.5 py-2">
+              <span className={`block text-[9.5px] uppercase font-mono font-semibold tracking-wider ${mutedTextCls}`}>Elements</span>
+              <span className="text-xl font-bold font-mono tabular-nums tracking-tight">{formatInt(stats.uniqueElements)}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleStartCreate}
-              className="flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg shadow-cyan-500/15 border border-cyan-400/30 cursor-pointer transition-all"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                dark
+                  ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                  : 'bg-indigo-700 hover:bg-indigo-800 text-white'
+              }`}
             >
               <Plus className="w-4 h-4" />
               <span>New Standard</span>
             </button>
 
             <button
+              type="button"
               onClick={handleExportJSON}
-              className="flex items-center gap-1.5 px-3.5 py-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-mono font-bold cursor-pointer transition-all"
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                dark
+                  ? 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
+                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+              }`}
               title="Export entire registry to JSON"
             >
-              <DownloadCloud className="w-4 h-4 text-cyan-400" />
+              <DownloadCloud className="w-4 h-4" />
               <span className="hidden sm:inline">Export DB</span>
             </button>
 
             {isAnyMaterialModified && (
               <button
+                type="button"
                 onClick={handleResetAllMaterials}
-                className="flex items-center gap-1.5 px-3.5 py-3 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 rounded-xl text-xs font-mono font-bold cursor-pointer transition-all"
+                className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  dark
+                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                    : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                }`}
                 title={t('Reset entire database overrides to standard defaults', 'Reset entire database overrides to standard defaults')}
               >
                 <RotateCcw className="w-4 h-4" />
@@ -3500,564 +3739,91 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
         </div>
       </div>
 
-      {/* 2. INTERACTIVE TAXONOMY & CRYSTAL SYSTEM ANALYTICS MATRIX */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Interactive Taxonomy Category Breakdown (Click any bar to filter) */}
-        <div className="lg:col-span-7 bg-[#070D19] border border-slate-800/90 p-6 rounded-3xl shadow-xl flex flex-col justify-between">
-          <div>
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-5">
-              <h3 className="font-black text-slate-100 text-xs sm:text-sm tracking-wider uppercase flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-500/15 rounded-xl border border-indigo-500/30">
-                  <Layers className="w-4 h-4 text-indigo-400" />
-                </div>
-                <span>Taxonomy Phase Distribution</span>
-                <span className="text-[10px] font-mono font-normal text-slate-400 hidden sm:inline">
-                  (Click category to filter)
-                </span>
-              </h3>
-              {selectedCategory !== 'All' && (
-                <button
-                  onClick={() => { setSelectedCategory('All'); setCurrentPage(1); }}
-                  className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-500/30 cursor-pointer transition-all"
-                >
-                  Filter: {selectedCategory} ×
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 max-h-[290px] overflow-y-auto pr-2 custom-scrollbar">
-              {stats.categoryDistribution.map(({ name, count }) => {
-                const percent = ((count / stats.totalCount) * 100).toFixed(1);
-                const color = getCategoryThemeColor(name);
-                const isCatActive = selectedCategory === name;
-                
-                const textThemes: { [key: string]: string } = {
-                  amber: 'text-amber-400', blue: 'text-blue-400', cyan: 'text-cyan-400',
-                  fuchsia: 'text-fuchsia-400', rose: 'text-rose-400', orange: 'text-orange-400',
-                  yellow: 'text-yellow-400', emerald: 'text-emerald-400', violet: 'text-violet-400',
-                  purple: 'text-purple-400', teal: 'text-teal-400', slate: 'text-slate-400'
-                };
-                
-                const bgThemes: { [key: string]: string } = {
-                  amber: 'bg-amber-500', blue: 'bg-blue-500', cyan: 'bg-cyan-500',
-                  fuchsia: 'bg-fuchsia-500', rose: 'bg-rose-500', orange: 'bg-orange-500',
-                  yellow: 'bg-yellow-500', emerald: 'bg-emerald-500', violet: 'bg-violet-500',
-                  purple: 'bg-purple-500', teal: 'bg-teal-500', slate: 'bg-slate-500'
-                };
-
-                const tc = textThemes[color] || 'text-slate-400';
-                const bc = bgThemes[color] || 'bg-slate-500';
-
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(prev => prev === name ? 'All' : name);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer group/item ${
-                      isCatActive
-                        ? 'bg-indigo-950/50 border-indigo-400/60 shadow-[0_0_15px_rgba(99,102,241,0.15)]'
-                        : 'bg-slate-950/60 border-slate-800/70 hover:border-slate-700 hover:bg-slate-900/50'
-                    }`}
-                  >
-                    <div className="flex justify-between items-center text-[11px] uppercase tracking-wider mb-1.5">
-                      <span className={`font-bold truncate pr-2 flex items-center gap-2 ${isCatActive ? 'text-white' : 'text-slate-300 group-hover/item:text-white'}`}>
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${bc}`} />
-                        <span className="truncate">{name}</span>
-                      </span>
-                      <span className="font-mono tabular-nums text-slate-400 font-bold shrink-0">
-                        <span className={tc}>{count}</span> <span className="text-[9px] text-slate-500">({percent}%)</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full ${bc} transition-all duration-300`} 
-                        style={{ width: `${Math.max(4, parseFloat(percent))}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+      {importStatus && (
+        <div
+          className={`px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs font-mono ${
+            dark
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="font-semibold truncate">{importStatus}</span>
+          <button
+            type="button"
+            onClick={() => setImportStatus(null)}
+            className={`p-1 rounded-md shrink-0 cursor-pointer transition-colors ${
+              dark ? 'hover:bg-emerald-500/20 text-emerald-200' : 'hover:bg-emerald-100 text-emerald-700'
+            }`}
+            aria-label="Dismiss status message"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
+      )}
 
-        {/* Right Analytics Column: Interactive 3D Bravais Crystal System Selector & Density Extremes */}
-        <div className="lg:col-span-5 flex flex-col gap-5">
-          
-          {/* Interactive Crystal System Distribution Cards with Isometric Bravais Icons */}
-          <div className="bg-[#070D19] border border-slate-800/90 p-6 rounded-3xl shadow-xl flex-1 flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-center gap-2 mb-4">
-                <h3 className="font-black text-slate-100 text-xs sm:text-sm tracking-wider uppercase flex items-center gap-2.5">
-                  <div className="p-2 bg-cyan-500/15 rounded-xl border border-cyan-400/30">
-                    <Box className="w-4 h-4 text-cyan-300" />
-                  </div>
-                  <span>Crystal Symmetry Systems</span>
-                </h3>
-                {selectedCrystalSystem !== 'All' && (
-                  <button
-                    onClick={() => { setSelectedCrystalSystem('All'); setCurrentPage(1); }}
-                    className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 cursor-pointer transition-all"
-                  >
-                    {selectedCrystalSystem} ×
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {stats.systemDistribution.slice(0, 6).map(({ name, count }) => {
-                  const percent = ((count / stats.totalCount) * 100).toFixed(0);
-                  const isSysActive = selectedCrystalSystem.toLowerCase() === name.toLowerCase();
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCrystalSystem(prev => prev.toLowerCase() === name.toLowerCase() ? 'All' : name);
-                        setCurrentPage(1);
-                      }}
-                      className={`p-3 rounded-2xl border text-left flex flex-col justify-between transition-all cursor-pointer group/sys ${
-                        isSysActive
-                          ? 'bg-cyan-950/50 border-cyan-400/70 shadow-[0_0_15px_rgba(34,211,238,0.2)]'
-                          : 'bg-slate-950/80 border-slate-800/80 hover:border-cyan-500/40 hover:bg-slate-900/70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        {renderCrystalSystemMiniIcon(name, isSysActive)}
-                        <span className="text-[9px] font-mono tabular-nums text-cyan-300 font-bold bg-cyan-500/15 px-1.5 py-0.5 rounded border border-cyan-500/25">
-                          {percent}%
-                        </span>
-                      </div>
-                      <div className="mt-2.5">
-                        <span className={`block text-[10px] font-black uppercase tracking-wider truncate ${isSysActive ? 'text-white' : 'text-slate-300 group-hover/sys:text-white'}`}>
-                          {name}
-                        </span>
-                        <span className="text-lg font-black text-cyan-400 font-mono tabular-nums leading-tight">
-                          {count} <span className="text-[9px] font-normal text-slate-500">phases</span>
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Physical Density & Mean Registry Telemetry Strip */}
-          <div className="bg-[#070D19] border border-slate-800/90 px-6 py-4 rounded-2xl shadow-lg flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                <Compass className="w-5 h-5 text-emerald-400" />
-              </div>
-              <div className="min-w-0">
-                <span className="block text-[9px] font-mono font-bold text-slate-400 uppercase tracking-wider">
-                  Peak Density Reference • Mean ρ: {stats.avgDensity} g/cm³
-                </span>
-                <p className="text-xs sm:text-sm text-emerald-300 font-bold truncate mt-0.5" title={stats.maxDensity.mat}>
-                  {stats.maxDensity.mat || 'N/A'}
-                </p>
-              </div>
-            </div>
-            <div className="text-right pl-4 border-l border-slate-800 shrink-0">
-              <span className="text-2xl font-black text-white font-mono tabular-nums leading-none">
-                {stats.maxDensity.val || '0.0'}
-              </span>
-              <span className="block text-[9px] uppercase text-slate-400 font-mono font-bold tracking-wider mt-1">
-                g/cm³ Max
-              </span>
-            </div>
-          </div>
-
-        </div>
-      </div>
+      {/* 2. COLLAPSIBLE TAXONOMY & CRYSTAL SYMMETRY ANALYTICS DRAWER */}
+      <RegistryAnalyticsDrawer
+        isOpen={showAnalyticsDrawer}
+        onToggle={() => setShowAnalyticsDrawer(prev => !prev)}
+        stats={stats}
+        materials={materials}
+        selectedCategory={selectedCategory}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          setCurrentPage(1);
+        }}
+        selectedCrystalSystem={selectedCrystalSystem}
+        onSelectCrystalSystem={(sys) => {
+          setSelectedCrystalSystem(sys);
+          setCurrentPage(1);
+        }}
+        getCategoryThemeColor={getCategoryThemeColor}
+        renderCrystalSystemIcon={renderCrystalSystemMiniIcon}
+      />
 
       {/* SIDE-BY-SIDE MATERIAL COMPARISON WORKSPACE */}
-      <AnimatePresence>
-        {comparedMaterials.length > 0 && (
-          <motion.div
-            id="comparison-suite-section"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 15 }}
-            className="p-8 rounded-[3rem] bg-gradient-to-br from-[#0B0F19] to-[#050810] border border-amber-500/20 shadow-2xl relative overflow-hidden"
-          >
-            {/* Ambient lighting effect */}
-            <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-gradient-to-bl from-amber-500/10 to-indigo-500/5 rounded-full blur-[100px] pointer-events-none z-0" />
-
-            <div className="relative z-10 flex flex-col gap-6">
-              <div className="flex justify-between items-center flex-wrap gap-4 border-b border-white/5 pb-5">
-                <div className="flex items-center gap-3.5">
-                  <div className="p-3 bg-amber-500/15 rounded-2xl border border-amber-500/30 shadow-[inset_0_2px_10px_rgba(245,158,11,0.2)]">
-                    <Scale className="w-6 h-6 text-amber-300" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl md:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-amber-100 to-amber-200 tracking-tight uppercase">
-                      {t('Material Comparison Suite', 'Material Comparison Suite')}
-                    </h2>
-                    <p className="text-[10px] text-amber-400/80 font-mono font-black tracking-widest uppercase mt-1 flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(245,158,11,0.8)]" />
-                      {comparedMaterials.length} / 4 {t('Materials Added', 'Materials Added')}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setShowComparisonSuite(!showComparisonSuite)}
-                    className={`px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-300 cursor-pointer border ${
-                      showComparisonSuite
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.4)] hover:bg-amber-400'
-                        : 'bg-amber-500/10 text-amber-300 border-amber-500/20 hover:bg-amber-500/20 hover:border-amber-500/40'
-                    }`}
-                  >
-                    {showComparisonSuite ? t('Hide Workspace', 'Hide Workspace') : t('Expand Workspace', 'Expand Workspace')}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setComparedMaterials([]);
-                      setShowComparisonSuite(false);
-                    }}
-                    className="px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 hover:border-rose-500/40 text-rose-400 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    {t('Clear All', 'Clear All')}
-                  </button>
-                </div>
-              </div>
-
-              {showComparisonSuite ? (
-                <div className="space-y-8 animate-in fade-in zoom-in-95 duration-300">
-                  {/* Grid of properties */}
-                  <div className="overflow-x-auto rounded-3xl border border-white/5 bg-black/40">
-                    <table className="w-full text-left border-collapse text-xs font-mono min-w-[800px]">
-                      <thead>
-                        <tr className="border-b border-white/10 bg-amber-500/5 text-amber-300 select-none">
-                          <th className="py-4 px-6 font-black uppercase tracking-wider text-[10px] w-1/5">{t('Property', 'Property')}</th>
-                          {comparedMaterials.map((name, idx) => {
-                            const mat = materials.find(m => m.name === name);
-                            const textColors = ['text-cyan-400', 'text-amber-400', 'text-emerald-400', 'text-rose-400'];
-                            return (
-                              <th key={name} className="py-4 px-6 font-black uppercase tracking-wider text-[10px] text-center">
-                                <div className="flex flex-col items-center gap-1.5">
-                                  <span className={`text-[8px] uppercase tracking-widest px-2 py-0.5 rounded ${idx === 0 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30' : idx === 1 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : idx === 2 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}`}>
-                                    {t('Material', 'Material')} #{idx + 1}
-                                  </span>
-                                  <span className={`text-xs font-bold font-sans max-w-[150px] truncate ${textColors[idx]}`} title={mat?.name || name}>
-                                    {mat?.name || name}
-                                  </span>
-                                </div>
-                              </th>
-                            );
-                          })}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5 text-slate-300">
-                        {/* Chemical Formula */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Chemical Formula', 'Chemical Formula')}</td>
-                          {comparedMaterials.map((name) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={name} className="py-4 px-6 text-center font-bold text-white text-sm">
-                                {mat?.formula || '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Crystal System */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Crystal System', 'Crystal System')}</td>
-                          {comparedMaterials.map((name) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={name} className="py-4 px-6 text-center font-bold text-slate-200">
-                                {mat?.crystalSystem || '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Space Group */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Space Group', 'Space Group')}</td>
-                          {comparedMaterials.map((name) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={name} className="py-4 px-6 text-center font-bold text-indigo-400">
-                                {mat?.spaceGroup || '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Density */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Density', 'Density')}</td>
-                          {comparedMaterials.map((name) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={name} className="py-4 px-6 text-center font-bold text-emerald-400">
-                                {mat?.density ? `${mat.density.toFixed(2)} g/cm³` : '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Elastic Modulus */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Elastic Modulus', 'Elastic Modulus')}</td>
-                          {comparedMaterials.map((name) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={name} className="py-4 px-6 text-center font-bold text-amber-400">
-                                {mat?.elasticModulus ? `${mat.elasticModulus} GPa` : '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Molecular Weight */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Molecular Weight', 'Molecular Weight')}</td>
-                          {comparedMaterials.map((name, cIdx) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={`${name}-mw-${cIdx}`} className="py-4 px-6 text-center font-bold text-slate-300">
-                                {mat?.molecularWeight ? `${mat.molecularWeight.toFixed(2)} g/mol` : '-'}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Lattice Parameters */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Lattice Dimensions', 'Lattice Dimensions')}</td>
-                          {comparedMaterials.map((name, cIdx) => {
-                            const mat = materials.find(m => m.name === name);
-                            const lp = mat?.latticeParams;
-                            return (
-                              <td key={`${name}-lp-${cIdx}`} className="py-4 px-6 text-center text-[11px] leading-relaxed">
-                                {lp ? (
-                                  <div>
-                                    <div className="font-extrabold text-slate-200">
-                                      a={lp.a} b={lp.b} c={lp.c} Å
-                                    </div>
-                                    <div className="text-[10px] text-slate-500 font-bold">
-                                      α={lp.alpha}° β={lp.beta}° γ={lp.gamma}°
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <span className="text-slate-600">Simulated / Standard</span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-
-                        {/* Applications */}
-                        <tr className="hover:bg-white/5 transition-colors">
-                          <td className="py-4 px-6 font-bold text-slate-400 uppercase tracking-widest text-[9px]">{t('Applications', 'Applications')}</td>
-                          {comparedMaterials.map((name, cIdx) => {
-                            const mat = materials.find(m => m.name === name);
-                            return (
-                              <td key={`${name}-app-${cIdx}`} className="py-4 px-6 text-center">
-                                <div className="flex flex-wrap justify-center gap-1 max-w-[200px] mx-auto">
-                                  {mat?.applications?.slice(0, 3).map((app: string, aIdx: number) => (
-                                    <span key={`${app}-${aIdx}`} className="px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-slate-800 text-slate-400 border border-slate-700/50">
-                                      {app}
-                                    </span>
-                                  ))}
-                                  {(!mat?.applications || mat.applications.length === 0) && <span className="text-slate-600">-</span>}
-                                </div>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Combined Overlapping Diffractogram Plot */}
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center">
-                      <div>
-                        <h4 className="text-xs font-black uppercase text-slate-200 tracking-wider">
-                          {t('Comparative Diffractogram Overlay', 'Comparative Diffractogram Overlay')}
-                        </h4>
-                        <p className="text-[10px] text-slate-500 font-mono font-bold mt-1">
-                          {t('Overlapping continuous intensity patterns plotted at diffractometer wavelength (Cu-Kα = 1.5406 Å) with', 'Overlapping continuous intensity patterns plotted at diffractometer wavelength (Cu-Kα = 1.5406 Å) with')} FWHM = {xrdWavelength ? `${xrdWavelength.toFixed(4)} Å` : "1.5406 Å"} | FWHM: {xrdFwhm.toFixed(2)}° 2θ
-                        </p>
-                      </div>
-                      <div className="flex gap-4 items-center font-mono text-[9px] font-bold">
-                        {comparedMaterials.map((name, idx) => {
-                          const colors = ['bg-cyan-400', 'bg-amber-400', 'bg-emerald-400', 'bg-rose-400'];
-                          const textColors = ['text-cyan-300', 'text-amber-300', 'text-emerald-300', 'text-rose-300'];
-                          const mat = materials.find(m => m.name === name);
-                          return (
-                            <div key={name} className="flex items-center gap-2">
-                              <span className={`w-2.5 h-2.5 rounded-full ${colors[idx]}`} />
-                              <span className={textColors[idx]}>{mat?.formula || mat?.name || name}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="relative w-full bg-[#030712] rounded-2xl border border-slate-800 overflow-hidden shadow-inner">
-                      <svg className="w-full h-60 block" viewBox="0 0 800 220">
-                        {/* Scientific Reticle Gridlines */}
-                        {[0.25, 0.5, 0.75, 1.0].map((frac, gIdx) => {
-                          const y = 180 - frac * 150;
-                          return (
-                            <g key={`cgrid-h-${gIdx}`}>
-                              <line x1="0" y1={y} x2="800" y2={y} stroke="#0F172A" strokeWidth="1" strokeDasharray="3,3" />
-                              <text x="8" y={y - 4} fill="#475569" fontSize="9" fontFamily="monospace">
-                                {Math.round(frac * 100)}%
-                              </text>
-                            </g>
-                          );
-                        })}
-                        {[20, 30, 40, 50, 60, 70, 80].map(deg => {
-                          const x = ((deg - 10) / 80) * 800;
-                          return (
-                            <line
-                              key={`cgrid-v-${deg}`}
-                              x1={x}
-                              y1="20"
-                              x2={x}
-                              y2="180"
-                              stroke="#0F172A"
-                              strokeWidth="1"
-                              strokeDasharray="3,3"
-                            />
-                          );
-                        })}
-
-                        {/* Overlapping diffraction patterns + Bragg ticks */}
-                        {comparedMaterials.map((name, idx) => {
-                          const mat = materials.find(m => m.name === name);
-                          if (!mat) return null;
-                          const matShiftedPeaks = getShiftedPeaksForMaterial(mat, xrdWavelength);
-                          const strokeColors = ['#22d3ee', '#fbbf24', '#34d399', '#f43f5e'];
-                          const stroke = strokeColors[idx] || '#cbd5e1';
-
-                          const steps = 320;
-                          const min2Theta = 10;
-                          const max2Theta = 90;
-                          const sigma = xrdFwhm / 2.35482;
-                          let path = "";
-                          for (let i = 0; i <= steps; i++) {
-                            const twoTheta = min2Theta + (i / steps) * (max2Theta - min2Theta);
-                            let intensity = 0;
-                            matShiftedPeaks.forEach(p => {
-                              const diff = twoTheta - p.twoTheta;
-                              if (Math.abs(diff) < 5) {
-                                intensity += p.intensity * Math.exp(-(diff * diff) / (2 * sigma * sigma));
-                              }
-                            });
-                            const baseline = 1.5 * Math.exp(-twoTheta / 35);
-                            const finalVal = Math.min(100, Math.max(0, intensity + baseline));
-                            const x = (i / steps) * 800;
-                            const y = 180 - (finalVal / 100) * 150;
-                            const safeY = isNaN(y) || !isFinite(y) ? 180 : y;
-                            path += (i === 0 ? "M " : "L ") + `${x.toFixed(1)},${safeY.toFixed(1)} `;
-                          }
-                          return (
-                            <g key={name}>
-                              <path
-                                d={path}
-                                fill="none"
-                                stroke={stroke}
-                                strokeWidth="2"
-                                strokeOpacity="0.9"
-                                strokeLinejoin="round"
-                              />
-                              {matShiftedPeaks.map((pk, pIdx) => {
-                                const tx = ((pk.twoTheta - 10) / 80) * 800;
-                                if (tx < 0 || tx > 800) return null;
-                                return (
-                                  <line
-                                    key={`ctick-${idx}-${pIdx}`}
-                                    x1={tx}
-                                    y1={182 + idx * 4}
-                                    x2={tx}
-                                    y2={185 + idx * 4}
-                                    stroke={stroke}
-                                    strokeWidth="1.8"
-                                  />
-                                );
-                              })}
-                            </g>
-                          );
-                        })}
-
-                        {/* Bottom 2-Theta Scale Bar */}
-                        <rect x="0" y="199" width="800" height="21" fill="#020617" />
-                        <line x1="0" y1="199" x2="800" y2="199" stroke="#1E293B" strokeWidth="1" />
-                        {[10, 20, 30, 40, 50, 60, 70, 80, 90].map(deg => {
-                          const x = ((deg - 10) / 80) * 800;
-                          const anchor = deg === 10 ? "start" : deg === 90 ? "end" : "middle";
-                          const dx = deg === 10 ? 8 : deg === 90 ? -8 : 0;
-                          return (
-                            <text
-                              key={`cax-${deg}`}
-                              x={x + dx}
-                              y="214"
-                              textAnchor={anchor}
-                              fill="#64748B"
-                              fontSize="10"
-                              fontFamily="monospace"
-                              fontWeight="bold"
-                            >
-                              {deg}°{deg === 50 ? ' 2θ' : ''}
-                            </text>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between p-4 bg-amber-500/5 rounded-2xl border border-amber-500/15">
-                  <div className="flex items-center gap-3 font-mono text-xs text-amber-300 font-bold">
-                    <Info className="w-4 h-4 text-amber-400" />
-                    <span>{t('Click "Expand Workspace" to view fully configured side-by-side materials parameters and overlapped spectra.', 'Click "Expand Workspace" to view fully configured side-by-side materials parameters and overlapped spectra.')}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <RegistryComparisonPanel
+        comparedMaterials={comparedMaterials}
+        materials={materials}
+        isExpanded={showComparisonSuite}
+        onToggleExpand={() => setShowComparisonSuite(prev => !prev)}
+        onRemoveMaterial={(name) => setComparedMaterials(prev => prev.filter(n => n !== name))}
+        onClearAll={() => {
+          setComparedMaterials([]);
+          setShowComparisonSuite(false);
+        }}
+        wavelength={xrdWavelength}
+        fwhm={xrdFwhm}
+        getShiftedPeaks={getShiftedPeaksForMaterial}
+      />
 
       {/* 3. SEARCH, FILTERS & MATERIAL LIST SECTION */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
         {/* LEFT COLUMN: FILTERS & DIRECTORY PAGED LIST */}
-        <div className="lg:col-span-7 space-y-6">
-          
+        <div className="lg:col-span-7 space-y-4">
+
           {/* Controls Bar */}
-          <div className="bg-black/60 backdrop-blur-2xl p-6 rounded-[2.5rem] border border-cyan-500/20 shadow-[0_15px_50px_-10px_rgba(0,0,0,0.8),inset_0_1px_2px_rgba(255,255,255,0.1)] flex flex-col gap-5 relative z-20 hover:border-cyan-400/40 transition-colors">
-            
-            {/* Direct Search Input with Custom Standard Add option */}
-            <div className="flex flex-col xl:flex-row gap-4 items-center">
-              <div className="relative flex-1 group w-full">
-                <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-cyan-500/50 group-focus-within:text-cyan-400 transition-colors" />
+          <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col gap-4 relative z-20 ${surfacePanelCls}`}>
+
+            {/* Direct Search Input & Primary Actions */}
+            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+              <div className="relative flex-1">
+                <Search className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${mutedTextCls}`} />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder={t("Search by formula, standard name, elements (e.g. 'Fe'), crystal systems...", "Search by formula, standard name, elements (e.g. 'Fe'), crystal systems...")}
-                  className="w-full pl-14 pr-12 py-4 bg-[#050B14]/80 border border-white/5 text-slate-100 outline-none rounded-[1.25rem] focus:border-cyan-500/50 focus:bg-[#07101E] focus:ring-4 focus:ring-cyan-500/20 placeholder:text-slate-500 transition-all text-sm font-bold shadow-[inset_0_2px_15px_rgba(0,0,0,0.7)] select-none"
+                  placeholder={t("Search by formula, phase name, element (e.g. 'Fe'), space group...", "Search by formula, phase name, element (e.g. 'Fe'), space group...")}
+                  className={`w-full pl-10 pr-9 py-2.5 border rounded-xl outline-none text-xs sm:text-sm font-medium transition-colors ${inputControlCls}`}
                 />
                 {searchQuery && (
                   <button
+                    type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-rose-400 focus:outline-none transition-colors p-1 bg-black/40 rounded-full"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 cursor-pointer"
                     title="Clear query"
                   >
                     <X className="w-4 h-4" />
@@ -4065,119 +3831,155 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 )}
               </div>
 
-              {/* Quick Preset Compound Buttons */}
-              <div className="flex flex-wrap items-center gap-1.5 w-full">
-                <span className="text-[9px] font-mono text-slate-500 uppercase tracking-widest font-bold mr-1">Presets:</span>
-                {[
-                  { label: 'Hydroxyapatite', query: 'Hydroxyapatite' },
-                  { label: 'Anatase TiO₂', query: 'Anatase' },
-                  { label: 'Silicon Std', query: 'Silicon' },
-                  { label: 'Corundum Al₂O₃', query: 'Corundum' },
-                  { label: 'SrTiO₃', query: 'SrTiO3' },
-                  { label: 'LiFePO₄', query: 'LiFePO4' },
-                  { label: 'Graphene', query: 'Graphene' },
-                  { label: 'Perovskite', query: 'Perovskite' }
-                ].map(preset => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setSearchQuery(preset.query)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                      searchQuery === preset.query
-                        ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.5)] font-black'
-                        : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/20 hover:border-indigo-400/50'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex gap-3 items-center flex-wrap sm:flex-nowrap w-full xl:w-auto">
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                 <button
+                  type="button"
+                  onClick={() => setShowPeakSearch(prev => !prev)}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    showPeakSearch || parsedPeakTargets.length > 0
+                      ? dark
+                        ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                        : 'bg-cyan-700 border-cyan-700 text-white'
+                      : dark
+                      ? 'bg-slate-950 border-slate-700 text-slate-200 hover:border-cyan-500/50'
+                      : 'bg-white border-slate-300 text-slate-800 hover:border-cyan-600'
+                  }`}
+                  title="Search phases by experimental 2θ or d-spacing Bragg peaks (Hanawalt match)"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Peak Match{parsedPeakTargets.length > 0 ? ` (${parsedPeakTargets.length})` : ''}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setGeminiFlashInitialQuery(searchQuery);
                     setShowGeminiFlashSearch(true);
                   }}
-                  className="flex-1 xl:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-cyan-600 via-indigo-600 to-purple-600 hover:from-cyan-500 hover:via-indigo-500 hover:to-purple-500 text-white rounded-[1.25rem] text-[12px] font-black uppercase tracking-widest shadow-[0_4px_25px_rgba(6,182,212,0.4),inset_0_1px_1px_rgba(255,255,255,0.2)] border border-cyan-400/50 hover:scale-[1.02] active:scale-98 transition-all cursor-pointer whitespace-nowrap h-[54px] select-none group"
-                  title="Search external databases (COD, ICDD, ICSD) via Gemini 3.6 Flash and learn novel material patterns"
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    dark
+                      ? 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/25'
+                      : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
+                  }`}
+                  title="Search external COD/ICDD/ICSD crystallography databases"
                 >
-                  <Sparkles className="w-4 h-4 text-cyan-200 animate-pulse group-hover:scale-125 transition-transform" />
-                  <span>Gemini (COD/ICDD)</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>COD / ICDD</span>
                 </button>
 
-                <button
-                  onClick={handleStartCreate}
-                  className="flex-1 xl:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-indigo-500 to-indigo-700 hover:from-indigo-400 hover:to-indigo-600 text-white rounded-[1.25rem] text-[12px] font-black uppercase tracking-widest shadow-[0_4px_25px_rgba(79,70,229,0.5),inset_0_1px_1px_rgba(255,255,255,0.2)] border border-indigo-400/80 hover:scale-[1.02] active:scale-98 transition-all cursor-pointer whitespace-nowrap h-[54px] select-none"
-                  title={t('Create a novel custom standard to index in the database', 'Create a novel custom standard to index in the database')}
-                >
-                  <Plus className="w-5 h-5 text-white stroke-[3px]" />
-                  <span>Add Custom</span>
-                </button>
-                
-                <div className="flex items-center gap-1 bg-black/40 border border-slate-700/50 p-1 rounded-2xl h-[46px]">
+                <div className={`inline-flex items-center rounded-xl border p-0.5 ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                   <button
+                    type="button"
                     onClick={handleExportJSON}
-                    className="h-full px-3 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition-colors flex items-center justify-center"
-                    title="Export Material Registry to JSON"
+                    className={`p-2 rounded-lg transition-colors cursor-pointer ${dark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-700 hover:bg-white'}`}
+                    title="Export Registry JSON"
                   >
-                    <DownloadCloud className="w-4 h-4" />
+                    <DownloadCloud className="w-3.5 h-3.5" />
                   </button>
-                  <label className="h-full px-3 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition-colors flex items-center justify-center cursor-pointer" title="Import Material Registry from JSON">
-                    <UploadCloud className="w-4 h-4" />
+                  <label className={`p-2 rounded-lg transition-colors cursor-pointer ${dark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-700 hover:bg-white'}`} title="Import Registry JSON">
+                    <UploadCloud className="w-3.5 h-3.5" />
                     <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                   </label>
-                  <div className="w-[1px] h-3/5 bg-slate-700/50 mx-1"></div>
                   <button
+                    type="button"
                     onClick={() => {
                       setMaterials(MATERIAL_DB);
                       localStorage.removeItem(LOCAL_STORAGE_KEY);
                       setImportStatus('Material Registry restored to factory default standards.');
                       setTimeout(() => setImportStatus(null), 4000);
                     }}
-                    className="h-full px-3 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-xl transition-colors flex items-center justify-center"
+                    className={`p-2 rounded-lg transition-colors cursor-pointer ${dark ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/30' : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'}`}
                     title="Reset Registry to Default"
                   >
-                    <RotateCcw className="w-4 h-4" />
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Quick Filter Bar: Starred Favorites & Periodic Element Chips */}
-            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/5">
+            {/* Hanawalt Bragg Peak Search-Match Drawer */}
+            {showPeakSearch && (
+              <RegistryPeakSearchBar
+                query={peakSearchQuery}
+                onQueryChange={setPeakSearchQuery}
+                mode={peakSearchMode}
+                onModeChange={setPeakSearchMode}
+                tolerance={peakSearchTolerance}
+                onToleranceChange={setPeakSearchTolerance}
+                wavelength={xrdWavelength}
+                matchedCount={peakMatchScores.size}
+                parsedTargets={parsedPeakTargets}
+              />
+            )}
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-mono uppercase font-semibold mr-1 ${mutedTextCls}`}>Standards:</span>
+              {[
+                { label: 'Silicon', query: 'Silicon' },
+                { label: 'Corundum', query: 'Corundum' },
+                { label: 'Anatase TiO₂', query: 'Anatase' },
+                { label: 'Hydroxyapatite', query: 'Hydroxyapatite' },
+                { label: 'SrTiO₃', query: 'SrTiO3' },
+                { label: 'LiFePO₄', query: 'LiFePO4' },
+                { label: '316L Steel', query: 'Stainless' },
+                { label: 'Perovskite', query: 'Perovskite' },
+              ].map(preset => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setSearchQuery(searchQuery === preset.query ? '' : preset.query)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                    searchQuery === preset.query
+                      ? dark
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                        : 'bg-slate-900 border-slate-900 text-white'
+                      : dark
+                      ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Quick Filter Bar: Starred & Periodic Elements */}
+            <div className={`flex flex-wrap items-center gap-1.5 pt-3 border-t ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
               <button
                 type="button"
                 onClick={() => setShowStarredOnly(!showStarredOnly)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   showStarredOnly
-                    ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.4)] border border-amber-400'
-                    : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20'
+                    ? dark
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                      : 'bg-amber-600 border-amber-600 text-white'
+                    : dark
+                    ? 'bg-slate-950 border-slate-800 text-amber-300 hover:border-amber-500/50'
+                    : 'bg-amber-50 border-amber-200 text-amber-800 hover:border-amber-400'
                 }`}
               >
-                <Star className={`w-3.5 h-3.5 ${showStarredOnly ? 'fill-slate-950 text-slate-950' : 'text-amber-400'}`} />
+                <Star className={`w-3 h-3 ${showStarredOnly ? 'fill-current' : ''}`} />
                 <span>Starred ({starredMaterials.length})</span>
               </button>
 
-              <span className="text-[9px] font-mono text-slate-500 uppercase tracking-widest ml-1 hidden sm:inline">Elements:</span>
+              <span className={`text-[10px] font-mono uppercase ml-1 hidden sm:inline ${mutedTextCls}`}>Elements:</span>
 
-              {['Si', 'O', 'Fe', 'Al', 'Ca', 'Li', 'Ti', 'Cu', 'Ni', 'Zr', 'Y', 'Au', 'Ga', 'N', 'P', 'Bi'].map(el => {
+              {['Si', 'O', 'Fe', 'Al', 'Ca', 'Li', 'Ti', 'Cu', 'Ni', 'Cr', 'Zr', 'Y', 'Au', 'Ga', 'N', 'P'].map(el => {
                 const isActive = selectedElementFilter === el;
                 return (
                   <button
                     key={el}
                     type="button"
-                    onClick={() => {
-                      if (selectedElementFilter === el) {
-                        setSelectedElementFilter(null);
-                      } else {
-                        setSelectedElementFilter(el);
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                    onClick={() => setSelectedElementFilter(isActive ? null : el)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-cyan-500 text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.5)] font-black'
-                        : 'bg-black/50 hover:bg-slate-800 text-slate-300 border border-white/5 hover:border-cyan-500/30'
+                        ? dark
+                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                          : 'bg-indigo-700 border-indigo-700 text-white'
+                        : dark
+                        ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400'
                     }`}
                   >
                     {el}
@@ -4185,37 +3987,34 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 );
               })}
 
-              {(selectedElementFilter || showStarredOnly) && (
+              {(selectedElementFilter || showStarredOnly || parsedPeakTargets.length > 0 || selectedCategory !== 'All' || selectedCrystalSystem !== 'All') && (
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedElementFilter(null);
                     setShowStarredOnly(false);
+                    setPeakSearchQuery('');
+                    setSelectedCategory('All');
+                    setSelectedCrystalSystem('All');
+                    setDensityRange('All');
+                    setElasticRange('All');
                   }}
-                  className="px-2.5 py-1 text-[9px] font-mono font-bold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-lg cursor-pointer transition-colors ml-auto"
+                  className="px-2 py-0.5 text-[10px] font-mono font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer ml-auto whitespace-nowrap shrink-0"
                 >
-                  Clear Filters
+                  Reset All Filters
                 </button>
               )}
             </div>
 
             {/* Python RAG Database Search */}
             {pythonFeaturesEnabled && (
-              <div className="flex flex-col gap-2 mt-2 pt-4 border-t border-indigo-500/10">
+              <div className={`flex flex-col gap-2 pt-3 border-t ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    {useRagSearch ? (
-                      <div className="relative flex items-center justify-center">
-                        <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 absolute animate-ping opacity-75" />
-                        <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)] relative z-10" />
-                      </div>
-                    ) : (
-                      <div className="w-2 h-2 rounded-full bg-slate-700" />
-                    )}
-                    <span className={`text-[11px] font-black uppercase tracking-widest font-mono ${useRagSearch ? 'text-emerald-400' : 'text-slate-500'}`}>
-                      Python Semantic RAG Engine
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[11px] font-mono font-bold uppercase tracking-wider ${useRagSearch ? 'text-emerald-600 dark:text-emerald-400' : mutedTextCls}`}>
+                      Semantic RAG Query
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-slate-800 text-slate-400 border border-slate-700">Optional</span>
+                    <span className={`text-[10px] font-mono ${mutedTextCls}`}>(Optional)</span>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
@@ -4224,10 +4023,14 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                       onChange={(e) => setUseRagSearch(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-9 h-5 bg-slate-800 border border-slate-700/50 rounded-full peer peer-checked:bg-emerald-500 peer-checked:border-emerald-400 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-sm after:transition-all peer-checked:after:translate-x-4"></div>
+                    <div className={`w-9 h-5 rounded-full border transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4 ${
+                      dark
+                        ? 'bg-slate-800 border-slate-700 peer-checked:bg-emerald-600 after:bg-slate-200'
+                        : 'bg-slate-200 border-slate-300 peer-checked:bg-emerald-600 after:bg-white'
+                    }`} />
                   </label>
                 </div>
-                
+
                 <AnimatePresence>
                   {useRagSearch && (
                     <motion.div
@@ -4236,60 +4039,79 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                       exit={{ opacity: 0, height: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="flex gap-3 items-center mt-3">
-                        <div className="relative flex-1 group">
-                          <Database className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-emerald-600/50 group-focus-within:text-emerald-400 transition-colors" />
+                      <div className="flex gap-2 items-center mt-2">
+                        <div className="relative flex-1">
+                          <Database className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500" />
                           <input
                             type="text"
                             value={ragQuery}
                             onChange={e => setRagQuery(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && handleRagSearch()}
-                            placeholder="Ask about properties: 'Which materials have compressive strain and tetragonal structure?'"
-                            className="w-full pl-14 pr-12 py-3.5 bg-[#08120B] border border-emerald-500/30 text-white outline-none rounded-2xl focus:border-emerald-400 focus:bg-[#0A1A10] focus:ring-2 focus:ring-emerald-500/50 placeholder:text-slate-600 transition-all text-xs font-mono shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] select-none"
+                            placeholder="Ask about phase properties, strain, or structure..."
+                            className={`w-full pl-9 pr-8 py-2 border rounded-xl outline-none text-xs font-mono ${inputControlCls}`}
                           />
                           {ragQuery && (
                             <button
+                              type="button"
                               onClick={() => { setRagQuery(''); setRagResponse(null); }}
-                              className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-rose-400 focus:outline-none transition-colors p-1"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 cursor-pointer"
                             >
-                              <X className="w-4 h-4" />
+                              <X className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
                         <button
+                          type="button"
                           onClick={handleRagSearch}
                           disabled={isRagSearching}
-                          className="flex items-center justify-center px-6 py-3.5 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 disabled:opacity-50 text-white rounded-2xl text-[12px] font-black uppercase tracking-widest shadow-[0_4px_25px_rgba(16,185,129,0.3)] border border-emerald-500 hover:scale-[1.02] active:scale-98 transition-all cursor-pointer h-[46px] select-none"
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          {isRagSearching ? <RefreshCcw className="w-4 h-4 animate-spin text-white" /> : "Query DB"}
+                          {isRagSearching ? <RefreshCcw className="w-4 h-4 animate-spin" /> : 'Query DB'}
                         </button>
                       </div>
 
                       <AnimatePresence>
                         {ragResponse && (
                           <motion.div
-                            initial={{ opacity: 0, y: -5 }}
+                            initial={{ opacity: 0, y: -4 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, height: 0 }}
-                            className={`mt-3 p-4 rounded-xl border font-mono text-xs leading-relaxed ${ragResponse.error ? 'bg-rose-950/20 border-rose-500/30 text-rose-300' : 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200'}`}
+                            className={`mt-2.5 p-3.5 rounded-xl border font-mono text-xs leading-relaxed ${
+                              ragResponse.error
+                                ? dark
+                                  ? 'bg-rose-950/30 border-rose-500/30 text-rose-300'
+                                  : 'bg-rose-50 border-rose-200 text-rose-700'
+                                : dark
+                                ? 'bg-emerald-950/25 border-emerald-500/30 text-emerald-200'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            }`}
                           >
                             {ragResponse.error ? (
-                              <div className="flex gap-2"><ShieldAlert className="w-4 h-4 flex-shrink-0" /> {ragResponse.error}</div>
+                              <div className="flex gap-2"><ShieldAlert className="w-4 h-4 shrink-0" /> {ragResponse.error}</div>
                             ) : (
-                              <div className="space-y-3">
-                                <div id="material-rag-markdown-answer" className="text-emerald-100 font-sans text-sm prose prose-emerald max-w-none leading-relaxed">
+                              <div className="space-y-2.5">
+                                <div id="material-rag-markdown-answer" className="font-sans text-xs sm:text-sm leading-relaxed">
                                   <Markdown>{ragResponse.answer}</Markdown>
                                 </div>
                                 {ragResponse.retrieved_docs && ragResponse.retrieved_docs.length > 0 && (
-                                  <div className="pt-2 border-t border-emerald-500/20">
-                                    <span className="text-[10px] text-emerald-500/70 uppercase tracking-widest block mb-2">Grounded Knowledge Context </span>
-                                    <div className="flex flex-wrap gap-2">
+                                  <div className={`pt-2 border-t ${dark ? 'border-emerald-500/20' : 'border-emerald-200'}`}>
+                                    <span className={`text-[10px] uppercase tracking-wider block mb-1.5 ${mutedTextCls}`}>
+                                      Matched Documents
+                                    </span>
+                                    <div className="flex flex-wrap gap-1.5">
                                       {ragResponse.retrieved_docs.map((doc: any, i: number) => (
-                                        <span key={i} className="px-2 py-1 bg-emerald-900/40 border border-emerald-500/20 rounded-md text-[10px] text-emerald-300 shadow-sm cursor-pointer hover:bg-emerald-800/60 transition-colors" onClick={() => {
-                                          setSearchQuery(doc.name);
-                                        }}>
+                                        <button
+                                          key={i}
+                                          type="button"
+                                          onClick={() => setSearchQuery(doc.name)}
+                                          className={`px-2 py-0.5 rounded border text-[10px] cursor-pointer ${
+                                            dark
+                                              ? 'bg-emerald-900/40 border-emerald-500/30 text-emerald-200 hover:bg-emerald-800/60'
+                                              : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                          }`}
+                                        >
                                           {doc.name} ({doc.crystal_system})
-                                        </span>
+                                        </button>
                                       ))}
                                     </div>
                                   </div>
@@ -4306,32 +4128,31 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
             )}
 
             {/* Dropdown Filters */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              
-              {/* Category selector */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 ml-2">Taxonomy Category</label>
-                <div className="relative">
-                  <select
-                    value={selectedCategory}
-                    onChange={e => setSelectedCategory(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-[#0A101D] border border-indigo-500/20 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] text-slate-200 outline-none rounded-xl text-[11px] font-mono font-black cursor-pointer hover:border-indigo-400 focus:border-indigo-500 transition-colors"
-                  >
-                    <option value="All">All Categories</option>
-                    {categories.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex flex-col gap-1">
+                <label className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                  Taxonomy Category
+                </label>
+                <select
+                  value={selectedCategory}
+                  onChange={e => setSelectedCategory(e.target.value)}
+                  className={`w-full px-3 py-2 border rounded-xl text-xs font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
+                >
+                  <option value="All">All Categories</option>
+                  {categories.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
               </div>
 
-              {/* Crystal System Selector */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 ml-2">Crystal Lattice System</label>
+              <div className="flex flex-col gap-1">
+                <label className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                  Crystal System
+                </label>
                 <select
                   value={selectedCrystalSystem}
                   onChange={e => setSelectedCrystalSystem(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-[#0A101D] border border-indigo-500/20 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] text-slate-200 outline-none rounded-xl text-[11px] font-mono font-black cursor-pointer hover:border-indigo-400 focus:border-indigo-500 transition-colors"
+                  className={`w-full px-3 py-2 border rounded-xl text-xs font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
                 >
                   <option value="All">All Lattice Systems</option>
                   <option value="Cubic">Cubic</option>
@@ -4345,71 +4166,102 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                 </select>
               </div>
 
-              {/* Sort selector */}
-              <div className="col-span-2 md:col-span-1 flex flex-col gap-1.5">
-                <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 ml-2">Sort Metric</label>
+              <div className="flex flex-col gap-1">
+                <label className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                  Sort Metric
+                </label>
                 <select
                   value={sortBy}
                   onChange={e => setSortBy(e.target.value as any)}
-                  className="w-full px-4 py-2.5 bg-[#0A101D] border border-indigo-500/20 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] text-slate-200 outline-none rounded-xl text-[11px] font-mono font-black cursor-pointer hover:border-indigo-400 focus:border-indigo-500 transition-colors"
+                  className={`w-full px-3 py-2 border rounded-xl text-xs font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
                 >
                   <option value="name">Chemical Name</option>
-                  <option value="density">Density</option>
+                  <option value="density">Density (ρ)</option>
                   <option value="molecularWeight">Molecular Weight</option>
-                  <option value="elasticModulus">Elastic Modulus</option>
+                  <option value="elasticModulus">Elastic Modulus (E)</option>
                 </select>
               </div>
-
             </div>
 
-            {/* Advanced Filters Toggles */}
-            <div className="flex gap-3 items-center flex-wrap pt-4 border-t border-white/5">
-              <button 
+            {/* Utility Drawer Toggles */}
+            <div className={`flex gap-2 items-center flex-wrap pt-3 border-t ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+              <button
+                type="button"
                 onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-500/5 hover:bg-indigo-500/15 border border-indigo-500/20 hover:border-indigo-500/40 text-indigo-300 font-black tracking-widest uppercase rounded-xl transition-colors cursor-pointer text-[10px] leading-none"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showAdvancedFilters
+                    ? dark
+                      ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
+                      : 'bg-indigo-600 border-indigo-600 text-white'
+                    : dark
+                    ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                }`}
               >
-                <Sliders className="w-4 h-4" />
-                <span>{showAdvancedFilters ? t('Hide Advanced Limits', 'Hide Advanced Limits') : t('Advanced Range Filters', 'Advanced Range Filters')}</span>
+                <Sliders className="w-3.5 h-3.5" />
+                <span>{showAdvancedFilters ? t('Hide Range Filters', 'Hide Range Filters') : t('Range Filters', 'Range Filters')}</span>
               </button>
 
-              <button 
+              <button
+                type="button"
                 onClick={() => {
                   setShowCurationTools(!showCurationTools);
                   if (showGlobalPortal) setShowGlobalPortal(false);
                 }}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-500/5 hover:bg-emerald-500/15 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-400 font-black tracking-widest uppercase rounded-xl transition-colors cursor-pointer text-[10px] leading-none"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showCurationTools
+                    ? dark
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-emerald-700 border-emerald-700 text-white'
+                    : dark
+                    ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                }`}
               >
-                <FlaskConical className="w-4 h-4 animate-pulse" />
+                <FlaskConical className="w-3.5 h-3.5" />
                 <span>{showCurationTools ? t('Hide DB Curation', 'Hide DB Curation') : t('Audit & Refine DB', 'Audit & Refine DB')}</span>
               </button>
 
-              <button 
+              <button
+                type="button"
                 onClick={() => {
                   setShowGlobalPortal(!showGlobalPortal);
                   if (showCurationTools) setShowCurationTools(false);
                 }}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-500/5 hover:bg-blue-500/15 border border-blue-500/20 hover:border-blue-500/40 text-blue-300 font-black tracking-widest uppercase rounded-xl transition-colors cursor-pointer text-[10px] leading-none"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showGlobalPortal
+                    ? dark
+                      ? 'bg-blue-500/20 border-blue-400/50 text-blue-200'
+                      : 'bg-blue-700 border-blue-700 text-white'
+                    : dark
+                    ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                }`}
               >
-                <Database className="w-4 h-4 animate-pulse" />
-                <span>{showGlobalPortal ? t('Close Global Sync', 'Close Global Sync') : t('Global Database Sync', 'Global Database Sync')}</span>
+                <Database className="w-3.5 h-3.5" />
+                <span>{showGlobalPortal ? t('Close Global Sync', 'Close Global Sync') : t('Global Sync & Blender', 'Global Sync & Blender')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowPDF2Workbench(!showPDF2Workbench)}
-                className={`flex items-center gap-2 px-4 py-2 border font-black tracking-widest uppercase rounded-xl transition-colors cursor-pointer text-[10px] leading-none ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   showPDF2Workbench
-                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                    : 'bg-amber-500/5 hover:bg-amber-500/15 border-amber-500/25 text-amber-300'
+                    ? dark
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      : 'bg-amber-600 border-amber-600 text-white'
+                    : dark
+                    ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
                 }`}
               >
-                <DownloadCloud className="w-4 h-4 text-amber-400" />
-                <span>{showPDF2Workbench ? 'Hide ICDD PDF-2 Database' : 'ICDD PDF-2 Database & Download'}</span>
+                <DownloadCloud className="w-3.5 h-3.5" />
+                <span>{showPDF2Workbench ? 'Hide PDF-2 Workbench' : 'ICDD PDF-2 Workbench'}</span>
               </button>
             </div>
 
             {showPDF2Workbench && (
-              <div className="mt-3">
+              <div className="mt-2">
                 <PDF2DatabaseWorkbench
                   materials={materials}
                   onMaterialsUpdated={(updated) => saveMaterials(updated)}
@@ -4420,15 +4272,17 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
 
             {/* Advanced Range Filters Sub-Drawer */}
             {showAdvancedFilters && (
-              <div className="grid grid-cols-2 gap-4 p-5 bg-black/40 rounded-2xl border border-white/5 shadow-inner mt-2 animate-in fade-in slide-in-from-top-1.5 duration-200">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 ml-2">Density Threshold</label>
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border ${subtleBoxCls}`}>
+                <div className="flex flex-col gap-1">
+                  <label className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                    Density Range (ρ)
+                  </label>
                   <select
                     value={densityRange}
                     onChange={e => setDensityRange(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-black/60 border border-white/10 shadow-inner text-slate-300 outline-none rounded-xl text-[11px] font-mono font-bold cursor-pointer hover:border-indigo-500/30 transition-colors"
+                    className={`w-full px-3 py-2 border rounded-lg text-xs font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
                   >
-                    <option value="All">All Densities (No limit)</option>
+                    <option value="All">All Densities</option>
                     <option value="Ultra-Light">Ultra-Light (&lt; 1.5 g/cm³)</option>
                     <option value="Light">Light (1.5 to 4.0 g/cm³)</option>
                     <option value="Medium-Heavy">Medium-Heavy (4.0 to 8.0 g/cm³)</option>
@@ -4436,12 +4290,14 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
                   </select>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 ml-2">Mechanical Stiffness</label>
+                <div className="flex flex-col gap-1">
+                  <label className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                    Elastic Modulus (E)
+                  </label>
                   <select
                     value={elasticRange}
                     onChange={e => setElasticRange(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-black/60 border border-white/10 shadow-inner text-slate-300 outline-none rounded-xl text-[11px] font-mono font-bold cursor-pointer hover:border-indigo-500/30 transition-colors"
+                    className={`w-full px-3 py-2 border rounded-lg text-xs font-mono font-semibold outline-none cursor-pointer ${inputControlCls}`}
                   >
                     <option value="All">All Stiffness Levels</option>
                     <option value="Ultra-Soft">Ultra-Soft (&lt; 5 GPa)</option>
@@ -4455,209 +4311,178 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
 
             {/* Curation & Database Refiner Area */}
             {showCurationTools && (
-              <div className="p-5 bg-emerald-950/20 border border-emerald-500/20 rounded-2xl shadow-inner mt-2 space-y-5 animate-in fade-in slide-in-from-top-1.5 duration-200">
-                <div className="flex justify-between items-center flex-wrap gap-3">
-                  <span className="text-xs uppercase font-black tracking-widest text-[#10b981] flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-emerald-400" />
-                    Database Refiner & Curation Panel
+              <div className={`p-4 rounded-xl border space-y-4 ${subtleBoxCls}`}>
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <span className="text-xs font-mono uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4" />
+                    Database Audit &amp; Parameter Refiner
                   </span>
-                  
+
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={handleExportJSON}
-                      className="px-2 py-1 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 hover:border-indigo-500/40 text-[9px] font-mono text-indigo-300 font-bold rounded-lg cursor-pointer transition-all"
-                      title={t('Export whole database as a custom JSON standard deck', 'Export whole database as a custom JSON standard deck')}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${inputControlCls}`}
                     >
                       Export DB JSON
                     </button>
-                    
-                    <label className="px-2 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 hover:border-cyan-500/40 text-[9px] font-mono text-cyan-300 font-bold rounded-lg cursor-pointer transition-all text-center">
+                    <label className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${inputControlCls}`}>
                       <span>Import JSON</span>
-                      <input
-                        type="file"
-                        accept=".json"
-                        onChange={handleImportJSON}
-                        className="hidden"
-                      />
+                      <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                     </label>
                   </div>
                 </div>
 
-                <p className="text-[10px] font-sans text-slate-300 leading-relaxed">
-                  Analyze inconsistencies across all <strong>{materials.length}</strong> loaded materials. Run a multi-stage refinery cycle to automatically calculate missing parameters, synchronize elements, scale intensities, and align space groups.
+                <p className={`text-xs leading-relaxed ${mutedTextCls}`}>
+                  Audit inconsistencies across all <strong>{materials.length}</strong> loaded standards. Synchronize chemical elements, impute missing moduli, normalize space group notation, and scale XRD intensities.
                 </p>
 
-                {/* Database Refinement Centerpiece */}
                 {isRefiningAll ? (
-                  <div className="p-4 bg-black/45 border border-emerald-500/30 rounded-xl space-y-3.5 text-center animate-pulse">
+                  <div className={`p-4 rounded-xl border space-y-3 text-center ${dark ? 'bg-slate-900 border-emerald-500/40' : 'bg-white border-emerald-300'}`}>
                     <div className="flex justify-center items-center gap-2">
-                      <Atom className="w-5 h-5 text-emerald-400 animate-spin" />
-                      <span className="font-mono text-[10px] font-extrabold text-white tracking-widest uppercase">
-                        Running Database Refinement ({refineProgress}%)
+                      <Atom className="w-4 h-4 text-emerald-500 animate-spin" />
+                      <span className="font-mono text-xs font-bold uppercase">
+                        Refining Registry ({refineProgress}%)
                       </span>
                     </div>
-
-                    {/* Progress Bar Container */}
-                    <div className="w-full bg-slate-900/90 h-2.5 rounded-full overflow-hidden border border-white/5">
-                      <motion.div 
+                    <div className={`w-full h-2 rounded-full overflow-hidden ${dark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                      <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: `${refineProgress}%` }}
-                        transition={{ ease: "easeInOut" }}
-                        className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-indigo-500 shadow-[0_0_12px_rgba(16,185,129,0.5)]"
+                        transition={{ ease: 'easeInOut' }}
+                        className="h-full bg-emerald-500"
                       />
                     </div>
-                    
-                    <p className="text-[9px] font-mono font-bold text-slate-300 tracking-wide">
-                      ⚡ {refineStageMsg}
-                    </p>
+                    <p className={`text-[11px] font-mono ${mutedTextCls}`}>{refineStageMsg}</p>
                   </div>
                 ) : refineSummary ? (
-                  <div className="p-4 bg-emerald-950/40 border border-emerald-500/40 rounded-xl space-y-3 animate-in zoom-in-95 duration-200">
+                  <div className={`p-4 rounded-xl border space-y-3 ${dark ? 'bg-emerald-950/30 border-emerald-500/40' : 'bg-emerald-50 border-emerald-200'}`}>
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] uppercase font-black text-emerald-400 tracking-wider flex items-center gap-1.5">
-                        <Check className="w-4 h-4 bg-emerald-500 text-slate-950 p-0.5 rounded-full" />
-                        Refinement Cycle Completed Successfully
+                      <span className="text-xs font-mono uppercase font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <Check className="w-4 h-4" />
+                        Refinement Cycle Completed
                       </span>
-                      <button 
-                        onClick={() => setRefineSummary(null)} 
-                        className="text-slate-500 hover:text-slate-300 transition-colors text-[9px] font-mono font-bold"
+                      <button
+                        type="button"
+                        onClick={() => setRefineSummary(null)}
+                        className={`text-[10px] font-mono font-semibold cursor-pointer hover:underline ${mutedTextCls}`}
                       >
-                        [Dismiss]
+                        Dismiss
                       </button>
                     </div>
-
-                    <div className="grid grid-cols-2 xs:grid-cols-3 gap-2 font-mono text-[9px] text-slate-300 pt-1">
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">Processed</span>
-                        <span className="font-extrabold text-white text-xs">{refineSummary.totalProcessed} units</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[10px] tabular-nums">
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Processed</span>
+                        <span className="font-bold text-xs">{refineSummary.totalProcessed}</span>
                       </div>
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">Atomic Synced</span>
-                        <span className="font-extrabold text-emerald-400 text-xs">+{refineSummary.elementsSynced}</span>
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Elements Synced</span>
+                        <span className="font-bold text-xs text-emerald-600 dark:text-emerald-400">+{refineSummary.elementsSynced}</span>
                       </div>
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">Weight Derived</span>
-                        <span className="font-extrabold text-indigo-400 text-xs">+{refineSummary.mwComputed}</span>
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>MW Derived</span>
+                        <span className="font-bold text-xs text-indigo-600 dark:text-indigo-400">+{refineSummary.mwComputed}</span>
                       </div>
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">Stiffness Imputed</span>
-                        <span className="font-extrabold text-cyan-400 text-xs">+{refineSummary.stiffnessImputed}</span>
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Moduli Imputed</span>
+                        <span className="font-bold text-xs text-cyan-600 dark:text-cyan-400">+{refineSummary.stiffnessImputed}</span>
                       </div>
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">Symmetries Cleaned</span>
-                        <span className="font-extrabold text-amber-400 text-xs">+{refineSummary.spaceGroupsNormalized}</span>
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Space Groups</span>
+                        <span className="font-bold text-xs text-amber-600 dark:text-amber-400">+{refineSummary.spaceGroupsNormalized}</span>
                       </div>
-                      <div className="p-2 bg-black/40 border border-emerald-950 rounded-lg">
-                        <span className="block text-[7.5px] font-bold text-slate-500 uppercase">XRD Normalized</span>
-                        <span className="font-extrabold text-pink-400 text-xs">+{refineSummary.patternsNormalized}</span>
-                      </div>
-                      <div className="p-2 col-span-2 xs:col-span-3 bg-black/40 border border-emerald-950 rounded-lg flex justify-between items-center">
-                        <span className="text-[7.5px] text-slate-500 font-bold uppercase">Theoretical Density Calibration</span>
-                        <span className="font-extrabold text-teal-400 text-[10px]">+{refineSummary.densitiesCalibrated} bounds fixed</span>
-                      </div>
-                      <div className="p-2 col-span-2 xs:col-span-3 bg-black/40 border border-emerald-950 rounded-lg flex justify-between items-center">
-                        <span className="text-[7.5px] text-slate-500 font-bold uppercase">Thermodynamic & Stability Refined</span>
-                        <span className="font-extrabold text-amber-400 text-[10px]">+{refineSummary.thermoRefined} profiles updated</span>
+                      <div className={`p-2 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>XRD Normalized</span>
+                        <span className="font-bold text-xs">{refineSummary.patternsNormalized}</span>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3.5">
-                    {/* Full Stage Refinement Launch Button */}
+                  <div className="space-y-3">
                     <button
+                      type="button"
                       onClick={handleRunAllRefinements}
-                      className="w-full py-3 bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 border border-emerald-500/30 hover:border-emerald-500/50 text-white font-black uppercase text-[10px] tracking-widest rounded-xl shadow-[0_4px_20px_rgba(16,185,129,0.15)] cursor-pointer transition-all flex items-center justify-center gap-2 group transform active:scale-[0.98]"
+                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-mono font-bold uppercase text-xs tracking-wider rounded-xl cursor-pointer transition-colors flex items-center justify-center gap-2"
                     >
-                      <Sparkles className="w-4 h-4 text-amber-300 animate-pulse group-hover:scale-110 transition-transform" />
-                      Run Multi-Stage Database Refinement Cycle
+                      <Sparkles className="w-4 h-4" />
+                      <span>Run Multi-Stage Database Refinement</span>
                     </button>
 
-                    {/* Audit Health Cards */}
-                    <div className="grid grid-cols-2 gap-3 font-mono text-[9px] text-slate-400">
-                      <div className="p-2.5 rounded-lg bg-black/40 border border-slate-900">
-                        <span className="block font-bold text-slate-500 uppercase text-[8px]">Elements Mismatches</span>
-                        <span className="text-white font-extrabold mt-0.5 block text-xs">
+                    <div className="grid grid-cols-2 gap-2.5 font-mono text-xs tabular-nums">
+                      <div className={`p-2.5 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Element Mismatches</span>
+                        <span className="font-bold mt-0.5 block">
                           {materials.filter(m => {
                             const regex = /[A-Z][a-z]?/g;
                             const formulaElements = m.formula ? Array.from(new Set(m.formula.match(regex) || [])) : [];
                             const elementsList = m.elements || [];
-                            return formulaElements.some(el => !elementsList.includes(el)) || elementsList.some(el => !formulaElements.includes(el));
-                          }).length} Units
+                            return formulaElements.some(el => !elementsList.includes(el)) || elementsList.some((el: string) => !formulaElements.includes(el));
+                          }).length} standards
                         </span>
                       </div>
-
-                      <div className="p-2.5 rounded-lg bg-black/40 border border-slate-900">
-                        <span className="block font-bold text-slate-500 uppercase text-[8px]">Missing Stiffness Index</span>
-                        <span className="text-white font-extrabold mt-0.5 block text-xs">
-                          {materials.filter(m => !m.elasticModulus || m.elasticModulus <= 0).length} Sheets
+                      <div className={`p-2.5 rounded-lg border ${inputControlCls}`}>
+                        <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Missing Elastic Modulus</span>
+                        <span className="font-bold mt-0.5 block">
+                          {materials.filter(m => !m.elasticModulus || m.elasticModulus <= 0).length} standards
                         </span>
                       </div>
                     </div>
 
-                    {/* Granular Manual Tools Header */}
-                    <div className="pt-2 border-t border-slate-900/50 flex flex-col gap-1.5">
-                      <span className="block text-[8px] uppercase tracking-wider font-bold text-slate-400 text-center">Or Apply Granular Manual Corrections</span>
-                      
-                      <div className="flex gap-2 flex-wrap justify-between">
-                        <button
-                          onClick={() => {
-                            const regex = /[A-Z][a-z]?/g;
-                            const next = materials.map(m => {
-                              const formulaElements = m.formula ? Array.from(new Set(m.formula.match(regex) || [])) : [];
-                              return {
-                                ...m,
-                                elements: formulaElements.length > 0 ? formulaElements : m.elements
-                              };
-                            });
-                            saveMaterials(next);
-                            setImportStatus(t('Chemical Elements have been auto-synchronized for all materials based on their formulas!', 'Chemical Elements have been auto-synchronized for all materials based on their formulas!'));
-                            setTimeout(() => setImportStatus(null), 4000);
-                          }}
-                          className="flex-1 px-2.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[9px] font-sans font-bold text-emerald-300 rounded-lg cursor-pointer transition-colors text-center"
-                        >
-                          Sync Elements
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            const next = materials.map(m => {
-                              if (!m.elasticModulus || m.elasticModulus <= 0) {
-                                const cat = (m.type || '').toLowerCase();
-                                let est = 45; // Default ceramic
-                                if (cat.includes('metal') || cat.includes('alloy')) est = 140;
-                                if (cat.includes('polymer') || cat.includes('chitosan') || cat.includes('silk') || cat.includes('elastomer')) est = 2.5;
-                                if (cat.includes('perovskite') || cat.includes('conductor')) est = 30;
-                                if (cat.includes('biological') || cat.includes('protein') || cat.includes('crystallin')) est = 12;
-                                return { ...m, elasticModulus: est };
-                              }
-                              return m;
-                            });
-                            saveMaterials(next);
-                            setImportStatus(t('Missing mechanical stiffness data has been auto-imputed using taxonomy averages!', 'Missing mechanical stiffness data has been auto-imputed using taxonomy averages!'));
-                            setTimeout(() => setImportStatus(null), 4000);
-                          }}
-                          className="flex-1 px-2.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-[9px] font-sans font-bold text-cyan-300 rounded-lg cursor-pointer transition-colors text-center"
-                        >
-                          Impute Stiffness
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            const next = materials.map(m => {
-                              if (!m.spaceGroup || m.spaceGroup.trim() === '') {
-                                return { ...m, spaceGroup: 'P-1' };
-                              }
-                              return { ...m, spaceGroup: m.spaceGroup.trim().replace(/\s+/g, '') };
-                            });
-                            saveMaterials(next);
-                            setImportStatus(t('Missing space groups have been normalized and cleaned!', 'Missing space groups have been normalized and cleaned!'));
-                            setTimeout(() => setImportStatus(null), 4000);
-                          }}
-                          className="flex-1 px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[9px] font-sans font-bold text-amber-300 rounded-lg cursor-pointer transition-colors text-center"
-                        >
-                          Clean Space Groups
-                        </button>
-                      </div>
+                    <div className="flex gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const regex = /[A-Z][a-z]?/g;
+                          const next = materials.map(m => {
+                            const formulaElements = m.formula ? Array.from(new Set(m.formula.match(regex) || [])) : [];
+                            return { ...m, elements: formulaElements.length > 0 ? formulaElements : m.elements };
+                          });
+                          saveMaterials(next);
+                          setImportStatus(t('Chemical Elements have been auto-synchronized for all materials based on their formulas!', 'Chemical Elements have been auto-synchronized for all materials based on their formulas!'));
+                          setTimeout(() => setImportStatus(null), 4000);
+                        }}
+                        className={`flex-1 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${inputControlCls}`}
+                      >
+                        Sync Elements
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = materials.map(m => {
+                            if (!m.elasticModulus || m.elasticModulus <= 0) {
+                              const cat = (m.type || '').toLowerCase();
+                              let est = 45;
+                              if (cat.includes('metal') || cat.includes('alloy')) est = 140;
+                              if (cat.includes('polymer') || cat.includes('chitosan') || cat.includes('silk') || cat.includes('elastomer')) est = 2.5;
+                              if (cat.includes('perovskite') || cat.includes('conductor')) est = 30;
+                              if (cat.includes('biological') || cat.includes('protein') || cat.includes('crystallin')) est = 12;
+                              return { ...m, elasticModulus: est };
+                            }
+                            return m;
+                          });
+                          saveMaterials(next);
+                          setImportStatus(t('Missing mechanical stiffness data has been auto-imputed using taxonomy averages!', 'Missing mechanical stiffness data has been auto-imputed using taxonomy averages!'));
+                          setTimeout(() => setImportStatus(null), 4000);
+                        }}
+                        className={`flex-1 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${inputControlCls}`}
+                      >
+                        Impute Stiffness
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = materials.map(m => {
+                            if (!m.spaceGroup || m.spaceGroup.trim() === '') return { ...m, spaceGroup: 'P-1' };
+                            return { ...m, spaceGroup: m.spaceGroup.trim().replace(/\s+/g, '') };
+                          });
+                          saveMaterials(next);
+                          setImportStatus(t('Missing space groups have been normalized and cleaned!', 'Missing space groups have been normalized and cleaned!'));
+                          setTimeout(() => setImportStatus(null), 4000);
+                        }}
+                        className={`flex-1 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${inputControlCls}`}
+                      >
+                        Normalize Space Groups
+                      </button>
                     </div>
                   </div>
                 )}
@@ -5133,22 +4958,16 @@ ${getDSpacingsFromPattern(m.pattern, xrdWavelength).map(p => `${p.twoTheta.toFix
 
                 {/* Success Indicator */}
                 {importStatus && (
-                  <div className="p-3 bg-green-500/10 border border-green-500/20 text-green-400 rounded-xl text-center font-mono text-[9.5px] font-bold animate-pulse">
-                    🎉 {importStatus}
+                  <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-xl text-center font-mono text-[10px] font-bold">
+                    {importStatus}
                   </div>
                 )}
 
-                {/* Retro Terminal Sync Ingestion Monitor */}
-                <div className="bg-black border border-emerald-950/40 rounded-2xl p-4 font-mono shadow-inner relative overflow-hidden">
-                  <div className="absolute top-2 right-3 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500/70" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500/70" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-green-500/70 animate-pulse" />
-                  </div>
-                  <div className="flex items-center gap-2 border-b border-emerald-950/30 pb-2 mb-2">
-                    <span className="text-[9px] text-emerald-400 font-extrabold uppercase tracking-widest flex items-center gap-1.5">
-                      <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-                      CRYSTALLOGRAPHIC SYNC TERMINAL PIPELINE
+                {/* Sync Ingestion Log */}
+                <div className="bg-black border border-emerald-950/40 rounded-xl p-4 font-mono relative overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 border-b border-emerald-950/30 pb-2 mb-2">
+                    <span className="text-[9px] text-emerald-400 font-bold uppercase tracking-widest">
+                      CRYSTALLOGRAPHIC SYNC PIPELINE LOG
                     </span>
                   </div>
                   <div className="space-y-1 max-h-[100px] overflow-y-auto scrollbar-thin text-left">
@@ -5552,33 +5371,54 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
             )}
 
             {/* Sort order Toggle details & Grid/Table Switch */}
-            <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mt-1">
-              <span>Found <span className="font-bold text-indigo-400 font-mono">{filteredAndSortedMaterials.length}</span> matching materials</span>
-              
+            <div className={`flex flex-wrap justify-between items-center gap-2 text-[11px] font-mono pt-2 border-t ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+              <span className="tabular-nums">
+                Showing <strong className={dark ? 'text-slate-100' : 'text-slate-900'}>{filteredAndSortedMaterials.length}</strong> reference phase{filteredAndSortedMaterials.length === 1 ? '' : 's'}
+                {parsedPeakTargets.length > 0 && (
+                  <span className="ml-2 text-cyan-600 dark:text-cyan-400 font-semibold">
+                    (ranked by Hanawalt FoM)
+                  </span>
+                )}
+              </span>
+
               <div className="flex items-center gap-3">
-                {/* View Mode Segmented Control */}
-                <div className="flex bg-black/60 p-0.5 rounded-lg border border-slate-800/80">
+                <div className={`inline-flex p-0.5 rounded-lg border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
                   <button
+                    type="button"
                     onClick={() => setViewMode('grid')}
-                    className={`p-1 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-indigo-600/95 text-white shadow' : 'text-slate-500 hover:text-slate-300'}`}
-                    title="Grid View Cards"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      viewMode === 'grid'
+                        ? dark
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : mutedTextCls
+                    }`}
+                    title="Card Grid View"
                   >
                     <Grid className="w-3.5 h-3.5" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => setViewMode('table')}
-                    className={`p-1 rounded-md transition-colors ${viewMode === 'table' ? 'bg-indigo-600/95 text-white shadow' : 'text-slate-500 hover:text-slate-300'}`}
-                    title="Crystallographic Table View"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      viewMode === 'table'
+                        ? dark
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : mutedTextCls
+                    }`}
+                    title="Tabular Index View"
                   >
                     <Columns className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <button 
+                <button
+                  type="button"
                   onClick={() => setSortOrder(order => order === 'asc' ? 'desc' : 'asc')}
-                  className="hover:text-indigo-400 font-bold transition-all underline decoration-dotted capitalize"
+                  className={`font-semibold underline decoration-dotted cursor-pointer ${dark ? 'hover:text-cyan-300' : 'hover:text-indigo-700'}`}
                 >
-                  Order: {sortOrder === 'asc' ? 'Ascending' : 'Descending'}
+                  {sortOrder === 'asc' ? 'Asc ↑' : 'Desc ↓'}
                 </button>
               </div>
             </div>
@@ -5586,12 +5426,11 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
 
           {/* Directory Materials List Container */}
           {viewMode === 'grid' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {paginatedMaterials.map((material) => {
-                const themeColor = getCategoryThemeColor(material.type || '');
                 const isSelected = selectedMaterialName === material.name;
+                const matchScore = peakMatchScores.get(material.name);
 
-                // Check if actual item is modified compared to standard db
                 const standardItem = MATERIAL_DB.find(m => m.name === material.name);
                 const isItemModified = standardItem ? (
                   standardItem.formula !== material.formula ||
@@ -5603,25 +5442,6 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                   standardItem.pattern !== material.pattern ||
                   JSON.stringify(standardItem.applications) !== JSON.stringify(material.applications)
                 ) : false;
-
-                const activeBorderColor = isSelected 
-                  ? 'border-cyan-400/80 shadow-[0_8px_30px_-4px_rgba(34,211,238,0.28)] bg-[#0A1324] ring-1 ring-cyan-400/50 z-10' 
-                  : 'border-slate-800/90 hover:border-cyan-500/40 bg-[#070D19] hover:bg-[#0A1222] hover:shadow-xl';
-
-                const indicatorBadgeTheme: Record<string, string> = {
-                  amber: 'text-amber-300 bg-amber-500/15 border-amber-500/30',
-                  blue: 'text-blue-300 bg-blue-500/15 border-blue-500/30',
-                  cyan: 'text-cyan-300 bg-cyan-500/15 border-cyan-500/30',
-                  fuchsia: 'text-fuchsia-300 bg-fuchsia-500/15 border-fuchsia-500/30',
-                  rose: 'text-rose-300 bg-rose-500/15 border-rose-500/30',
-                  orange: 'text-orange-300 bg-orange-500/15 border-orange-500/30',
-                  yellow: 'text-yellow-300 bg-yellow-500/15 border-yellow-500/30',
-                  emerald: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30',
-                  violet: 'text-violet-300 bg-violet-500/15 border-violet-500/30',
-                  purple: 'text-purple-300 bg-purple-500/15 border-purple-500/30',
-                  teal: 'text-teal-300 bg-teal-500/15 border-teal-500/30',
-                  slate: 'text-slate-300 bg-slate-800/60 border-slate-700/60'
-                };
 
                 const cardPeaks = getShiftedPeaksForMaterial(material, xrdWavelength);
                 const countOfPeaks = cardPeaks.length;
@@ -5638,146 +5458,209 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                       setSelectedPeakIdx(null);
                       setIsEditing(false);
                     }}
-                    className={`group relative p-5 rounded-2xl cursor-pointer transition-all duration-300 flex flex-col justify-between border overflow-hidden ${activeBorderColor}`}
+                    className={`group relative p-4 rounded-xl cursor-pointer transition-colors flex flex-col justify-between border overflow-hidden ${
+                      isSelected
+                        ? dark
+                          ? 'border-cyan-400 bg-slate-900 ring-1 ring-cyan-400/40'
+                          : 'border-indigo-600 bg-indigo-50/30 ring-1 ring-indigo-600/30'
+                        : dark
+                        ? 'border-slate-800 hover:border-slate-600 bg-slate-900/75'
+                        : 'border-slate-200 hover:border-slate-400 bg-white shadow-xs'
+                    }`}
                   >
-                    {/* Top active accent line */}
-                    {isSelected && (
-                      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400" />
-                    )}
-
-                    <div className="relative z-10 space-y-3.5">
-                      {/* Header Row: Category, Name, Formula & Star/Compare Actions */}
-                      <div className="flex justify-between items-start gap-3">
+                    <div className="space-y-3">
+                      {/* Header Row */}
+                      <div className="flex justify-between items-start gap-2.5">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${indicatorBadgeTheme[themeColor] || indicatorBadgeTheme.slate}`}>
-                              {material.type || 'Custom'}
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono">
+                            <span className={`uppercase font-semibold tracking-wider truncate ${mutedTextCls}`}>
+                              {material.type || 'Custom Standard'}
                             </span>
                             {isItemModified && (
-                              <span className="text-[8px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                                Override
+                              <span className="text-indigo-600 dark:text-indigo-300 font-bold">· Modified</span>
+                            )}
+                            {matchScore && (
+                              <span className="ml-auto font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                FoM {matchScore.fom}% · {matchScore.matched}/{matchScore.total}
                               </span>
                             )}
                           </div>
                           <h4
-                            className={`text-base font-black truncate mt-1.5 transition-colors ${
-                              isSelected ? 'text-white' : 'text-slate-100 group-hover:text-cyan-200'
-                            }`}
+                            className="text-sm font-bold truncate mt-1"
                             title={material.name}
                           >
                             {material.name}
                           </h4>
                         </div>
 
-                        <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          <span className="text-xs font-mono font-black text-cyan-300 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 group-hover:border-cyan-500/40 transition-colors">
-                            {material.formula}
-                          </span>
-                        </div>
+                        <ChemicalFormula
+                          formula={material.formula}
+                          className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                            dark
+                              ? 'bg-slate-950 border-slate-800 text-cyan-300'
+                              : 'bg-slate-50 border-slate-200 text-indigo-700'
+                          }`}
+                        />
                       </div>
 
-                      {/* Live Mini-XRD Diffraction Spectrum Sparkline Graphic */}
-                      <div className="bg-[#030712] border border-slate-800/90 rounded-xl p-2.5 relative overflow-hidden">
-                        <div className="flex justify-between items-center text-[8px] font-mono text-slate-400 mb-1">
-                          <span className="uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                            <Activity className="w-2.5 h-2.5 text-cyan-400" />
-                            Powder XRD Fingerprint ({countOfPeaks} peaks)
+                      {/* Mini-XRD Diffraction Fingerprint Sparkline */}
+                      <div
+                        className="rounded-lg border p-2 overflow-hidden"
+                        style={{
+                          backgroundColor: themeSpec.tokens.canvas,
+                          borderColor: themeSpec.tokens.border,
+                        }}
+                      >
+                        <div className="flex justify-between items-center text-[9px] font-mono mb-1">
+                          <span style={{ color: themeSpec.tokens.textMuted }}>
+                            XRD · {countOfPeaks} lines
                           </span>
                           {strongestPeak.twoTheta > 0 && (
-                            <span className="text-cyan-300 font-bold tabular-nums">
-                              I₁₀₀ @ {strongestPeak.twoTheta.toFixed(1)}° ({strongestPeak.dSpacing.toFixed(2)} Å)
+                            <span className="font-semibold tabular-nums" style={{ color: tracePalette.primary }}>
+                              I₁₀₀ {strongestPeak.twoTheta.toFixed(1)}° · d {strongestPeak.dSpacing.toFixed(2)} Å
                             </span>
                           )}
                         </div>
-                        <svg className="w-full h-10 overflow-visible" viewBox="0 0 220 38">
-                          {/* Subtle baseline & grid ticks */}
-                          <line x1="0" y1="35" x2="220" y2="35" stroke="#1E293B" strokeWidth="1" />
-                          <line x1="55" y1="4" x2="55" y2="35" stroke="#0F172A" strokeWidth="0.75" strokeDasharray="2,2" />
-                          <line x1="110" y1="4" x2="110" y2="35" stroke="#0F172A" strokeWidth="0.75" strokeDasharray="2,2" />
-                          <line x1="165" y1="4" x2="165" y2="35" stroke="#0F172A" strokeWidth="0.75" strokeDasharray="2,2" />
-
-                          {/* Continuous broadened mini-envelope */}
-                          <path
-                            d={(() => {
-                              const steps = 72;
-                              let d = "M 0,35 ";
-                              for (let i = 0; i <= steps; i++) {
-                                const tt = 10 + (i / steps) * 80;
-                                let val = 0;
-                                for (const pk of cardPeaks) {
-                                  const diff = tt - pk.twoTheta;
-                                  if (Math.abs(diff) < 3.5) {
-                                    val += pk.intensity * Math.exp(-(diff * diff) / 0.65);
-                                  }
+                        <svg className="w-full h-11 overflow-visible block" viewBox="0 0 220 44">
+                          <line x1="0" y1="33" x2="220" y2="33" stroke={themeSpec.tokens.border} strokeWidth="0.9" />
+                          {[
+                            { x: 0, lbl: '10°', anchor: 'start' as const },
+                            { x: 110, lbl: '50°', anchor: 'middle' as const },
+                            { x: 220, lbl: '90°', anchor: 'end' as const },
+                          ].map(t => (
+                            <g key={t.lbl}>
+                              <line x1={t.x} y1="33" x2={t.x} y2="36" stroke={themeSpec.tokens.border} strokeWidth="0.8" />
+                              <text
+                                x={t.x}
+                                y="43"
+                                textAnchor={t.anchor}
+                                fill={themeSpec.tokens.textMuted}
+                                fontSize="7"
+                                fontFamily="ui-monospace, monospace"
+                              >
+                                {t.lbl}
+                              </text>
+                            </g>
+                          ))}
+                          {[55, 110, 165].map(gx => (
+                            <line key={gx} x1={gx} y1="3" x2={gx} y2="33" stroke={themeSpec.tokens.border} strokeOpacity="0.32" strokeWidth="0.7" strokeDasharray="2,2" />
+                          ))}
+                          {peakTargetsAsTwoTheta.map((t2t, tIdx) => {
+                            const tx = ((t2t - 10) / 80) * 220;
+                            if (tx < 0 || tx > 220) return null;
+                            return (
+                              <line key={`qt-${tIdx}`} x1={tx} y1="2" x2={tx} y2="33" stroke={tracePalette.highlight} strokeWidth="1" strokeDasharray="2,1.5" strokeOpacity="0.85" />
+                            );
+                          })}
+                          {(() => {
+                            const steps = 68;
+                            let lineD = '';
+                            let areaD = 'M 0,33 ';
+                            for (let i = 0; i <= steps; i++) {
+                              const tt = 10 + (i / steps) * 80;
+                              let val = 0;
+                              for (const pk of cardPeaks) {
+                                const diff = tt - pk.twoTheta;
+                                if (Math.abs(diff) < 3.5) {
+                                  val += pk.intensity * Math.exp(-(diff * diff) / 0.65);
                                 }
-                                const clamped = Math.min(100, val);
-                                const x = (i / steps) * 220;
-                                const y = 35 - (clamped / 100) * 29;
-                                d += `L ${x.toFixed(1)},${y.toFixed(1)} `;
                               }
-                              return d;
-                            })()}
-                            fill="none"
-                            stroke={isSelected ? "#22D3EE" : "#6366F1"}
-                            strokeWidth="1.25"
-                            strokeOpacity="0.85"
-                          />
-
-                          {/* Discrete Bragg stick markers */}
+                              const clamped = Math.min(100, val);
+                              const x = (i / steps) * 220;
+                              const y = 33 - (clamped / 100) * 28;
+                              lineD += (i === 0 ? 'M ' : 'L ') + `${x.toFixed(1)},${y.toFixed(1)} `;
+                              areaD += `L ${x.toFixed(1)},${y.toFixed(1)} `;
+                            }
+                            areaD += 'L 220,33 Z';
+                            return (
+                              <>
+                                <path d={areaD} fill={tracePalette.primary} fillOpacity={dark ? 0.14 : 0.1} />
+                                <path
+                                  d={lineD}
+                                  fill="none"
+                                  stroke={tracePalette.primary}
+                                  strokeWidth="1.25"
+                                  strokeOpacity="0.9"
+                                />
+                              </>
+                            );
+                          })()}
                           {cardPeaks.map((pk, pIdx) => {
                             const x = Math.max(2, Math.min(218, ((pk.twoTheta - 10) / 80) * 220));
-                            const h = Math.max(3, (Math.min(100, pk.intensity) / 100) * 29);
+                            const h = Math.max(3, (Math.min(100, pk.intensity) / 100) * 28);
                             const isPrimary = Math.abs(pk.twoTheta - strongestPeak.twoTheta) < 0.05;
                             return (
                               <g key={pIdx}>
                                 <line
                                   x1={x.toFixed(1)}
-                                  y1="35"
+                                  y1="33"
                                   x2={x.toFixed(1)}
-                                  y2={(35 - h).toFixed(1)}
-                                  stroke={isPrimary ? "#22D3EE" : "#818CF8"}
-                                  strokeWidth={isPrimary ? "1.8" : "1.2"}
-                                  strokeOpacity={isPrimary ? "1" : "0.75"}
+                                  y2={(33 - h).toFixed(1)}
+                                  stroke={isPrimary ? tracePalette.primary : tracePalette.secondary}
+                                  strokeWidth={isPrimary ? '1.7' : '1.1'}
+                                  strokeOpacity={isPrimary ? '1' : '0.65'}
                                 />
                                 {isPrimary && (
-                                  <circle cx={x.toFixed(1)} cy={(35 - h).toFixed(1)} r="1.8" fill="#22D3EE" />
+                                  <circle cx={x.toFixed(1)} cy={(33 - h).toFixed(1)} r="2" fill={tracePalette.primary} />
                                 )}
                               </g>
                             );
                           })}
                         </svg>
+                        {matchScore && (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className={`flex-1 h-1 rounded-full overflow-hidden ${dark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                              <div
+                                className="h-full rounded-full bg-emerald-500"
+                                style={{ width: `${Math.min(100, matchScore.fom)}%` }}
+                              />
+                            </div>
+                            <span className="text-[8.5px] font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                              Δ̄ {matchScore.avgErr.toFixed(2)}°
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      {/* Unboxed Tabular Crystallographic Telemetry Strip */}
-                      <div className="grid grid-cols-3 gap-2 pt-1 font-mono">
-                        <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-2.5 py-2 flex items-center gap-2 min-w-0">
+                      {/* Compact Telemetry Row */}
+                      <div className="grid grid-cols-3 gap-2 font-mono text-[10px] pt-0.5">
+                        <div className="min-w-0 flex items-center gap-1.5">
                           {renderCrystalSystemMiniIcon(material.crystalSystem || 'Cubic', isSelected)}
                           <div className="min-w-0">
-                            <span className="block text-[8px] text-slate-500 uppercase font-bold">System</span>
-                            <span className="block text-[10px] font-bold text-slate-200 truncate" title={material.crystalSystem}>
+                            <span className={`block text-[9px] uppercase ${mutedTextCls}`}>System</span>
+                            <span className="block font-semibold truncate" title={material.crystalSystem}>
                               {material.crystalSystem || 'Cubic'}
                             </span>
                           </div>
                         </div>
 
-                        <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-2.5 py-2 min-w-0">
-                          <span className="block text-[8px] text-slate-500 uppercase font-bold">Space Group</span>
-                          <span className="block text-[11px] font-bold text-indigo-300 truncate mt-0.5">
+                        <div className="min-w-0">
+                          <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Space Grp</span>
+                          <span className="block font-bold text-indigo-600 dark:text-indigo-300 truncate">
                             {material.spaceGroup || 'P1'}
                           </span>
                         </div>
 
-                        <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-2.5 py-2 min-w-0">
-                          <span className="block text-[8px] text-slate-500 uppercase font-bold">Density / Mod</span>
-                          <span className="block text-[10px] font-bold text-emerald-400 tabular-nums truncate mt-0.5">
-                            {material.density ? `${material.density.toFixed(2)}` : '-'} <span className="text-slate-500 font-normal">g/cm³</span>
+                        <div className="min-w-0 text-right tabular-nums">
+                          <span className={`block text-[9px] uppercase ${mutedTextCls}`}>Density</span>
+                          <span className="block truncate">
+                            {material.density ? (
+                              <>
+                                <strong className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                  {formatFixed(material.density, 2)}
+                                </strong>
+                                <span className={`text-[9px] ml-0.5 ${mutedTextCls}`}>g/cm³</span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
                           </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Card Footer Action Bar */}
-                    <div className="flex justify-between items-center mt-4 pt-3 border-t border-slate-800/80 text-[10px] font-mono relative z-10 gap-2">
+                    <div className={`flex justify-between items-center mt-3 pt-2.5 border-t text-[10px] font-mono gap-2 ${dark ? 'border-slate-800' : 'border-slate-100'}`}>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -5787,10 +5670,14 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                           setImportStatus(`Loaded "${material.name}" into active Bragg simulation workspace!`);
                           setTimeout(() => setImportStatus(null), 4000);
                         }}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold uppercase tracking-wider text-[9px] transition-all cursor-pointer"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          dark
+                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                        }`}
                         title="Load directly into Bragg Simulation Workbench"
                       >
-                        <Zap className="w-3 h-3 fill-emerald-300" />
+                        <Zap className="w-3 h-3" />
                         <span>Load to Sim</span>
                       </button>
 
@@ -5798,28 +5685,36 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                         <button
                           type="button"
                           onClick={(e) => handleToggleCompare(material.name, e)}
-                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer border ${
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             comparedMaterials.includes(material.name)
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                              : 'bg-slate-950 text-slate-400 hover:text-white border-slate-800 hover:border-slate-700'
+                              ? dark
+                                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                                : 'bg-amber-600 text-white border-amber-600'
+                              : dark
+                              ? 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                           }`}
-                          title={comparedMaterials.includes(material.name) ? "Remove from comparison" : "Add to side-by-side comparison"}
+                          title={comparedMaterials.includes(material.name) ? 'Remove from comparison' : 'Add to side-by-side comparison'}
                         >
                           <Scale className="w-3 h-3" />
-                          <span>{comparedMaterials.includes(material.name) ? 'Compared' : 'Compare'}</span>
+                          <span>{comparedMaterials.includes(material.name) ? 'Staged' : 'Compare'}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={(e) => handleToggleStarMaterial(material.name, e)}
-                          className={`p-1.5 rounded-lg transition-all cursor-pointer border ${
+                          className={`p-1.5 rounded-md border cursor-pointer transition-colors ${
                             starredMaterials.includes(material.name)
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                              : 'bg-slate-950 text-slate-400 hover:text-amber-300 border-slate-800 hover:border-amber-500/30'
+                              ? dark
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                                : 'bg-amber-50 text-amber-600 border-amber-300'
+                              : dark
+                              ? 'bg-slate-950 text-slate-400 border-slate-800 hover:text-amber-300'
+                              : 'bg-white text-slate-400 border-slate-300 hover:text-amber-600'
                           }`}
-                          title={starredMaterials.includes(material.name) ? "Remove from starred" : "Star material"}
+                          title={starredMaterials.includes(material.name) ? 'Unstar material' : 'Star material'}
                         >
-                          <Star className={`w-3.5 h-3.5 ${starredMaterials.includes(material.name) ? 'fill-amber-400 text-amber-400' : ''}`} />
+                          <Star className={`w-3.5 h-3.5 ${starredMaterials.includes(material.name) ? 'fill-current' : ''}`} />
                         </button>
                       </div>
                     </div>
@@ -5828,48 +5723,43 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
               })}
 
               {filteredAndSortedMaterials.length === 0 && (
-                <div className="col-span-2 py-12 px-6 text-center text-slate-400 space-y-4 bg-[#070D19] border border-cyan-500/30 rounded-3xl shadow-2xl">
-                  <div className="w-14 h-14 mx-auto rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
-                    <Sparkles className="w-7 h-7 text-cyan-400 animate-pulse" />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-base font-black text-white font-mono">Material not found locally</p>
-                    <p className="text-xs text-slate-400 max-w-md mx-auto">
-                      Search external databases (Crystallography Open Database, ICDD, ICSD) with <strong>Gemini 3.6 Flash</strong> to compute Bragg 2θ angles, relative intensities, and hkl indices.
-                    </p>
-                  </div>
-                  <div className="pt-2">
-                    <button
-                      onClick={() => {
-                        setGeminiFlashInitialQuery(searchQuery);
-                        setShowGeminiFlashSearch(true);
-                      }}
-                      className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 hover:from-cyan-400 hover:via-indigo-500 hover:to-purple-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg shadow-cyan-500/20 border border-cyan-400/40 transition-all cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4 text-cyan-200" />
-                      <span>Search COD / ICDD via Gemini 3.6 Flash</span>
-                    </button>
-                  </div>
+                <div className={`col-span-1 sm:col-span-2 py-10 px-6 text-center space-y-3 rounded-2xl border ${surfacePanelCls}`}>
+                  <p className="text-sm font-bold font-mono">No local standards matched your current filters</p>
+                  <p className={`text-xs max-w-md mx-auto ${mutedTextCls}`}>
+                    Adjust your filters or search external crystallographic databases (COD, ICDD, ICSD) to compute Bragg 2θ angles and Miller indices.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGeminiFlashInitialQuery(searchQuery);
+                      setShowGeminiFlashSearch(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-mono font-semibold cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Search COD / ICDD Databases</span>
+                  </button>
                 </div>
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto bg-[#070D19] border border-slate-800/90 rounded-3xl shadow-2xl relative z-10">
-              <table className="w-full text-left border-collapse text-xs font-mono">
+            <div className={`overflow-x-auto rounded-2xl border ${surfacePanelCls}`}>
+              <table className="w-full text-left border-collapse text-xs font-mono tabular-nums">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-slate-950/80 text-slate-400 select-none">
-                    <th className="py-4 px-5 font-black uppercase tracking-wider text-[9px] text-indigo-300">Formula &amp; Name</th>
-                    <th className="py-4 px-4 font-black uppercase tracking-wider text-[9px] text-indigo-300">Symmetry</th>
-                    <th className="py-4 px-4 font-black uppercase tracking-wider text-[9px] text-indigo-300">XRD Fingerprint</th>
-                    <th className="py-4 px-4 font-black uppercase tracking-wider text-[9px] text-right text-indigo-300">ρ (g/cm³)</th>
-                    <th className="py-4 px-4 font-black uppercase tracking-wider text-[9px] text-right text-indigo-300">E (GPa)</th>
-                    <th className="py-4 px-5 font-black uppercase tracking-wider text-[9px] text-right text-indigo-300">Actions</th>
+                  <tr className={`border-b ${dark ? 'border-slate-800 bg-slate-950 text-slate-400' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                    <th className="py-3 px-4 text-[10px] uppercase font-bold">Formula &amp; Phase</th>
+                    <th className="py-3 px-3 text-[10px] uppercase font-bold">Symmetry</th>
+                    <th className="py-3 px-3 text-[10px] uppercase font-bold">XRD Pattern</th>
+                    <th className="py-3 px-3 text-[10px] uppercase font-bold text-right">ρ (g/cm³)</th>
+                    <th className="py-3 px-3 text-[10px] uppercase font-bold text-right">E (GPa)</th>
+                    <th className="py-3 px-4 text-[10px] uppercase font-bold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className={dark ? 'divide-y divide-slate-800/70' : 'divide-y divide-slate-100'}>
                   {paginatedMaterials.map((material, matIdx) => {
                     const isSelected = selectedMaterialName === material.name;
                     const rowPeaks = getShiftedPeaksForMaterial(material, xrdWavelength);
+                    const matchScore = peakMatchScores.get(material.name);
                     return (
                       <tr
                         key={`${material.name}-${matIdx}`}
@@ -5878,70 +5768,89 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                           setSelectedPeakIdx(null);
                           setIsEditing(false);
                         }}
-                        className={`cursor-pointer transition-all group hover:bg-slate-900/60 text-slate-300 ${
-                          isSelected ? 'bg-cyan-950/30 text-white font-bold' : ''
+                        className={`cursor-pointer transition-colors ${
+                          isSelected
+                            ? dark
+                              ? 'bg-cyan-950/35 text-white'
+                              : 'bg-indigo-50/70 text-slate-900'
+                            : dark
+                            ? 'hover:bg-slate-800/50 text-slate-200'
+                            : 'hover:bg-slate-50 text-slate-800'
                         }`}
                       >
-                        <td className="py-3.5 px-5 relative">
-                          {isSelected && <div className="absolute left-0 top-0 bottom-0 w-1 bg-cyan-400" />}
-                          <div className="flex items-center gap-2.5 font-sans text-xs">
-                            <span className="text-[11px] text-cyan-300 font-mono font-bold bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800">
-                              {material.formula}
-                            </span>
-                            <span className="truncate max-w-[160px] font-bold">{material.name}</span>
+                        <td className="py-2.5 px-4">
+                          <div className="flex items-center gap-2 font-sans">
+                            <ChemicalFormula
+                              formula={material.formula}
+                              className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border shrink-0 ${
+                                dark ? 'bg-slate-950 border-slate-800 text-cyan-300' : 'bg-slate-50 border-slate-200 text-indigo-700'
+                              }`}
+                            />
+                            <span className="truncate max-w-[155px] font-semibold">{material.name}</span>
+                            {matchScore && (
+                              <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                {matchScore.fom}%
+                              </span>
+                            )}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="text-slate-200 font-sans text-xs font-bold">{material.crystalSystem || 'N/A'}</div>
-                          <div className="text-[10px] text-indigo-300 font-mono">{material.spaceGroup || 'N/A'}</div>
+                        <td className="py-2.5 px-3">
+                          <div className="font-sans text-xs font-semibold">{material.crystalSystem || '—'}</div>
+                          <div className="text-[10px] text-indigo-600 dark:text-indigo-300">{material.spaceGroup || '—'}</div>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <svg className="w-28 h-6 bg-slate-950 rounded border border-slate-800/80 p-0.5" viewBox="0 0 120 22">
+                        <td className="py-2.5 px-3">
+                          <svg
+                            className="w-24 h-6 rounded border p-0.5 block"
+                            style={{ backgroundColor: themeSpec.tokens.canvas, borderColor: themeSpec.tokens.border }}
+                            viewBox="0 0 120 22"
+                          >
                             {rowPeaks.map((pk, idx) => {
                               const x = Math.max(2, Math.min(118, ((pk.twoTheta - 10) / 80) * 120));
                               const h = Math.max(2, (Math.min(100, pk.intensity) / 100) * 18);
                               return (
-                                <line
-                                  key={idx}
-                                  x1={x}
-                                  y1={20}
-                                  x2={x}
-                                  y2={20 - h}
-                                  stroke="#22D3EE"
-                                  strokeWidth="1.4"
-                                />
+                                <line key={idx} x1={x} y1={20} x2={x} y2={20 - h} stroke={tracePalette.primary} strokeWidth="1.4" />
                               );
                             })}
                           </svg>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-400 font-bold text-xs">
-                          {material.density ? material.density.toFixed(2) : '-'}
+                        <td className="py-2.5 px-3 text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                          {formatFixed(material.density, 2)}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-amber-400 font-bold text-xs">
-                          {material.elasticModulus || '-'}
+                        <td className="py-2.5 px-3 text-right font-semibold text-amber-600 dark:text-amber-400">
+                          {formatFixed(material.elasticModulus, 0)}
                         </td>
-                        <td className="py-3.5 px-5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1.5">
                             <button
+                              type="button"
                               onClick={() => {
                                 const event = new CustomEvent('LOAD_MATERIAL_TO_WORKSPACE', { detail: material });
                                 window.dispatchEvent(event);
                                 setImportStatus(`Loaded "${material.name}" into active Bragg simulation workspace!`);
                                 setTimeout(() => setImportStatus(null), 4000);
                               }}
-                              className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                              className={`p-1.5 rounded-md border cursor-pointer ${
+                                dark
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              }`}
                               title="Load into Simulation Workspace"
                             >
                               <Zap className="w-3.5 h-3.5" />
                             </button>
                             <button
+                              type="button"
                               onClick={(e) => handleToggleCompare(material.name, e)}
-                              className={`p-1.5 rounded-lg transition-all cursor-pointer border ${
+                              className={`p-1.5 rounded-md border cursor-pointer ${
                                 comparedMaterials.includes(material.name)
-                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                  : 'bg-slate-950 text-slate-400 hover:text-white border-slate-800'
+                                  ? dark
+                                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                                    : 'bg-amber-600 text-white border-amber-600'
+                                  : dark
+                                  ? 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                               }`}
-                              title="Compare Material"
+                              title="Stage for Comparison"
                             >
                               <Scale className="w-3.5 h-3.5" />
                             </button>
@@ -5954,20 +5863,18 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
               </table>
 
               {filteredAndSortedMaterials.length === 0 && (
-                <div className="py-12 px-6 text-center text-slate-400 space-y-4">
-                  <div className="w-12 h-12 mx-auto rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
-                    <Sparkles className="w-6 h-6 text-cyan-400 animate-pulse" />
-                  </div>
-                  <p className="text-sm font-bold uppercase tracking-wider font-mono text-white">No matching standards found</p>
+                <div className="py-10 px-6 text-center space-y-3">
+                  <p className="text-sm font-bold font-mono">No matching standards found</p>
                   <button
+                    type="button"
                     onClick={() => {
                       setGeminiFlashInitialQuery(searchQuery);
                       setShowGeminiFlashSearch(true);
                     }}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow border border-cyan-400/40 transition-all cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-mono font-semibold cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4 text-cyan-200" />
-                    <span>Search COD / ICDD via Gemini 3.6 Flash</span>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Search COD / ICDD Databases</span>
                   </button>
                 </div>
               )}
@@ -5976,23 +5883,25 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div className="flex justify-between items-center bg-[#070D19] px-5 py-3 rounded-2xl border border-slate-800/80 font-mono text-xs">
+            <div className={`flex justify-between items-center px-4 py-2.5 rounded-xl border font-mono text-xs ${surfacePanelCls}`}>
               <button
+                type="button"
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="flex items-center gap-1 font-bold text-slate-400 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none pb-0.5 cursor-pointer"
+                className="inline-flex items-center gap-1 font-semibold disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" /> Prev
               </button>
-              
-              <span className="text-slate-500 font-mono text-[10px] font-bold uppercase tracking-widest tabular-nums">
-                Page <span className="text-cyan-400">{currentPage}</span> of <span className="text-slate-300">{totalPages}</span>
+
+              <span className={`text-[11px] font-semibold tabular-nums ${mutedTextCls}`}>
+                Page <strong className={dark ? 'text-cyan-400' : 'text-indigo-700'}>{currentPage}</strong> of {totalPages}
               </span>
 
               <button
+                type="button"
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="flex items-center gap-1 font-bold text-slate-400 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none pb-0.5 cursor-pointer"
+                className="inline-flex items-center gap-1 font-semibold disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
               >
                 Next <ChevronRight className="w-4 h-4" />
               </button>
@@ -6001,91 +5910,72 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
 
         </div>
 
-        {/* RIGHT COLUMN: CRYSTALLOGRAPHIC MATERIAL DOSSIER & LIVE INTERACTIVE EDITOR */}
+        {/* RIGHT COLUMN: CRYSTALLOGRAPHIC MATERIAL DOSSIER & LIVE INTERACTIVE INSPECTOR */}
         <div className="lg:col-span-5 relative">
-          
-          <div className="sticky top-6 space-y-6">
-            
-            {/* Main inspector panel */}
-            <div ref={inspectorRef} className="bg-[#070D19] rounded-3xl border border-slate-800/90 p-6 shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none" />
-              
+          <div className="sticky top-6 space-y-4">
+            <div ref={inspectorRef} className={`rounded-2xl border p-5 sm:p-6 ${surfacePanelCls}`}>
               {!selectedMaterial ? (
-                <div className="flex flex-col items-center justify-center py-20 text-center text-slate-500 space-y-4">
-                  <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-                    <Database className="w-8 h-8 text-indigo-400 animate-pulse" />
+                <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
+                  <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${subtleBoxCls}`}>
+                    <Database className="w-6 h-6 text-indigo-500" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold uppercase text-white tracking-widest text-xs">Crystallographic Material Dossier</h3>
-                    <p className="text-[10px] font-mono text-slate-400 mt-1 max-w-[280px]">Select any material from the Document Index to view its official crystallographic dossier and live diffraction projection.</p>
+                    <h3 className="font-bold uppercase tracking-wider text-xs font-mono">Crystallographic Material Dossier</h3>
+                    <p className={`text-xs mt-1 max-w-[270px] ${mutedTextCls}`}>
+                      Select any phase from the registry index to inspect its simulated powder diffractogram, 3D unit cell, stoichiometry, and thermodynamics.
+                    </p>
                   </div>
                   <button
+                    type="button"
                     onClick={handleStartCreate}
-                    className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/20 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Create Novel Standard</span>
+                    <span>Create Custom Standard</span>
                   </button>
                 </div>
               ) : (
-                /* ================= STANDARD DETAILS & READ MODE ================= */
-                <div className="space-y-5 relative z-10">
-                  
-                  {/* Inspector Actions Bar: Edit, Export and Reset buttons */}
-                  <div className="flex justify-between items-start gap-3">
-                    <span className="text-[9px] font-mono font-bold uppercase tracking-widest px-2.5 py-1 bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 rounded-lg">
+                <div className="space-y-4">
+                  {/* Inspector Top Action Bar */}
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                       {selectedMaterial.type || 'Custom Standard'}
                     </span>
-                    
+
                     <div className="flex gap-1.5 flex-wrap justify-end">
                       <button
+                        type="button"
                         onClick={() => {
                           const event = new CustomEvent('LOAD_MATERIAL_TO_WORKSPACE', { detail: selectedMaterial });
                           window.dispatchEvent(event);
                           setImportStatus(`Loaded "${selectedMaterial.name}" into active Bragg simulation workspace!`);
                           setTimeout(() => setImportStatus(null), 4000);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 border border-emerald-400/50 text-white rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer shadow-md transition-all"
-                        title="Load this material into active Bragg profile simulation"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-mono font-bold uppercase whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        title="Load this material into active Bragg simulation workspace"
                       >
-                        <Zap className="w-3.5 h-3.5 fill-emerald-200" />
+                        <Zap className="w-3 h-3" />
                         <span>Load to Workspace</span>
                       </button>
 
                       <button
+                        type="button"
                         onClick={(e) => handleToggleStarMaterial(selectedMaterial.name, e)}
-                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-all border ${
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           starredMaterials.includes(selectedMaterial.name)
-                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300'
+                            ? dark
+                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                              : 'bg-amber-50 border-amber-300 text-amber-800'
+                            : inputControlCls
                         }`}
-                        title={starredMaterials.includes(selectedMaterial.name) ? "Unstar Material" : "Star Material"}
                       >
-                        <Star className={`w-3 h-3 ${starredMaterials.includes(selectedMaterial.name) ? 'fill-amber-400 text-amber-400' : ''}`} />
-                        <span>{starredMaterials.includes(selectedMaterial.name) ? "Starred" : "Star"}</span>
+                        <Star className={`w-3 h-3 ${starredMaterials.includes(selectedMaterial.name) ? 'fill-current' : ''}`} />
                       </button>
 
                       <button
-                        onClick={handleExportSelectedCIF}
-                        className="flex items-center gap-1 px-2.5 py-1.5 bg-cyan-600/10 hover:bg-cyan-600/20 border border-cyan-500/30 text-cyan-300 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all"
-                        title="Export CIF file for crystallographic software (VESTA, Mercury, Diamond)"
-                      >
-                        <DownloadCloud className="w-3 h-3" />
-                        <span>CIF</span>
-                      </button>
-
-                      <button
-                        onClick={handleExportSpectrumCSV}
-                        className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all"
-                        title="Export XRD Spectrum peak table to CSV (2Theta, Intensity, d-spacing)"
-                      >
-                        <DownloadCloud className="w-3 h-3 text-emerald-400" />
-                        <span>CSV</span>
-                      </button>
-
-                      <button
+                        type="button"
                         onClick={handleStartEdit}
-                        className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-600/10 hover:bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer ${inputControlCls}`}
                         title={t('Edit this material parameters', 'Edit this material parameters')}
                       >
                         <Edit2 className="w-3 h-3" />
@@ -6094,18 +5984,27 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
 
                       {isSelectedMaterialModified && (
                         <button
+                          type="button"
                           onClick={handleResetSelected}
-                          className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-600/10 hover:bg-rose-600/20 border border-rose-500/30 text-rose-300 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all"
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                            dark
+                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                          }`}
                           title={t('Reset overrides to default standard specifications', 'Reset overrides to default standard specifications')}
                         >
                           <RotateCcw className="w-3 h-3" />
-                          <span>Reset</span>
                         </button>
                       )}
 
                       <button
+                        type="button"
                         onClick={() => handleDeleteMaterial(selectedMaterial.name)}
-                        className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-500/15 hover:bg-rose-600 border border-rose-500/40 text-rose-300 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                          dark
+                            ? 'bg-rose-500/10 hover:bg-rose-600 border-rose-500/30 text-rose-300 hover:text-white'
+                            : 'bg-rose-50 hover:bg-rose-600 border-rose-200 text-rose-700 hover:text-white'
+                        }`}
                         title={t('Delete this standard sheet', 'Delete this standard sheet')}
                       >
                         <Trash2 className="w-3 h-3" />
@@ -6113,449 +6012,165 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                     </div>
                   </div>
 
-                  {/* Title & Formula Header */}
+                  {/* Phase Title & Formula */}
                   <div className="space-y-1.5">
-                    <h2 className="text-2xl font-black text-white leading-tight tracking-tight flex items-center gap-2">
-                      {selectedMaterial.name}
+                    <h2 className="text-xl font-bold leading-tight tracking-tight flex items-center gap-2 flex-wrap">
+                      <span>{selectedMaterial.name}</span>
                       {isSelectedMaterialModified && (
-                        <span className="text-[9px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30 font-mono font-bold">
-                          Modified
+                        <span className="text-[10px] font-mono font-semibold text-indigo-600 dark:text-indigo-300">
+                          [Modified]
                         </span>
                       )}
                     </h2>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-mono font-black px-3 py-1 bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 rounded-lg">
-                        {selectedMaterial.formula}
-                      </span>
-                      <span className="text-[10px] font-mono font-bold px-2.5 py-1 bg-slate-900 text-slate-300 border border-slate-800 rounded-lg">
-                        State: {selectedMaterial.standardState || 'Solid'}
-                      </span>
-                      <span className={`text-[10px] font-mono font-bold px-2.5 py-1 rounded-lg border ${
-                        (selectedMaterial.stabilityStatus || 'Stable').toUpperCase() === 'STABLE'
-                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
-                          : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
-                      }`}>
-                        {selectedMaterial.stabilityStatus || 'Stable'}
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                      <ChemicalFormula
+                        formula={selectedMaterial.formula}
+                        className={`font-bold px-2.5 py-0.5 rounded-md border ${
+                          dark
+                            ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+                            : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                        }`}
+                      />
+                      <span className={mutedTextCls}>
+                        {selectedMaterial.standardState || 'Solid'} · {selectedMaterial.stabilityStatus || 'Stable'}
                       </span>
                     </div>
                   </div>
 
-                  <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/80 p-3.5 border border-slate-800/80 rounded-xl max-h-[110px] overflow-y-auto">
-                    {selectedMaterial.description}
-                  </p>
+                  {selectedMaterial.description && (
+                    <p className={`text-xs leading-relaxed p-3 rounded-xl border max-h-[96px] overflow-y-auto custom-scrollbar ${subtleBoxCls}`}>
+                      {selectedMaterial.description}
+                    </p>
+                  )}
 
-                  {/* Core Telemetry Grid (Always Visible) */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
-                    <div className="p-2.5 bg-slate-950/90 border border-slate-800/80 rounded-xl">
-                      <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-bold">Space Group</span>
-                      <span className="text-xs block text-indigo-300 font-black mt-1 truncate">
-                        {selectedMaterial.spaceGroup || 'N/A'}
-                      </span>
-                    </div>
+                  {/* Core Crystallographic 6-Metric Metrology Grid */}
+                  {(() => {
+                    const topPeak = shiftedPeaks.reduce(
+                      (best, cur) => (cur.intensity > best.intensity ? cur : best),
+                      shiftedPeaks[0] || { twoTheta: 0, intensity: 0, dSpacing: 0 }
+                    );
+                    return (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono tabular-nums">
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Space Group</span>
+                          <span className="text-sm block font-bold text-indigo-600 dark:text-indigo-300 mt-0.5 truncate">
+                            {selectedMaterial.spaceGroup || '—'}
+                          </span>
+                        </div>
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Crystal System</span>
+                          <span className="text-sm block font-bold mt-0.5 truncate font-sans" title={selectedMaterial.crystalSystem}>
+                            {selectedMaterial.crystalSystem || '—'}
+                          </span>
+                        </div>
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Density (ρ)</span>
+                          <div className="mt-0.5 flex items-baseline gap-1">
+                            <span className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                              {formatFixed(selectedMaterial.density, 2)}
+                            </span>
+                            {selectedMaterial.density ? (
+                              <span className={`text-[9.5px] ${mutedTextCls}`}>g/cm³</span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Modulus (E)</span>
+                          <div className="mt-0.5 flex items-baseline gap-1">
+                            <span className="text-base font-bold text-amber-600 dark:text-amber-400">
+                              {formatFixed(selectedMaterial.elasticModulus, 0)}
+                            </span>
+                            {selectedMaterial.elasticModulus ? (
+                              <span className={`text-[9.5px] ${mutedTextCls}`}>GPa</span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Mol. Weight</span>
+                          <div className="mt-0.5 flex items-baseline gap-1">
+                            <span className="text-base font-bold">
+                              {formatFixed(selectedMaterial.molecularWeight, 2)}
+                            </span>
+                            {selectedMaterial.molecularWeight ? (
+                              <span className={`text-[9.5px] ${mutedTextCls}`}>g/mol</span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className={`p-2.5 rounded-xl border ${subtleBoxCls}`}>
+                          <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Primary d₁₀₀</span>
+                          <div className="mt-0.5 flex items-baseline gap-1">
+                            <span className="text-base font-bold" style={{ color: tracePalette.primary }}>
+                              {topPeak.dSpacing > 0 ? topPeak.dSpacing.toFixed(3) : '—'}
+                            </span>
+                            {topPeak.dSpacing > 0 && (
+                              <span className={`text-[9.5px] ${mutedTextCls}`}>Å</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
-                    <div className="p-2.5 bg-slate-950/90 border border-slate-800/80 rounded-xl">
-                      <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-bold">Crystal System</span>
-                      <span className="text-xs block text-slate-100 mt-1 font-extrabold truncate" title={selectedMaterial.crystalSystem}>
-                        {selectedMaterial.crystalSystem || 'N/A'}
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 bg-slate-950/90 border border-slate-800/80 rounded-xl">
-                      <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-bold">Density (ρ)</span>
-                      <span className="text-xs block text-emerald-400 font-extrabold tabular-nums mt-1">
-                        {selectedMaterial.density ? `${selectedMaterial.density} g/cm³` : 'N/A'}
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 bg-slate-950/90 border border-slate-800/80 rounded-xl">
-                      <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-bold">Modulus (E)</span>
-                      <span className="text-xs block text-amber-400 font-extrabold tabular-nums mt-1">
-                        {selectedMaterial.elasticModulus ? `${selectedMaterial.elasticModulus} GPa` : 'N/A'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Scientific Tabs Switcher */}
-                  <div className="border border-slate-800 bg-slate-950/90 p-1 rounded-2xl grid grid-cols-2 sm:grid-cols-4 gap-1">
-                    <button
-                      onClick={() => setActiveDetailTab('spectrum')}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
-                        activeDetailTab === 'spectrum'
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                      }`}
-                    >
-                      <Activity className="w-3.5 h-3.5" />
-                      <span>Spectrum</span>
-                    </button>
-                    <button
-                      onClick={() => setActiveDetailTab('lattice')}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
-                        activeDetailTab === 'lattice'
-                          ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                      }`}
-                    >
-                      <Box className="w-3.5 h-3.5" />
-                      <span>3D Lattice</span>
-                    </button>
-                    <button
-                      onClick={() => setActiveDetailTab('composition')}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
-                        activeDetailTab === 'composition'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                      }`}
-                    >
-                      <FlaskConical className="w-3.5 h-3.5" />
-                      <span>Elements</span>
-                    </button>
-                    <button
-                      onClick={() => setActiveDetailTab('thermo')}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
-                        activeDetailTab === 'thermo'
-                          ? 'bg-orange-500/20 text-orange-300 border border-orange-500/40'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                      }`}
-                    >
-                      <Flame className="w-3.5 h-3.5" />
-                      <span>Thermo</span>
-                    </button>
+                  {/* Dossier Tab Switcher */}
+                  <div className={`border p-1 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-1 ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                    {(
+                      [
+                        { id: 'spectrum', label: 'Spectrum', icon: Activity },
+                        { id: 'lattice', label: '3D Lattice', icon: Box },
+                        { id: 'composition', label: 'Elements', icon: FlaskConical },
+                        { id: 'thermo', label: 'Thermo', icon: Flame },
+                      ] as const
+                    ).map(tab => {
+                      const Icon = tab.icon;
+                      const active = activeDetailTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setActiveDetailTab(tab.id)}
+                          className={`flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-mono font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? dark
+                                ? 'bg-slate-800 text-white border border-slate-700'
+                                : 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                              : `${mutedTextCls} hover:text-slate-900 dark:hover:text-slate-100`
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {/* Tab Contents */}
                   <div className="space-y-4">
                     {activeDetailTab === 'spectrum' && (
-                      <div className="space-y-4 animate-in fade-in duration-300">
-                        {/* Diffractometer Source & Instrumental Broadening Controls */}
-                        <div className="p-3 bg-slate-950/90 border border-slate-800/80 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="space-y-1">
-                            <label className="text-[8px] font-mono font-bold uppercase text-slate-400 tracking-wider">Diffractometer Source (Anode)</label>
-                            <select
-                              value={xrdWavelength}
-                              onChange={e => setXrdWavelength(parseFloat(e.target.value))}
-                              className="w-full bg-[#030712] px-2.5 py-1.5 border border-slate-800 text-[10px] font-mono font-bold text-cyan-300 outline-none rounded-lg cursor-pointer"
-                            >
-                              <option value={1.54059}>Cu-Kα (λ = 1.5406 Å)</option>
-                              <option value={0.71073}>Mo-Kα (λ = 0.7107 Å)</option>
-                              <option value={1.78896}>Co-Kα (λ = 1.7890 Å)</option>
-                              <option value={1.93604}>Fe-Kα (λ = 1.9360 Å)</option>
-                            </select>
-                          </div>
-
-                          <div className="space-y-1">
-                            <div className="flex justify-between items-baseline">
-                              <label className="text-[8px] font-mono font-bold uppercase text-slate-400 tracking-wider">Peak Broadening (FWHM)</label>
-                              <span className="text-[9px] text-cyan-400 font-mono tabular-nums font-bold">{xrdFwhm.toFixed(2)}° 2θ</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={0.15}
-                              max={1.0}
-                              step={0.05}
-                              value={String(xrdFwhm) === 'NaN' ? '' : xrdFwhm}
-                              onChange={e => setXrdFwhm(parseFloat(e.target.value))}
-                              className="w-full h-1.5 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-cyan-400 mt-1"
-                            />
-                          </div>
-                        </div>
-
-                        {/* High-Resolution Proportional SVG Diffractogram (640x230) */}
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap justify-between items-center text-[9px] font-mono text-slate-400 gap-2">
-                            <span className="font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                              Simulated Powder Diffractogram
-                            </span>
-                            {hoveredTwoTheta !== null ? (
-                              <span className="text-cyan-300 font-bold tabular-nums bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/30">
-                                2θ = {hoveredTwoTheta.toFixed(2)}° • d = {(xrdWavelength / (2 * Math.sin((hoveredTwoTheta / 2) * (Math.PI / 180)))).toFixed(4)} Å
-                              </span>
-                            ) : (
-                              <span className="text-[8px] text-slate-500">Hover trace for live Bragg d-spacing</span>
-                            )}
-                          </div>
-
-                          <div
-                            className="relative w-full bg-[#030712] rounded-2xl border border-slate-800 overflow-hidden select-none cursor-crosshair"
-                            onMouseMove={(e) => {
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                              setHoveredTwoTheta(10 + relX * 80);
-                            }}
-                            onMouseLeave={() => setHoveredTwoTheta(null)}
-                          >
-                            {(() => {
-                              const W = 640;
-                              const H = 225;
-                              const padTop = 24;
-                              const plotBottom = 182;
-                              const plotH = plotBottom - padTop;
-                              const min2T = 10;
-                              const max2T = 90;
-                              const sigma = xrdFwhm / 2.35482;
-                              const steps = 320;
-
-                              let areaPath = `M 0,${plotBottom} `;
-                              let linePath = "";
-                              for (let i = 0; i <= steps; i++) {
-                                const twoTheta = min2T + (i / steps) * (max2T - min2T);
-                                let intensity = 0;
-                                for (const p of shiftedPeaks) {
-                                  const diff = twoTheta - p.twoTheta;
-                                  if (Math.abs(diff) < 5) {
-                                    intensity += p.intensity * Math.exp(-(diff * diff) / (2 * sigma * sigma));
-                                  }
-                                }
-                                const baseline = 1.6 * Math.exp(-twoTheta / 38);
-                                const finalVal = Math.min(100, Math.max(0, intensity + baseline));
-                                const x = (i / steps) * W;
-                                const y = plotBottom - (finalVal / 100) * plotH;
-                                areaPath += `L ${x.toFixed(1)},${y.toFixed(1)} `;
-                                linePath += (i === 0 ? "M " : "L ") + `${x.toFixed(1)},${y.toFixed(1)} `;
-                              }
-                              areaPath += `L ${W},${plotBottom} Z`;
-
-                              // Top 3 strongest reflections for callout labels
-                              const topPeaks = [...shiftedPeaks]
-                                .map((p, idx) => ({ ...p, idx }))
-                                .sort((a, b) => b.intensity - a.intensity)
-                                .slice(0, 3);
-
-                              const hoverX = hoveredTwoTheta !== null ? ((hoveredTwoTheta - min2T) / (max2T - min2T)) * W : null;
-
-                              return (
-                                <svg className="w-full h-52 block" viewBox={`0 0 ${W} ${H}`}>
-                                  <defs>
-                                    <linearGradient id="xrdSpectrumGradientHiRes" x1="0%" y1="0%" x2="0%" y2="100%">
-                                      <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.36" />
-                                      <stop offset="75%" stopColor="#6366F1" stopOpacity="0.10" />
-                                      <stop offset="100%" stopColor="#030712" stopOpacity="0.0" />
-                                    </linearGradient>
-                                  </defs>
-
-                                  {/* Horizontal & Vertical Scientific Reticle Gridlines */}
-                                  {[0.25, 0.5, 0.75, 1.0].map((frac, idx) => {
-                                    const y = plotBottom - frac * plotH;
-                                    return (
-                                      <g key={`hgrid-${idx}`}>
-                                        <line x1="0" y1={y} x2={W} y2={y} stroke="#0F172A" strokeWidth="1" strokeDasharray="3,3" />
-                                        <text x="6" y={y - 3} fill="#475569" fontSize="9" fontFamily="monospace">
-                                          {Math.round(frac * 100)}%
-                                        </text>
-                                      </g>
-                                    );
-                                  })}
-
-                                  {[20, 30, 40, 50, 60, 70, 80].map(angle => {
-                                    const x = ((angle - min2T) / (max2T - min2T)) * W;
-                                    return (
-                                      <line
-                                        key={`vgrid-${angle}`}
-                                        x1={x}
-                                        y1={padTop}
-                                        x2={x}
-                                        y2={plotBottom}
-                                        stroke="#0F172A"
-                                        strokeWidth="1"
-                                        strokeDasharray="3,3"
-                                      />
-                                    );
-                                  })}
-
-                                  {/* Filled Diffractogram Area & Crisp Profile Curve */}
-                                  <path d={areaPath} fill="url(#xrdSpectrumGradientHiRes)" />
-                                  <path d={linePath} fill="none" stroke="#22D3EE" strokeWidth="1.8" strokeLinejoin="round" />
-
-                                  {/* Selected or Top Peak Callout Badges */}
-                                  {topPeaks.map(pk => {
-                                    const x = Math.max(36, Math.min(W - 36, ((pk.twoTheta - min2T) / (max2T - min2T)) * W));
-                                    const y = plotBottom - (Math.min(100, pk.intensity) / 100) * plotH;
-                                    const isSelectedPeak = selectedPeakIdx === pk.idx;
-                                    return (
-                                      <g key={`lbl-${pk.idx}`}>
-                                        <circle
-                                          cx={((pk.twoTheta - min2T) / (max2T - min2T)) * W}
-                                          cy={y}
-                                          r={isSelectedPeak ? "4" : "2.8"}
-                                          fill={isSelectedPeak ? "#F59E0B" : "#22D3EE"}
-                                        />
-                                        <rect
-                                          x={x - 32}
-                                          y={Math.max(4, y - 20)}
-                                          width="64"
-                                          height="14"
-                                          rx="4"
-                                          fill="#091326"
-                                          stroke={isSelectedPeak ? "#F59E0B" : "#1E293B"}
-                                          strokeWidth="1"
-                                        />
-                                        <text
-                                          x={x}
-                                          y={Math.max(14, y - 10)}
-                                          textAnchor="middle"
-                                          fill={isSelectedPeak ? "#FDE68A" : "#A5F3FC"}
-                                          fontSize="8.5"
-                                          fontFamily="monospace"
-                                          fontWeight="bold"
-                                        >
-                                          {pk.twoTheta.toFixed(1)}° ({pk.dSpacing.toFixed(2)}Å)
-                                        </text>
-                                      </g>
-                                    );
-                                  })}
-
-                                  {/* Baseline Bragg Reflection Tick Strip (y = 182..204) */}
-                                  <rect x="0" y={plotBottom} width={W} height="22" fill="#060D1A" />
-                                  <line x1="0" y1={plotBottom} x2={W} y2={plotBottom} stroke="#1E293B" strokeWidth="1" />
-                                  {shiftedPeaks.map((p, idx) => {
-                                    const x = ((p.twoTheta - min2T) / (max2T - min2T)) * W;
-                                    if (x < 0 || x > W) return null;
-                                    const isSel = selectedPeakIdx === idx;
-                                    return (
-                                      <g
-                                        key={`tick-${idx}`}
-                                        className="cursor-pointer"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setSelectedPeakIdx(prev => prev === idx ? null : idx);
-                                        }}
-                                      >
-                                        <line
-                                          x1={x}
-                                          y1={plotBottom + 3}
-                                          x2={x}
-                                          y2={plotBottom + 18}
-                                          stroke={isSel ? "#F59E0B" : p.intensity >= 50 ? "#22D3EE" : "#818CF8"}
-                                          strokeWidth={isSel ? "2.5" : "1.6"}
-                                        />
-                                        {isSel && (
-                                          <line
-                                            x1={x}
-                                            y1={padTop}
-                                            x2={x}
-                                            y2={plotBottom}
-                                            stroke="#F59E0B"
-                                            strokeWidth="1.2"
-                                            strokeDasharray="3,2"
-                                          />
-                                        )}
-                                      </g>
-                                    );
-                                  })}
-
-                                  {/* Interactive Hover Crosshair */}
-                                  {hoverX !== null && (
-                                    <line
-                                      x1={hoverX}
-                                      y1={padTop}
-                                      x2={hoverX}
-                                      y2={plotBottom + 22}
-                                      stroke="#38BDF8"
-                                      strokeWidth="1"
-                                      strokeDasharray="2,2"
-                                    />
-                                  )}
-
-                                  {/* Bottom 2-Theta Axis Scale Bar */}
-                                  <rect x="0" y="204" width={W} height="21" fill="#020617" />
-                                  <line x1="0" y1="204" x2={W} y2="204" stroke="#1E293B" strokeWidth="1" />
-                                  {[10, 20, 30, 40, 50, 60, 70, 80, 90].map(deg => {
-                                    const x = ((deg - min2T) / (max2T - min2T)) * W;
-                                    const anchor = deg === 10 ? "start" : deg === 90 ? "end" : "middle";
-                                    const dx = deg === 10 ? 6 : deg === 90 ? -6 : 0;
-                                    return (
-                                      <text
-                                        key={`ax-${deg}`}
-                                        x={x + dx}
-                                        y="218"
-                                        textAnchor={anchor}
-                                        fill="#64748B"
-                                        fontSize="9.5"
-                                        fontFamily="monospace"
-                                        fontWeight="bold"
-                                      >
-                                        {deg}°{deg === 50 ? ' 2θ' : ''}
-                                      </text>
-                                    );
-                                  })}
-                                </svg>
-                              );
-                            })()}
-                          </div>
-                        </div>
-
-                        {/* Interactive Synchronized Peak Bragg Spacing Table */}
-                        <div className="space-y-1.5 font-mono">
-                          <div className="flex justify-between items-center">
-                            <span className="block text-[9px] uppercase tracking-wider text-slate-400 font-bold">
-                              Bragg Reflections &amp; Interplanar Spacings ({shiftedPeaks.length})
-                            </span>
-                            {selectedPeakIdx !== null && (
-                              <button
-                                onClick={() => setSelectedPeakIdx(null)}
-                                className="text-[9px] text-amber-400 hover:underline cursor-pointer"
-                              >
-                                Clear Peak Lock
-                              </button>
-                            )}
-                          </div>
-                          <div className="max-h-40 overflow-y-auto border border-slate-800 rounded-xl bg-slate-950/80 custom-scrollbar text-[10px] font-mono tabular-nums">
-                            <table className="w-full text-left">
-                              <thead>
-                                <tr className="border-b border-slate-800 bg-slate-950 text-slate-400 sticky top-0">
-                                  <th className="py-2 px-3 text-[9px] uppercase font-bold text-slate-500">#</th>
-                                  <th className="py-2 px-3 text-[9px] uppercase font-bold text-slate-500">2θ Angle</th>
-                                  <th className="py-2 px-3 text-right text-[9px] uppercase font-bold text-slate-500">d-Spacing (Å)</th>
-                                  <th className="py-2 px-3 text-right text-[9px] uppercase font-bold text-slate-500">Rel. Int.</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-900">
-                                {shiftedPeaks.map((p, idx) => {
-                                  const isSel = selectedPeakIdx === idx;
-                                  return (
-                                    <tr
-                                      key={idx}
-                                      onClick={() => setSelectedPeakIdx(prev => prev === idx ? null : idx)}
-                                      className={`cursor-pointer transition-colors ${
-                                        isSel ? 'bg-amber-500/15 text-amber-200' : 'hover:bg-slate-900/60 text-slate-300'
-                                      }`}
-                                    >
-                                      <td className="py-1.5 px-3 text-slate-500">{idx + 1}</td>
-                                      <td className="py-1.5 px-3 font-bold">{p.twoTheta.toFixed(3)}°</td>
-                                      <td className="py-1.5 px-3 text-right text-cyan-400 font-bold">{p.dSpacing.toFixed(4)} Å</td>
-                                      <td className="py-1.5 px-3 text-right font-bold text-indigo-400">
-                                        <div className="inline-flex items-center gap-2 justify-end">
-                                          <div className="w-12 h-1.5 bg-slate-900 rounded-full overflow-hidden hidden sm:block">
-                                            <div className="h-full bg-cyan-400 rounded-full" style={{ width: `${Math.min(100, p.intensity)}%` }} />
-                                          </div>
-                                          <span>{p.intensity.toFixed(1)}%</span>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                                {shiftedPeaks.length === 0 && (
-                                  <tr>
-                                    <td colSpan={4} className="py-4 text-center text-slate-500">All Bragg planes extinguished at this wavelength</td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
+                      <RegistryDiffractogramPanel
+                        materialName={selectedMaterial.name}
+                        formula={selectedMaterial.formula}
+                        peaks={shiftedPeaks}
+                        wavelength={xrdWavelength}
+                        onWavelengthChange={setXrdWavelength}
+                        fwhm={xrdFwhm}
+                        onFwhmChange={setXrdFwhm}
+                        selectedPeakIdx={selectedPeakIdx}
+                        onSelectPeakIdx={setSelectedPeakIdx}
+                        onExportCIF={handleExportSelectedCIF}
+                        onExportCSV={handleExportSpectrumCSV}
+                        highlightTargets={peakTargetsAsTwoTheta}
+                      />
                     )}
 
                     {activeDetailTab === 'lattice' && (
-                      <div className="space-y-4 animate-in fade-in duration-300">
+                      <div className="space-y-4">
                         {renderCrystalLattice(selectedMaterial.crystalSystem)}
                         <CrystallographicIntelligencePanel candidate={selectedMaterial} />
                       </div>
                     )}
 
                     {activeDetailTab === 'composition' && (
-                      <div className="space-y-4 animate-in fade-in duration-300">
+                      <div className="space-y-4">
                         <ConstituentPhaseElementsPanel
                           formula={selectedMaterial.formula}
                           materialName={selectedMaterial.name}
@@ -6565,16 +6180,14 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                           density={selectedMaterial.density}
                         />
 
-                        {/* Scientific Applications list */}
                         {selectedMaterial.applications && selectedMaterial.applications.length > 0 && (
-                          <div className="space-y-2 pt-2.5 border-t border-slate-900">
-                            <h4 className="text-[8px] tracking-widest font-black uppercase text-slate-400 flex items-center gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                              Key Applications & Roles
+                          <div className={`space-y-2 pt-3 border-t ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+                            <h4 className={`text-[10px] font-mono font-bold uppercase tracking-wider ${mutedTextCls}`}>
+                              Key Applications &amp; Engineering Roles
                             </h4>
                             <div className="flex gap-1.5 flex-wrap">
-                              {selectedMaterial.applications.map(app => (
-                                <span key={app} className="text-[9px] font-sans font-bold px-2.5 py-1 rounded-lg bg-indigo-500/5 text-slate-300 border border-indigo-500/10 animate-in fade-in zoom-in-95 duration-250">
+                              {selectedMaterial.applications.map((app: string) => (
+                                <span key={app} className={`text-[11px] font-medium px-2.5 py-1 rounded-md border ${subtleBoxCls}`}>
                                   {app}
                                 </span>
                               ))}
@@ -6598,7 +6211,7 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                       const energyAboveHull = selectedMaterial.energyAboveHull !== undefined ? Number(selectedMaterial.energyAboveHull) : computedThermo.energyAboveHull;
                       const stabilityStatus = selectedMaterial.stabilityStatus !== undefined ? selectedMaterial.stabilityStatus : computedThermo.stabilityStatus;
                       const decompositionTemp = selectedMaterial.decompositionTemp !== undefined ? Number(selectedMaterial.decompositionTemp) : computedThermo.decompositionTemp;
-                      
+
                       const elementLength = selectedMaterial.elements?.length || 2;
                       const calculatedEnthalpy = Math.round(formationEnergy * elementLength * 96.485);
                       const formationEnthalpy = selectedMaterial.formationEnthalpy !== undefined ? Number(selectedMaterial.formationEnthalpy) : calculatedEnthalpy;
@@ -6614,158 +6227,280 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                         decompositionTemp
                       });
 
-                      const selectedPoint = sweepData.find(pt => pt.tempKelvin === Math.floor(thermoTemperature / 50) * 50) || sweepData[0] || { gibbsFreeEnergy: formationEnthalpy, entropy: standardEntropy, heatCapacity };
+                      const snappedTemp = Math.round(thermoTemperature / 50) * 50;
+                      const selectedPoint = sweepData.find(pt => pt.tempKelvin === snappedTemp) || sweepData[0] || { tempKelvin: snappedTemp, gibbsFreeEnergy: formationEnthalpy, entropy: standardEntropy, heatCapacity };
 
                       return (
-                        <div className="space-y-4 animate-in fade-in duration-300">
-                          {/* Thermostat dashboard values */}
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <div className="p-3 bg-black/40 border border-slate-800/40 rounded-xl font-mono">
-                              <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-extrabold">Formation Enthalpy (ΔHf°)</span>
-                              <span className="text-xs block text-slate-100 mt-1 font-bold">
-                                {formationEnthalpy ? `${formationEnthalpy} kJ/mol` : 'N/A'}
-                              </span>
-                              <span className="text-[8px] text-slate-400 mt-0.5 block">
-                                ~ {formationEnergy.toFixed(3)} eV/atom
-                              </span>
-                            </div>
-
-                            <div className="p-3 bg-black/40 border border-slate-800/40 rounded-xl font-mono">
-                              <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-extrabold">Standard Entropy (S°)</span>
-                              <span className="text-xs block text-slate-100 mt-1 font-bold">
-                                {standardEntropy ? `${standardEntropy} J/mol·K` : 'N/A'}
-                              </span>
-                              <span className="text-[8px] text-slate-400 mt-0.5 block leading-none">
-                                Estimated via Latimer's rule
-                              </span>
-                            </div>
-
-                            <div className="p-3 bg-black/40 border border-slate-800/40 rounded-xl font-mono">
-                              <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-extrabold border-b border-transparent">Heat Capacity (Cp, 298)</span>
-                              <span className="text-xs block text-slate-100 mt-1 font-bold">
-                                {heatCapacity ? `${heatCapacity} J/mol·K` : 'N/A'}
-                              </span>
-                              <span className="text-[8px] text-slate-400 mt-0.5 block leading-none">
-                                Estimated via Kopp's rule
-                              </span>
-                            </div>
-
-                            <div className="p-3 bg-black/40 border border-slate-800/40 rounded-xl font-mono">
-                              <span className="block text-[8px] uppercase tracking-wider text-slate-500 font-extrabold">Debye Temp (θD)</span>
-                              <span className="text-xs block text-cyan-400 mt-1 font-extrabold">
-                                {debyeTemperature ? `${debyeTemperature} K` : 'N/A'}
-                              </span>
-                              <span className="text-[8px] text-slate-400 mt-0.5 block leading-none">
-                                Lattice vibrational limit
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Phase Stability verdict */}
-                          <div className={`p-3.5 border rounded-xl font-sans text-xs flex flex-col gap-2 ${
-                            energyAboveHull === 0 && stabilityStatus === "Stable" 
-                              ? "bg-emerald-950/20 border-emerald-500/20 text-emerald-300"
-                              : "bg-amber-950/20 border-amber-500/20 text-amber-300"
-                          }`}>
-                            <div className="flex items-center justify-between">
-                              <span className="font-extrabold uppercase tracking-widest text-[9px]">Phase Stability Analysis</span>
-                              <span className={`px-2 py-0.5 text-[8px] font-black uppercase rounded ${
-                                energyAboveHull === 0 && stabilityStatus === "Stable" 
-                                  ? "bg-emerald-500 text-black"
-                                  : "bg-amber-500 text-black"
-                              }`}>
-                                {energyAboveHull === 0 ? "E-Above-Hull: 0.0 eV/atom" : `E-Above-Hull: +${energyAboveHull.toFixed(3)} eV/atom`}
-                              </span>
-                            </div>
-                            <p className="text-[11px] leading-relaxed text-slate-300">
-                              {energyAboveHull === 0 
-                                ? `The formula ${selectedMaterial.formula} crystallizes in a thermodynamically stable ground state configuration conforming to the standard convex hull. It is highly resistant to standard chemical decomposition.`
-                                : `The system possesses isostructural polymorphs or mechanical boundaries. With a Hull separation of +${energyAboveHull} eV/atom, it exhibits solid-state metastability.`
-                              }
-                            </p>
-                            <div className="text-[10px] font-mono text-slate-400 flex justify-between items-center bg-black/30 p-2 rounded-lg border border-white/5 mt-0.5">
-                              <span>Thermal Stability Threshold:</span>
-                              <span className="font-bold text-white uppercase text-[10px]">
-                                Stable up to {decompositionTemp} K ({(decompositionTemp - 273.15).toFixed(0)}°C)
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Interactive Temperature Sweep Dashboard */}
-                          <div className="p-3.5 bg-black/35 border border-slate-900 rounded-xl space-y-3">
-                            <div className="flex items-center justify-between">
-                              <h4 className="font-bold text-white uppercase text-[9px] tracking-wider leading-none">Gibbs Potential Temperature Sweep (0K - 1500K)</h4>
-                              <div className="text-slate-400 font-mono text-[9px]">
-                                Selected: <span className="text-orange-400 font-black">{thermoTemperature} K</span>
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
+                            <div className={`p-3 rounded-xl border ${subtleBoxCls}`}>
+                              <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Formation Enthalpy (ΔHf°)</span>
+                              <div className="mt-1 flex items-baseline gap-1">
+                                <span className="text-lg font-bold tracking-tight">
+                                  {formationEnthalpy ? formatFixed(formationEnthalpy, 1) : '—'}
+                                </span>
+                                {formationEnthalpy ? <span className={`text-[10px] ${mutedTextCls}`}>kJ/mol</span> : null}
                               </div>
+                              <span className={`text-[10px] block mt-0.5 ${mutedTextCls}`}>
+                                {formatFixed(formationEnergy, 3)} eV/atom
+                              </span>
                             </div>
 
-                            {/* Range slider */}
-                            <input 
-                              type="range" 
-                              min="0" 
-                              max="1500" 
+                            <div className={`p-3 rounded-xl border ${subtleBoxCls}`}>
+                              <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Standard Entropy (S°)</span>
+                              <div className="mt-1 flex items-baseline gap-1">
+                                <span className="text-lg font-bold tracking-tight">
+                                  {standardEntropy ? formatFixed(standardEntropy, 1) : '—'}
+                                </span>
+                                {standardEntropy ? <span className={`text-[10px] ${mutedTextCls}`}>J/mol·K</span> : null}
+                              </div>
+                              <span className={`text-[10px] block mt-0.5 ${mutedTextCls}`}>Latimer estimation</span>
+                            </div>
+
+                            <div className={`p-3 rounded-xl border ${subtleBoxCls}`}>
+                              <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Heat Capacity (Cp, 298)</span>
+                              <div className="mt-1 flex items-baseline gap-1">
+                                <span className="text-lg font-bold tracking-tight">
+                                  {heatCapacity ? formatFixed(heatCapacity, 1) : '—'}
+                                </span>
+                                {heatCapacity ? <span className={`text-[10px] ${mutedTextCls}`}>J/mol·K</span> : null}
+                              </div>
+                              <span className={`text-[10px] block mt-0.5 ${mutedTextCls}`}>Kopp-Neumann rule</span>
+                            </div>
+
+                            <div className={`p-3 rounded-xl border ${subtleBoxCls}`}>
+                              <span className={`block text-[9px] uppercase font-semibold tracking-wider ${mutedTextCls}`}>Debye Temp (θD)</span>
+                              <div className="mt-1 flex items-baseline gap-1">
+                                <span className="text-lg font-bold tracking-tight" style={{ color: tracePalette.primary }}>
+                                  {debyeTemperature ? formatInt(debyeTemperature) : '—'}
+                                </span>
+                                {debyeTemperature ? <span className={`text-[10px] ${mutedTextCls}`}>K</span> : null}
+                              </div>
+                              <span className={`text-[10px] block mt-0.5 ${mutedTextCls}`}>Vibrational cutoff</span>
+                            </div>
+                          </div>
+
+                          <div className={`p-3.5 border rounded-xl text-xs space-y-2 ${
+                            energyAboveHull === 0 && stabilityStatus === 'Stable'
+                              ? dark
+                                ? 'bg-emerald-950/25 border-emerald-500/30 text-emerald-200'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : dark
+                              ? 'bg-amber-950/25 border-amber-500/30 text-amber-200'
+                              : 'bg-amber-50 border-amber-200 text-amber-900'
+                          }`}>
+                            <div className="flex items-center justify-between gap-2 font-mono">
+                              <span className="font-bold uppercase text-[10px] tracking-wider">Convex Hull Stability</span>
+                              <span className="font-bold text-[10px] tabular-nums">
+                                {energyAboveHull === 0 ? 'E_hull = 0.000 eV/atom' : `E_hull = +${energyAboveHull.toFixed(3)} eV/atom`}
+                              </span>
+                            </div>
+                            <p className="text-xs leading-relaxed opacity-90">
+                              {energyAboveHull === 0
+                                ? `${selectedMaterial.formula} lies on the thermodynamic convex hull ground state with thermal stability up to ${formatInt(decompositionTemp)} K (${formatInt(decompositionTemp - 273.15)} °C).`
+                                : `${selectedMaterial.formula} exhibits solid-state metastability (+${energyAboveHull.toFixed(3)} eV/atom above hull); decomposition threshold near ${formatInt(decompositionTemp)} K (${formatInt(decompositionTemp - 273.15)} °C).`}
+                            </p>
+                          </div>
+
+                          <div className={`p-3.5 rounded-xl border space-y-3 ${subtleBoxCls}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                              <div className="flex items-center gap-2">
+                                <h4 className="font-bold uppercase text-[10px] tracking-wider">Thermal Sweep (0–1,500 K)</h4>
+                                <div className={`inline-flex rounded-md border p-0.5 text-[9.5px] ${inputControlCls}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setThermoChartMode('gibbs')}
+                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                                      thermoChartMode === 'gibbs'
+                                        ? dark ? 'bg-amber-500/20 text-amber-200' : 'bg-slate-900 text-white'
+                                        : mutedTextCls
+                                    }`}
+                                  >
+                                    ΔG(T)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setThermoChartMode('cpEntropy')}
+                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                                      thermoChartMode === 'cpEntropy'
+                                        ? dark ? 'bg-cyan-500/20 text-cyan-200' : 'bg-slate-900 text-white'
+                                        : mutedTextCls
+                                    }`}
+                                  >
+                                    Cp &amp; S(T)
+                                  </button>
+                                </div>
+                              </div>
+                              <span className="font-bold tabular-nums text-xs" style={{ color: tracePalette.highlight }}>
+                                {formatInt(thermoTemperature)} K <span className={`text-[10px] font-normal ${mutedTextCls}`}>({formatInt(thermoTemperature - 273.15)} °C)</span>
+                              </span>
+                            </div>
+
+                            <input
+                              type="range"
+                              min="0"
+                              max="1500"
                               step="50"
-                              value={String(thermoTemperature) === 'NaN' ? '' : thermoTemperature}
+                              value={Number.isFinite(thermoTemperature) ? thermoTemperature : 300}
                               onChange={(e) => setThermoTemperature(Number(e.target.value))}
-                              className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                              className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-amber-600 dark:accent-amber-400 bg-slate-300 dark:bg-slate-700"
                             />
 
-                            {/* Grid showing swept values */}
-                            <div className="grid grid-cols-3 gap-2.5 pt-1 text-[10px] font-mono">
-                              <div className="bg-black/40 p-2 border border-slate-900 rounded-lg">
-                                <span className="block text-[7.5px] font-bold text-slate-500 uppercase leading-none">Gibbs free energy (ΔG)</span>
-                                <span className="font-black text-orange-400 text-xs mt-1 block">
-                                  {selectedPoint.gibbsFreeEnergy.toFixed(1)} <span className="text-[8px] font-normal">kJ/mol</span>
-                                </span>
+                            <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+                              <div className={`p-2.5 rounded-lg border ${inputControlCls}`}>
+                                <span className={`block text-[9px] uppercase font-semibold ${mutedTextCls}`}>ΔG(T)</span>
+                                <div className="mt-0.5 flex items-baseline gap-1">
+                                  <span className="font-bold text-sm" style={{ color: tracePalette.highlight }}>
+                                    {formatFixed(selectedPoint.gibbsFreeEnergy, 1)}
+                                  </span>
+                                  <span className={`text-[9px] ${mutedTextCls}`}>kJ/mol</span>
+                                </div>
                               </div>
-                              <div className="bg-black/40 p-2 border border-slate-900 rounded-lg">
-                                <span className="block text-[7.5px] font-bold text-slate-500 uppercase leading-none">Swept Entropy (S)</span>
-                                <span className="font-black text-slate-350 text-xs mt-1 block">
-                                  {selectedPoint.entropy.toFixed(1)} <span className="text-[8px] font-normal">J/mol·K</span>
-                                </span>
+                              <div className={`p-2.5 rounded-lg border ${inputControlCls}`}>
+                                <span className={`block text-[9px] uppercase font-semibold ${mutedTextCls}`}>S(T)</span>
+                                <div className="mt-0.5 flex items-baseline gap-1">
+                                  <span className="font-bold text-sm" style={{ color: tracePalette.primary }}>
+                                    {formatFixed(selectedPoint.entropy, 1)}
+                                  </span>
+                                  <span className={`text-[9px] ${mutedTextCls}`}>J/mol·K</span>
+                                </div>
                               </div>
-                              <div className="bg-black/40 p-2 border border-slate-900 rounded-lg">
-                                <span className="block text-[7.5px] font-bold text-slate-500 uppercase leading-none">Heat Capacity (Cp)</span>
-                                <span className="font-black text-slate-350 text-xs mt-1 block">
-                                  {selectedPoint.heatCapacity.toFixed(1)} <span className="text-[8px] font-normal">J/mol·K</span>
-                                </span>
+                              <div className={`p-2.5 rounded-lg border ${inputControlCls}`}>
+                                <span className={`block text-[9px] uppercase font-semibold ${mutedTextCls}`}>Cp(T)</span>
+                                <div className="mt-0.5 flex items-baseline gap-1">
+                                  <span className="font-bold text-sm" style={{ color: tracePalette.secondary }}>
+                                    {formatFixed(selectedPoint.heatCapacity, 1)}
+                                  </span>
+                                  <span className={`text-[9px] ${mutedTextCls}`}>J/mol·K</span>
+                                </div>
                               </div>
                             </div>
 
-                            {/* Recharts Continuous Curve */}
-                            <div className="h-40 w-full pt-2">
+                            <div className="h-48 w-full pt-1">
                               <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={sweepData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
-                                  <defs>
-                                    <linearGradient id="thermoGibbsGrad" x1="0" y1="0" x2="0" y2="1">
-                                      <stop offset="5%" stopColor="#f97316" stopOpacity={0.25} />
-                                      <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
-                                    </linearGradient>
-                                  </defs>
-                                  <XAxis 
-                                    dataKey="tempKelvin" 
-                                    tick={{ fill: '#64748b', fontSize: 8 }} 
-                                    stroke="#1e293b" 
-                                  />
-                                  <YAxis 
-                                    tick={{ fill: '#64748b', fontSize: 8 }} 
-                                    stroke="#1e293b" 
-                                  />
-                                  <Tooltip 
-                                    contentStyle={{ backgroundColor: '#020617', borderColor: '#334155', borderRadius: '8px', fontSize: '9px', fontFamily: 'monospace' }}
-                                    labelFormatter={(lbl) => `T: ${lbl} K (${(lbl - 273.15).toFixed(0)} °C)`}
-                                  />
-                                  <Area 
-                                    type="monotone" 
-                                    dataKey="gibbsFreeEnergy" 
-                                    stroke="#f97316" 
-                                    strokeWidth={1.5} 
-                                    fillOpacity={1} 
-                                    fill="url(#thermoGibbsGrad)" 
-                                    name="Gibbs Potential" 
-                                  />
-                                </AreaChart>
+                                {thermoChartMode === 'gibbs' ? (
+                                  <AreaChart data={sweepData} margin={{ top: 10, right: 12, left: -8, bottom: 4 }}>
+                                    <defs>
+                                      <linearGradient id="thermoGibbsGrad" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor={tracePalette.highlight} stopOpacity={0.26} />
+                                        <stop offset="95%" stopColor={tracePalette.highlight} stopOpacity={0.01} />
+                                      </linearGradient>
+                                    </defs>
+                                    <CartesianGrid strokeDasharray="3 3" stroke={themeSpec.tokens.border} strokeOpacity={0.35} />
+                                    <XAxis
+                                      dataKey="tempKelvin"
+                                      tick={{ fill: themeSpec.tokens.textMuted, fontSize: 9, fontFamily: 'ui-monospace, monospace' }}
+                                      stroke={themeSpec.tokens.border}
+                                      tickFormatter={(v) => `${v}K`}
+                                    />
+                                    <YAxis
+                                      tick={{ fill: themeSpec.tokens.textMuted, fontSize: 9, fontFamily: 'ui-monospace, monospace' }}
+                                      stroke={themeSpec.tokens.border}
+                                      width={46}
+                                    />
+                                    <Tooltip
+                                      contentStyle={{
+                                        backgroundColor: themeSpec.tokens.surface,
+                                        borderColor: themeSpec.tokens.border,
+                                        color: themeSpec.tokens.textPrimary,
+                                        borderRadius: '8px',
+                                        fontSize: '10px',
+                                        fontFamily: 'ui-monospace, monospace',
+                                      }}
+                                      labelFormatter={(lbl) => `T = ${lbl} K (${(Number(lbl) - 273.15).toFixed(0)} °C)`}
+                                      formatter={(value: number) => [`${formatFixed(value, 1)} kJ/mol`, 'ΔG(T)']}
+                                    />
+                                    <ReferenceLine
+                                      x={selectedPoint.tempKelvin}
+                                      stroke={themeSpec.tokens.accent}
+                                      strokeDasharray="3 3"
+                                      strokeWidth={1.2}
+                                    />
+                                    <Area
+                                      type="monotone"
+                                      dataKey="gibbsFreeEnergy"
+                                      stroke={tracePalette.highlight}
+                                      strokeWidth={2}
+                                      fillOpacity={1}
+                                      fill="url(#thermoGibbsGrad)"
+                                      name="ΔG (kJ/mol)"
+                                    />
+                                    <ReferenceDot
+                                      x={selectedPoint.tempKelvin}
+                                      y={selectedPoint.gibbsFreeEnergy}
+                                      r={4.5}
+                                      fill={tracePalette.highlight}
+                                      stroke={themeSpec.tokens.surface}
+                                      strokeWidth={2}
+                                    />
+                                  </AreaChart>
+                                ) : (
+                                  <ComposedChart data={sweepData} margin={{ top: 10, right: 12, left: -8, bottom: 4 }}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke={themeSpec.tokens.border} strokeOpacity={0.35} />
+                                    <XAxis
+                                      dataKey="tempKelvin"
+                                      tick={{ fill: themeSpec.tokens.textMuted, fontSize: 9, fontFamily: 'ui-monospace, monospace' }}
+                                      stroke={themeSpec.tokens.border}
+                                      tickFormatter={(v) => `${v}K`}
+                                    />
+                                    <YAxis
+                                      tick={{ fill: themeSpec.tokens.textMuted, fontSize: 9, fontFamily: 'ui-monospace, monospace' }}
+                                      stroke={themeSpec.tokens.border}
+                                      width={46}
+                                    />
+                                    <Tooltip
+                                      contentStyle={{
+                                        backgroundColor: themeSpec.tokens.surface,
+                                        borderColor: themeSpec.tokens.border,
+                                        color: themeSpec.tokens.textPrimary,
+                                        borderRadius: '8px',
+                                        fontSize: '10px',
+                                        fontFamily: 'ui-monospace, monospace',
+                                      }}
+                                      labelFormatter={(lbl) => `T = ${lbl} K (${(Number(lbl) - 273.15).toFixed(0)} °C)`}
+                                      formatter={(value: number, name: string) => [`${formatFixed(value, 1)} J/mol·K`, name]}
+                                    />
+                                    <ReferenceLine
+                                      x={selectedPoint.tempKelvin}
+                                      stroke={themeSpec.tokens.accent}
+                                      strokeDasharray="3 3"
+                                      strokeWidth={1.2}
+                                    />
+                                    <Line
+                                      type="monotone"
+                                      dataKey="entropy"
+                                      stroke={tracePalette.primary}
+                                      strokeWidth={2}
+                                      dot={false}
+                                      name="S(T)"
+                                    />
+                                    <Line
+                                      type="monotone"
+                                      dataKey="heatCapacity"
+                                      stroke={tracePalette.secondary}
+                                      strokeWidth={2}
+                                      strokeDasharray="4 2"
+                                      dot={false}
+                                      name="Cp(T)"
+                                    />
+                                    <ReferenceDot
+                                      x={selectedPoint.tempKelvin}
+                                      y={selectedPoint.entropy}
+                                      r={4}
+                                      fill={tracePalette.primary}
+                                      stroke={themeSpec.tokens.surface}
+                                      strokeWidth={1.5}
+                                    />
+                                    <ReferenceDot
+                                      x={selectedPoint.tempKelvin}
+                                      y={selectedPoint.heatCapacity}
+                                      r={4}
+                                      fill={tracePalette.secondary}
+                                      stroke={themeSpec.tokens.surface}
+                                      strokeWidth={1.5}
+                                    />
+                                  </ComposedChart>
+                                )}
                               </ResponsiveContainer>
                             </div>
                           </div>
@@ -6773,58 +6508,59 @@ ${getDSpacingsFromPattern(inspectingResult.pattern, xrdWavelength).map(p => `${p
                       );
                     })()}
                   </div>
-
                 </div>
               )}
             </div>
-
           </div>
-
         </div>
-
       </div>
 
       {/* FLOATING COMPARISON ACTION TRAY */}
       <AnimatePresence>
         {comparedMaterials.length > 0 && (
           <motion.div
-            initial={{ opacity: 0, y: 50, x: "-50%" }}
-            animate={{ opacity: 1, y: 0, x: "-50%" }}
-            exit={{ opacity: 0, y: 50, x: "-50%" }}
-            className="fixed bottom-6 left-1/2 z-50 bg-[#060B13]/95 backdrop-blur-xl border border-amber-500/30 px-6 py-4 rounded-full shadow-[0_10px_35px_rgba(245,158,11,0.25),inset_0_2px_15px_rgba(255,255,255,0.05)] flex items-center justify-between gap-6 max-w-md md:max-w-xl w-[92%] transition-all duration-300"
+            initial={{ opacity: 0, y: 40, x: '-50%' }}
+            animate={{ opacity: 1, y: 0, x: '-50%' }}
+            exit={{ opacity: 0, y: 40, x: '-50%' }}
+            className={`fixed bottom-5 left-1/2 z-50 border px-5 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-4 max-w-lg w-[92%] ${
+              dark
+                ? 'bg-slate-900/95 border-slate-700 text-slate-100 backdrop-blur-md'
+                : 'bg-white/95 border-slate-300 text-slate-900 backdrop-blur-md'
+            }`}
           >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-amber-500/15 rounded-xl border border-amber-500/30 shadow-inner">
-                <Scale className="w-5 h-5 text-amber-300" />
-              </div>
-              <div className="font-mono">
-                <div className="text-slate-200 text-[11px] font-extrabold uppercase tracking-wider">{t('Comparison Tray', 'Comparison Tray')}</div>
-                <div className="text-amber-400 font-bold text-[10px] mt-0.5">{comparedMaterials.length} / 4 {t('Materials Chosen', 'Materials Chosen')}</div>
+            <div className="flex items-center gap-3 font-mono">
+              <Scale className="w-4 h-4 text-amber-500 shrink-0" />
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider">{t('Comparison Tray', 'Comparison Tray')}</div>
+                <div className={`text-[10px] tabular-nums ${mutedTextCls}`}>
+                  {comparedMaterials.length} / 4 {t('phases staged', 'phases staged')}
+                </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   setShowComparisonSuite(true);
-                  // Smoothly scroll to the comparison section
                   const compElement = document.getElementById('comparison-suite-section');
                   if (compElement) {
                     compElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   } else {
-                    window.scrollTo({ top: 300, behavior: 'smooth' });
+                    window.scrollTo({ top: 200, behavior: 'smooth' });
                   }
                 }}
-                className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 rounded-full font-bold uppercase tracking-wider text-[10px] shadow-[0_2px_10px_rgba(245,158,11,0.3)] hover:shadow-[0_2px_15px_rgba(245,158,11,0.5)] transition-all cursor-pointer"
+                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-mono font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
-                {t('Compare Side-by-Side', 'Compare Side-by-Side')}
+                {t('Compare Overlay', 'Compare Overlay')}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setComparedMaterials([]);
                   setShowComparisonSuite(false);
                 }}
-                className="p-2 bg-white/5 hover:bg-rose-500/15 border border-white/5 hover:border-rose-500/20 text-slate-400 hover:text-rose-400 rounded-full transition-all cursor-pointer"
+                className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${inputControlCls}`}
                 title={t('Clear List', 'Clear List')}
               >
                 <X className="w-4 h-4" />

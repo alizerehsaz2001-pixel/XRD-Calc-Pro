@@ -9455,22 +9455,26 @@ export const integrateRawPeakMoments = (
   const autoCentroid = sumIX / sumI;
   const twoThetaCentroid = userCentroid && userCentroid > 0 ? userCentroid : autoCentroid;
 
-  // Estimate FWHM
+  // Estimate FWHM with linear sub-grid interpolation at half-maximum
   const halfMax = maxNetI / 2;
   let leftCross = maxPos;
   let rightCross = maxPos;
   for (let i = 0; i < netProfile.length - 1; i++) {
-    if (netProfile[i].twoTheta <= maxPos && netProfile[i].netIntensity <= halfMax && netProfile[i + 1].netIntensity >= halfMax) {
-      leftCross = netProfile[i].twoTheta;
+    const p1 = netProfile[i];
+    const p2 = netProfile[i + 1];
+    if (p1.twoTheta <= maxPos && p1.netIntensity <= halfMax && p2.netIntensity >= halfMax && p2.netIntensity > p1.netIntensity) {
+      const frac = (halfMax - p1.netIntensity) / (p2.netIntensity - p1.netIntensity);
+      leftCross = p1.twoTheta + frac * (p2.twoTheta - p1.twoTheta);
     }
-    if (netProfile[i].twoTheta >= maxPos && netProfile[i].netIntensity >= halfMax && netProfile[i + 1].netIntensity <= halfMax) {
-      rightCross = netProfile[i + 1].twoTheta;
+    if (p1.twoTheta >= maxPos && p1.netIntensity >= halfMax && p2.netIntensity <= halfMax && p1.netIntensity > p2.netIntensity) {
+      const frac = (p1.netIntensity - halfMax) / (p1.netIntensity - p2.netIntensity);
+      rightCross = p1.twoTheta + frac * (p2.twoTheta - p1.twoTheta);
       break;
     }
   }
   const fwhm = Math.max(0.02, Math.abs(rightCross - leftCross) || 0.25);
 
-  // Integrated area & Integral breadth
+  // Integrated area & Integral breadth beta_I = Area / I_max
   let integratedArea = 0;
   for (let i = 0; i < netProfile.length - 1; i++) {
     const dx = netProfile[i + 1].twoTheta - netProfile[i].twoTheta;
@@ -9478,8 +9482,14 @@ export const integrateRawPeakMoments = (
     integratedArea += avgY * dx;
   }
   const integralBreadthDeg = maxNetI > 0 ? integratedArea / maxNetI : fwhm;
-  const shapeFactorPhi = integralBreadthDeg > 0 ? (2 * fwhm) / integralBreadthDeg : 0.8;
-  const lorentzianFractionEta = Math.max(0, Math.min(1, 1.36603 * (1 - 0.636619 / Math.max(0.63, shapeFactorPhi))));
+  // Exact Langford shape factor phi = FWHM / beta_I in [2/pi = 0.6366 (Lorentzian), 2*sqrt(ln2/pi) = 0.9394 (Gaussian)]
+  const shapeFactorPhi = integralBreadthDeg > 0 ? fwhm / integralBreadthDeg : 0.8;
+  // Invert Voigt shape factor phi -> Lorentzian mixing eta (de Keijser / Langford)
+  const clampedPhi = Math.max(0.63662, Math.min(0.93944, shapeFactorPhi));
+  const lorentzianFractionEta = Math.max(
+    0,
+    Math.min(1, (0.93944 - clampedPhi) / (0.93944 - 0.63662))
+  );
 
   // Progressive moment calculation over integration range limits sigma
   const minAvailableSigma = Math.max(0.1, fwhm * 0.6);
@@ -9555,6 +9565,60 @@ export const integrateRawPeakMoments = (
   };
 };
 
+// Helper: invert a symmetric 3x3 matrix using cofactors (for weighted quadratic OLS/WLS/Huber covariance)
+const invert3x3Matrix = (m: number[][]): number[][] | null => {
+  const [a, b, c] = m[0];
+  const [d, e, f] = m[1];
+  const [g, h, i] = m[2];
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const D = -(b * i - c * h);
+  const E = a * i - c * g;
+  const F = -(a * h - b * g);
+  const G = b * f - c * e;
+  const H = -(a * f - c * d);
+  const I = a * e - b * d;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-28) return null;
+  const invDet = 1 / det;
+  return [
+    [A * invDet, D * invDet, G * invDet],
+    [B * invDet, E * invDet, H * invDet],
+    [C * invDet, F * invDet, I * invDet]
+  ];
+};
+
+// Helper: solve a small dense linear system (n <= 4) via Gaussian elimination with partial pivoting
+const solveSmallLinearSystem = (A: number[][], b: number[]): number[] | null => {
+  const n = b.length;
+  const M = A.map((row, idx) => [...row, b[idx]]);
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(M[r][col]) > maxVal) {
+        maxVal = Math.abs(M[r][col]);
+        pivotRow = r;
+      }
+    }
+    if (maxVal < 1e-26) return null;
+    if (pivotRow !== col) {
+      const tmp = M[col];
+      M[col] = M[pivotRow];
+      M[pivotRow] = tmp;
+    }
+    const pivot = M[col][col];
+    for (let c = col; c <= n; c++) M[col][c] /= pivot;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = M[r][col];
+      for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+    }
+  }
+  return M.map(row => row[n]);
+};
+
 export const calculateMethodOfMoments = (
   wavelength: number,
   twoTheta0: number,
@@ -9569,6 +9633,9 @@ export const calculateMethodOfMoments = (
     kAlpha2Correction?: boolean;
     shapeK?: number;
     burgersVectorNm?: number;
+    regressionMode?: 'OLS' | 'WLS-LowSigma' | 'Huber-Robust';
+    minSigmaFitDeg?: number;
+    maxSigmaFitDeg?: number;
   }
 ): MethodOfMomentsResult | null => {
   if (wavelength <= 0 || twoTheta0 <= 0 || twoTheta0 >= 180 || momentInputs.length < 3) {
@@ -9591,6 +9658,9 @@ export const calculateMethodOfMoments = (
   const kAlpha2Corr = advancedPhysics?.kAlpha2Correction || false;
   const shapeK = advancedPhysics?.shapeK || 1.0;
   const burgersVectorNm = advancedPhysics?.burgersVectorNm || 0.25;
+  const regressionMode: 'OLS' | 'WLS-LowSigma' | 'Huber-Robust' = advancedPhysics?.regressionMode || 'OLS';
+  const minSigmaFitDeg = advancedPhysics?.minSigmaFitDeg;
+  const maxSigmaFitDeg = advancedPhysics?.maxSigmaFitDeg;
 
   // Instrumental variance contribution W_inst
   let peakInstFwhmDeg = instFwhm;
@@ -9603,14 +9673,18 @@ export const calculateMethodOfMoments = (
   // Gaussian variance equivalent for instrumental FWHM: W_inst = betaInstRad^2 / (8 * ln(2))
   const wInstRad2 = (betaInstRad * betaInstRad) / (8 * Math.LN2);
 
-  // Convert inputs to radians with physical corrections
+  // Reciprocal-space scale factor: q [nm^-1] = (cos(theta0) / lambda_nm) * sigma_rad
+  const lambdaNm = wavelength * 0.1;
+  const qScaleNmInvPerRad = cosTheta0 / lambdaNm;
+
+  // Convert inputs to radians & reciprocal space with physical corrections
   const points: MomentDataPoint[] = momentInputs.map(pt => {
     const sigmaRad = pt.sigmaDeg * DEG_TO_RAD;
     let varianceDeg2 = pt.varianceDeg2;
 
     // Optional K-alpha2 doublet correction
     if (kAlpha2Corr && twoTheta0Corr > 30) {
-      const doubletSepDeg = (1.54439 - 1.54056) / 1.54056 * Math.tan(theta0Rad) * RAD_TO_DEG;
+      const doubletSepDeg = ((1.54439 - 1.54056) / 1.54056) * Math.tan(theta0Rad) * RAD_TO_DEG;
       const doubletVarAddition = (doubletSepDeg * doubletSepDeg) / 12;
       varianceDeg2 = Math.max(0.000001, varianceDeg2 - doubletVarAddition * 0.2);
     }
@@ -9638,6 +9712,17 @@ export const calculateMethodOfMoments = (
     const excessKurtosis = kurtosis !== undefined ? kurtosis - 3.0 : undefined;
     const skewness = pt.mu3Rad3 && varianceRad2 > 0 ? pt.mu3Rad3 / Math.pow(varianceRad2, 1.5) : undefined;
 
+    const qNmInv = qScaleNmInvPerRad * sigmaRad;
+    const v2NmInv2 = qScaleNmInvPerRad * qScaleNmInvPerRad * varianceRad2;
+    const v4OverQ2 =
+      pt.mu4Rad4 !== undefined && qNmInv > 1e-8
+        ? (Math.pow(qScaleNmInvPerRad, 4) * pt.mu4Rad4) / (qNmInv * qNmInv)
+        : undefined;
+
+    const outOfWindow =
+      (minSigmaFitDeg !== undefined && pt.sigmaDeg < minSigmaFitDeg - 1e-6) ||
+      (maxSigmaFitDeg !== undefined && pt.sigmaDeg > maxSigmaFitDeg + 1e-6);
+
     return {
       sigmaDeg: pt.sigmaDeg,
       sigmaRad,
@@ -9648,60 +9733,210 @@ export const calculateMethodOfMoments = (
       skewness,
       kurtosis,
       excessKurtosis,
-      excluded: pt.excluded
+      qNmInv,
+      v2NmInv2,
+      v4OverQ2,
+      excluded: pt.excluded,
+      outOfWindow
     };
   });
 
-  const activePoints = points.filter(p => !p.excluded);
-  if (activePoints.length < 3) {
+  const activeIndices: number[] = [];
+  points.forEach((p, idx) => {
+    if (!p.excluded && !p.outOfWindow) activeIndices.push(idx);
+  });
+
+  if (activeIndices.length < 3) {
     return null;
   }
 
-  // Fit quadratic equation on active points: W(sigma) = W0 + K1 * sigma + K2 * sigma^2
-  let n = activePoints.length;
-  let sumX = 0, sumX2 = 0, sumX3 = 0, sumX4 = 0;
-  let sumY = 0, sumXY = 0, sumX2Y = 0;
+  // Weighted Quadratic Normal Equations: W(sigma) = W0 + K1*sigma + K2*sigma^2
+  const solveWeightedQuadratic = (weights: number[]) => {
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+    let sy = 0, sxy = 0, sx2y = 0;
+    activeIndices.forEach((pIdx, i) => {
+      const p = points[pIdx];
+      const w = weights[i];
+      const x = p.sigmaRad;
+      const y = p.varianceRad2;
+      const x2 = x * x;
+      s0 += w;
+      s1 += w * x;
+      s2 += w * x2;
+      s3 += w * x2 * x;
+      s4 += w * x2 * x2;
+      sy += w * y;
+      sxy += w * x * y;
+      sx2y += w * x2 * y;
+    });
+    const xtx = [
+      [s0, s1, s2],
+      [s1, s2, s3],
+      [s2, s3, s4]
+    ];
+    const invXtX = invert3x3Matrix(xtx);
+    if (!invXtX) return null;
+    const beta = [
+      invXtX[0][0] * sy + invXtX[0][1] * sxy + invXtX[0][2] * sx2y,
+      invXtX[1][0] * sy + invXtX[1][1] * sxy + invXtX[1][2] * sx2y,
+      invXtX[2][0] * sy + invXtX[2][1] * sxy + invXtX[2][2] * sx2y
+    ];
+    return { beta, invXtX };
+  };
 
-  for (const p of activePoints) {
-    const x = p.sigmaRad;
-    const y = p.varianceRad2;
-    const x2 = x * x;
-    sumX += x;
-    sumX2 += x2;
-    sumX3 += x2 * x;
-    sumX4 += x2 * x2;
-    sumY += y;
-    sumXY += x * y;
-    sumX2Y += x2 * y;
+  // Initialize weights based on regressionMode
+  let weights = activeIndices.map(pIdx => {
+    if (regressionMode === 'WLS-LowSigma') {
+      // Weight inversely with sigma to emphasize low-noise core/wing cuts over high-sigma tail noise
+      return 1 / Math.max(0.05, points[pIdx].sigmaDeg);
+    }
+    return 1.0;
+  });
+
+  let fit = solveWeightedQuadratic(weights);
+  if (!fit) return null;
+
+  // Huber IRLS refinement (5 iterations) when Huber-Robust is selected
+  if (regressionMode === 'Huber-Robust' && activeIndices.length >= 4) {
+    for (let iter = 0; iter < 6; iter++) {
+      const res = activeIndices.map(pIdx => {
+        const p = points[pIdx];
+        const x = p.sigmaRad;
+        return p.varianceRad2 - (fit!.beta[0] + fit!.beta[1] * x + fit!.beta[2] * x * x);
+      });
+      const absRes = res.map(Math.abs).sort((a, b) => a - b);
+      const mad = absRes[Math.floor(absRes.length / 2)] || 1e-9;
+      const scale = Math.max(1e-10, 1.4826 * mad);
+      const delta = 1.345 * scale;
+      weights = res.map(r => {
+        const ar = Math.abs(r);
+        return ar <= delta ? 1.0 : delta / ar;
+      });
+      const nextFit = solveWeightedQuadratic(weights);
+      if (nextFit) fit = nextFit;
+    }
   }
 
-  // 3x3 System matrix solving via Gaussian Elimination / Cramer's rule
-  const detA = n * (sumX2 * sumX4 - sumX3 * sumX3) -
-               sumX * (sumX * sumX4 - sumX3 * sumX2) +
-               sumX2 * (sumX * sumX3 - sumX2 * sumX2);
+  // Record final normalized weights back onto points
+  const maxW = Math.max(...weights, 1e-12);
+  activeIndices.forEach((pIdx, i) => {
+    points[pIdx].weight = weights[i] / maxW;
+  });
 
-  if (Math.abs(detA) < 1e-20) return null;
+  const [interceptW0, slopeK1, quadraticK2] = fit.beta;
+  const invXtX = fit.invXtX;
 
-  const detW0 = sumY * (sumX2 * sumX4 - sumX3 * sumX3) -
-                sumX * (sumXY * sumX4 - sumX3 * sumX2Y) +
-                sumX2 * (sumXY * sumX3 - sumX2 * sumX2Y);
+  // Fit statistics (R^2, Adjusted R^2, RMSE, Covariance parameter standard errors)
+  const nActive = activeIndices.length;
+  const meanY = activeIndices.reduce((acc, idx) => acc + points[idx].varianceRad2, 0) / nActive;
+  let ssTot = 0;
+  let ssRes = 0;
+  let ssResWeighted = 0;
+  let ssResDeg2 = 0;
 
-  const detK1 = n * (sumXY * sumX4 - sumX3 * sumX2Y) -
-                sumY * (sumX * sumX4 - sumX3 * sumX2) +
-                sumX2 * (sumX * sumX2Y - sumXY * sumX2);
+  activeIndices.forEach((pIdx, i) => {
+    const p = points[pIdx];
+    const x = p.sigmaRad;
+    const yHat = interceptW0 + slopeK1 * x + quadraticK2 * x * x;
+    const errRad2 = p.varianceRad2 - yHat;
+    const errDeg2 = errRad2 * RAD_TO_DEG * RAD_TO_DEG;
+    ssTot += Math.pow(p.varianceRad2 - meanY, 2);
+    ssRes += errRad2 * errRad2;
+    ssResWeighted += weights[i] * errRad2 * errRad2;
+    ssResDeg2 += errDeg2 * errDeg2;
+  });
 
-  const detK2 = n * (sumX2 * sumX2Y - sumXY * sumX3) -
-                sumX * (sumX * sumX2Y - sumXY * sumX2) +
-                sumY * (sumX * sumX3 - sumX2 * sumX2);
+  const dof = Math.max(1, nActive - 3);
+  const rSquared = ssTot === 0 ? 0 : Math.max(0, Math.min(1, 1 - ssRes / ssTot));
+  const adjustedRSquared =
+    nActive > 3 ? Math.max(0, 1 - ((1 - rSquared) * (nActive - 1)) / (nActive - 3)) : rSquared;
+  const rmseDeg2 = Math.sqrt(ssResDeg2 / dof);
+  const residualVarRad4 = ssResWeighted / dof;
 
-  const interceptW0 = detW0 / detA;
-  const slopeK1 = detK1 / detA;
-  const quadraticK2 = detK2 / detA;
+  const interceptW0StdErr = Math.sqrt(Math.max(0, invXtX[0][0] * residualVarRad4));
+  const slopeK1StdErr = Math.sqrt(Math.max(0, invXtX[1][1] * residualVarRad4));
+  const quadraticK2StdErr = Math.sqrt(Math.max(0, invXtX[2][2] * residualVarRad4));
 
-  // Calculate R-squared for quadratic fit
-  const meanY = sumY / n;
-  let ssTot = 0, ssRes = 0;
+  // Groma–Borbély restricted 2nd moment fit in reciprocal space:
+  // v2(q) = c0 + c1 * q + c2 * ln(q), where c1 = 1 / (pi^2 * <L>_A), c2 = Lambda*<rho> / (2*pi^2)
+  let gromaAreaSizeNm: number | undefined = undefined;
+  let gromaDislocationFactor: number | undefined = undefined;
+  let gromaCoeffs: number[] | null = null;
+  if (nActive >= 4) {
+    const gA = [
+      [0, 0, 0],
+      [0, 0, 0],
+      [0, 0, 0]
+    ];
+    const gB = [0, 0, 0];
+    for (const pIdx of activeIndices) {
+      const p = points[pIdx];
+      const q = p.qNmInv || 0;
+      const v2 = p.v2NmInv2 || 0;
+      if (q <= 1e-8) continue;
+      const basis = [1, q, Math.log(q)];
+      for (let r = 0; r < 3; r++) {
+        gB[r] += basis[r] * v2;
+        for (let c = 0; c < 3; c++) {
+          gA[r][c] += basis[r] * basis[c];
+        }
+      }
+    }
+    gromaCoeffs = solveSmallLinearSystem(gA, gB);
+    if (gromaCoeffs) {
+      const [, c1, c2] = gromaCoeffs;
+      if (c1 > 1e-6) {
+        gromaAreaSizeNm = 1 / (Math.PI * Math.PI * c1);
+      }
+      if (Number.isFinite(c2)) {
+        gromaDislocationFactor = Math.max(0, 2 * Math.PI * Math.PI * c2);
+      }
+    }
+  }
 
+  // Cubic Background-Error Probe (Wilson 1962):
+  // Constant background error delta_I adds a cubic sigma^3 distortion to W(sigma).
+  let cubicCoeffK3: number | undefined = undefined;
+  let backgroundBiasStatus: 'clean' | 'over-subtracted' | 'under-subtracted' = 'clean';
+  let backgroundBiasNote = 'No statistically significant cubic tail distortion detected (background subtraction well-balanced).';
+  if (nActive >= 5) {
+    const cA = [
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0]
+    ];
+    const cB = [0, 0, 0, 0];
+    for (const pIdx of activeIndices) {
+      const p = points[pIdx];
+      const x = p.sigmaRad;
+      const y = p.varianceRad2;
+      const basis = [1, x, x * x, x * x * x];
+      for (let r = 0; r < 4; r++) {
+        cB[r] += basis[r] * y;
+        for (let c = 0; c < 4; c++) {
+          cA[r][c] += basis[r] * basis[c];
+        }
+      }
+    }
+    const cubicBeta = solveSmallLinearSystem(cA, cB);
+    if (cubicBeta && Number.isFinite(cubicBeta[3])) {
+      cubicCoeffK3 = cubicBeta[3];
+      const maxSigRad = Math.max(...activeIndices.map(i => points[i].sigmaRad));
+      const maxWRad2 = Math.max(...activeIndices.map(i => points[i].varianceRad2), 1e-12);
+      const cubicFractionAtMax = (cubicCoeffK3 * Math.pow(maxSigRad, 3)) / maxWRad2;
+      if (cubicFractionAtMax > 0.08) {
+        backgroundBiasStatus = 'under-subtracted';
+        backgroundBiasNote = `Positive cubic tail drift (+${(cubicFractionAtMax * 100).toFixed(1)}% at σ_max) suggests slightly under-subtracted background lifting outer wings.`;
+      } else if (cubicFractionAtMax < -0.08) {
+        backgroundBiasStatus = 'over-subtracted';
+        backgroundBiasNote = `Negative cubic tail droop (${(cubicFractionAtMax * 100).toFixed(1)}% at σ_max) suggests over-subtracted background clipping outer Cauchy tails.`;
+      }
+    }
+  }
+
+  // Build fitted points with standardized residuals and outlier flags
+  const rmseSafe = Math.max(rmseDeg2, 1e-7);
   const fittedPoints = points.map(p => {
     const x = p.sigmaRad;
     const fittedWRad2 = interceptW0 + slopeK1 * x + quadraticK2 * x * x;
@@ -9709,11 +9944,12 @@ export const calculateMethodOfMoments = (
     const linearComponentDeg2 = (interceptW0 + slopeK1 * x) * RAD_TO_DEG * RAD_TO_DEG;
     const quadraticComponentDeg2 = (quadraticK2 * x * x) * RAD_TO_DEG * RAD_TO_DEG;
     const residualDeg2 = p.varianceDeg2 - fittedWDeg2;
-
-    if (!p.excluded) {
-      ssTot += Math.pow(p.varianceRad2 - meanY, 2);
-      ssRes += Math.pow(p.varianceRad2 - fittedWRad2, 2);
-    }
+    const stdResidual = residualDeg2 / rmseSafe;
+    const isOutlier = !p.excluded && !p.outOfWindow && Math.abs(stdResidual) > 2.2 && rmseDeg2 > 1e-5;
+    const gromaV2FitNmInv2 =
+      gromaCoeffs && p.qNmInv && p.qNmInv > 1e-8
+        ? gromaCoeffs[0] + gromaCoeffs[1] * p.qNmInv + gromaCoeffs[2] * Math.log(p.qNmInv)
+        : undefined;
 
     return {
       sigmaDeg: p.sigmaDeg,
@@ -9723,19 +9959,22 @@ export const calculateMethodOfMoments = (
       linearComponentDeg2,
       quadraticComponentDeg2,
       residualDeg2,
-      excluded: p.excluded
+      stdResidual,
+      isOutlier,
+      excluded: p.excluded,
+      outOfWindow: p.outOfWindow,
+      gromaV2FitNmInv2
     };
   });
 
-  const rSquared = ssTot === 0 ? 0 : Math.max(0, 1 - (ssRes / ssTot));
-
-  // Compute physical parameters:
-  // Volume-weighted crystallite size: D_V = (shapeK * lambda) / (pi^2 * K1 * cos(theta0)) in Angstroms
-  // Convert to nm by dividing by 10
+  // Physical parameters & 1-sigma error propagation:
+  // Volume-weighted crystallite size: D_V = (shapeK * lambda) / (pi^2 * K1 * cos(theta0)) [Angstrom] -> /10 [nm]
   let sizeNm = 0;
+  let sizeUncertaintyNm = 0;
   if (slopeK1 > 1e-12) {
     const sizeAngstrom = (shapeK * wavelength) / (Math.PI * Math.PI * slopeK1 * cosTheta0);
     sizeNm = Math.max(0, sizeAngstrom / 10);
+    sizeUncertaintyNm = Math.min(sizeNm * 0.95, sizeNm * (slopeK1StdErr / slopeK1));
   }
 
   // Apparent Area-weighted column length <L>_A (~ D_V / 2 for Cauchy size broadening)
@@ -9743,8 +9982,10 @@ export const calculateMethodOfMoments = (
 
   // RMS microstrain <e^2>^0.5 = sqrt(max(0, K2)) / (2 * tan(theta0))
   let rmsStrain = 0;
+  let rmsStrainUncertainty = 0;
   if (quadraticK2 > 0) {
     rmsStrain = Math.sqrt(quadraticK2) / (2 * tanTheta0);
+    rmsStrainUncertainty = quadraticK2StdErr / (4 * tanTheta0 * Math.sqrt(quadraticK2));
   }
 
   // Dislocation density rho = (2 * sqrt(3) * rmsStrain) / (D_V_m * b_m)
@@ -9755,15 +9996,19 @@ export const calculateMethodOfMoments = (
     dislocationDensity = (2 * Math.sqrt(3) * rmsStrain) / (dVm * bm);
   }
 
-  // Mean kurtosis and skewness
-  const validKurtoses = points.filter(p => p.kurtosis !== undefined).map(p => p.kurtosis as number);
+  // Mean kurtosis and skewness across active points
+  const validKurtoses = activeIndices
+    .map(i => points[i].kurtosis)
+    .filter((k): k is number => k !== undefined);
   const meanKurtosis = validKurtoses.length > 0 ? validKurtoses.reduce((a, b) => a + b, 0) / validKurtoses.length : 3.0;
 
-  const validSkewnesses = points.filter(p => p.skewness !== undefined).map(p => p.skewness as number);
+  const validSkewnesses = activeIndices
+    .map(i => points[i].skewness)
+    .filter((s): s is number => s !== undefined);
   const meanSkewness = validSkewnesses.length > 0 ? validSkewnesses.reduce((a, b) => a + b, 0) / validSkewnesses.length : 0.0;
 
-  // Quality score (0 - 100)
-  let qualityScore = Math.round(rSquared * 70 + Math.min(20, points.length * 2.5));
+  // Legacy qualityScore retained only for backward compatibility with AIAnalysis payload
+  let qualityScore = Math.round(rSquared * 70 + Math.min(20, nActive * 2.5));
   if (slopeK1 > 0) qualityScore += 10;
   qualityScore = Math.max(10, Math.min(99, qualityScore));
 
@@ -9771,9 +10016,9 @@ export const calculateMethodOfMoments = (
   if (slopeK1 <= 0) {
     profileInterpretation = 'Negative or zero linear slope K1 detected. Range limits may be truncated or background improperly subtracted.';
   } else if (quadraticK2 <= 0) {
-    profileInterpretation = `Linear-dominated variance profile with volume-weighted domain size D_V = ${sizeNm.toFixed(2)} nm and negligible lattice strain (pure size broadening). Area-weighted column length <L>_A ≈ ${areaWeightedSizeNm.toFixed(2)} nm.`;
+    profileInterpretation = `Linear-dominated variance profile with volume-weighted domain size D_V = ${sizeNm.toFixed(2)} ± ${sizeUncertaintyNm.toFixed(2)} nm and negligible lattice strain (pure size broadening). Area-weighted column length <L>_A ≈ ${areaWeightedSizeNm.toFixed(2)} nm.`;
   } else {
-    profileInterpretation = `Mixed size and strain broadening: D_V = ${sizeNm.toFixed(2)} nm, RMS Strain <ε²>½ = ${(rmsStrain * 100).toFixed(4)}% (Dislocation Density ρ ≈ ${dislocationDensity.toExponential(2)} m⁻²). Linear slope yields reciprocal crystallite size, while quadratic curvature represents microstrain distortion.`;
+    profileInterpretation = `Mixed size and strain broadening: D_V = ${sizeNm.toFixed(2)} ± ${sizeUncertaintyNm.toFixed(2)} nm, RMS Strain <ε²>½ = ${(rmsStrain * 100).toFixed(4)}% (Dislocation Density ρ ≈ ${dislocationDensity.toExponential(2)} m⁻²). Linear slope yields reciprocal crystallite size, while quadratic curvature represents microstrain distortion.`;
   }
 
   return {
@@ -9781,17 +10026,33 @@ export const calculateMethodOfMoments = (
     theta0Rad,
     wavelength,
     slopeK1,
+    slopeK1StdErr,
     quadraticK2,
+    quadraticK2StdErr,
     interceptW0,
+    interceptW0StdErr,
     sizeNm,
+    sizeUncertaintyNm,
     areaWeightedSizeNm,
     rmsStrain,
+    rmsStrainUncertainty,
     dislocationDensity,
     burgersVectorNm,
+    gromaAreaSizeNm,
+    gromaDislocationFactor,
+    cubicCoeffK3,
+    backgroundBiasStatus,
+    backgroundBiasNote,
     qualityScore,
     meanKurtosis,
     meanSkewness,
     rSquared,
+    adjustedRSquared,
+    rmseDeg2,
+    activeCount: nActive,
+    regressionModeUsed: regressionMode,
+    minSigmaFitDeg,
+    maxSigmaFitDeg,
     points,
     fittedPoints,
     profileInterpretation,
