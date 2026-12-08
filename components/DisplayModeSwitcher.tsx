@@ -21,17 +21,17 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0 ${className}`}
+      className={`inline-flex items-center h-8 gap-0.5 p-0.5 bg-slate-100/90 dark:bg-slate-900/90 rounded-lg border border-slate-200/90 dark:border-slate-800 shrink-0 ${className}`}
     >
       {/* Mode Segmented Buttons */}
-      <div className="flex items-center gap-0.5">
+      <div className="flex items-center h-full gap-0.5">
         {/* Full-Screen Mode Button with Custom Viewport SVG */}
         <button
           type="button"
           onClick={() => setDisplayMode('fullscreen')}
-          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex items-center justify-center gap-1.5 h-full px-2 rounded-md text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
             displayMode === 'fullscreen'
-              ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-xs border border-slate-200/80 dark:border-slate-700'
+              ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-2xs ring-1 ring-slate-200/90 dark:ring-slate-700'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
           title={t(
@@ -48,7 +48,7 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
               rx="2"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.4"
+              strokeWidth="1.35"
             />
             <rect
               x="3"
@@ -57,16 +57,17 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
               height="8"
               rx="1"
               fill="currentColor"
-              fillOpacity={displayMode === 'fullscreen' ? '0.25' : '0.08'}
+              fillOpacity={displayMode === 'fullscreen' ? '0.2' : '0.07'}
             />
             <path
-              d="M 4 9 L 6.5 6.5 L 8.5 8 L 12 4.5"
+              d="M 3.8 9.2 L 6.3 6.6 L 8.2 8.1 L 11.8 4.4"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <circle cx="11.8" cy="4.4" r="0.9" fill="currentColor" />
           </svg>
           {!compact && (
             <span className="hidden sm:inline">
@@ -79,9 +80,9 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
         <button
           type="button"
           onClick={() => setDisplayMode('halfscreen')}
-          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex items-center justify-center gap-1.5 h-full px-2 rounded-md text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
             displayMode === 'halfscreen'
-              ? 'bg-white dark:bg-slate-800 text-cyan-600 dark:text-cyan-300 shadow-xs border border-slate-200/80 dark:border-slate-700'
+              ? 'bg-white dark:bg-slate-800 text-cyan-600 dark:text-cyan-300 shadow-2xs ring-1 ring-slate-200/90 dark:ring-slate-700'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
           title={t(
@@ -98,9 +99,9 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
               rx="2"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.4"
+              strokeWidth="1.35"
             />
-            <line x1="8" y1="1.5" x2="8" y2="12.5" stroke="currentColor" strokeWidth="1.3" />
+            <line x1="8" y1="1.5" x2="8" y2="12.5" stroke="currentColor" strokeWidth="1.25" />
             <rect
               x="2.5"
               y="2.5"
@@ -108,7 +109,7 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
               height="9"
               rx="0.7"
               fill="currentColor"
-              fillOpacity={displayMode === 'halfscreen' ? '0.35' : '0.12'}
+              fillOpacity={displayMode === 'halfscreen' ? '0.32' : '0.1'}
             />
           </svg>
           {!compact && (
@@ -121,11 +122,11 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
 
       {/* Half-Screen Docking Position Selectors (Only shown in half-screen mode) */}
       {displayMode === 'halfscreen' && (
-        <div className="flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-700">
+        <div className="flex items-center h-full gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-700">
           <button
             type="button"
             onClick={() => setHalfScreenPosition('left')}
-            className={`p-1 rounded text-[11px] font-bold transition-all cursor-pointer ${
+            className={`h-full px-1 rounded transition-colors cursor-pointer ${
               halfScreenPosition === 'left'
                 ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300'
                 : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -141,7 +142,7 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
           <button
             type="button"
             onClick={() => setHalfScreenPosition('center')}
-            className={`p-1 rounded text-[11px] font-bold transition-all cursor-pointer ${
+            className={`h-full px-1 rounded transition-colors cursor-pointer ${
               halfScreenPosition === 'center'
                 ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300'
                 : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -157,7 +158,7 @@ export const DisplayModeSwitcher: React.FC<DisplayModeSwitcherProps> = ({
           <button
             type="button"
             onClick={() => setHalfScreenPosition('right')}
-            className={`p-1 rounded text-[11px] font-bold transition-all cursor-pointer ${
+            className={`h-full px-1 rounded transition-colors cursor-pointer ${
               halfScreenPosition === 'right'
                 ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300'
                 : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'

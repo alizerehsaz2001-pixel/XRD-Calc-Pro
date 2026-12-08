@@ -100,7 +100,9 @@ import {
   renderScientificModuleIcon,
   getModuleScientificMeta,
   getCategoryMeta,
-  SidebarGoniometerTelemetryCard
+  SidebarGoniometerTelemetryCard,
+  SidebarGuidedInstrumentStrip,
+  VerticalGoniometerScale
 } from './components/LeftSidebarGraphics';
 import { MathFormula } from './components/common/MathFormula';
 import { getModuleMath } from './components/common/moduleMathCatalog';
@@ -1829,68 +1831,76 @@ const App: React.FC = () => {
         
         {/* Responsive Sidebar Navigation: Full Sidebar or Compact Mini Rail */}
         {isSidebarPinned ? (
-          <aside className="hidden md:flex w-72 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-white/10 h-full shrink-0 z-20 shadow-2xl relative transition-all duration-300 select-none">
-            {/* Subtle Vertical Goniometer 2θ Scale SVG along right border */}
-            <svg
-              viewBox="0 0 8 400"
-              fill="none"
-              preserveAspectRatio="none"
-              className="w-2 h-full absolute right-0 top-0 pointer-events-none opacity-20 dark:opacity-30"
-              aria-hidden="true"
-            >
-              {Array.from({ length: 41 }).map((_, idx) => {
-                const y = idx * 10;
-                const isMajor = idx % 5 === 0;
-                return (
-                  <line
-                    key={idx}
-                    x1={isMajor ? 2 : 5}
-                    y1={y}
-                    x2="8"
-                    y2={y}
-                    stroke="currentColor"
-                    strokeWidth={isMajor ? '1.1' : '0.6'}
-                    className="text-slate-400 dark:text-slate-600"
-                  />
-                );
-              })}
-            </svg>
+          <aside
+            className={`hidden md:flex w-72 flex-col border-r h-full shrink-0 z-20 relative transition-colors duration-150 select-none ${
+              theme === 'cyberpunk'
+                ? 'bg-black/95 border-cyber-accent/35 text-cyber-accent'
+                : 'bg-white/95 dark:bg-slate-950/95 border-slate-200/90 dark:border-slate-800/90'
+            }`}
+          >
+            {/* Calibrated Vertical 2θ Goniometer Vernier Scale along right edge */}
+            <VerticalGoniometerScale
+              activeRatio={
+                modules.length > 1
+                  ? Math.max(0, modules.findIndex((m) => m.id === activeModule)) / (modules.length - 1)
+                  : 0.1
+              }
+              accentHex={getModuleScientificMeta(activeModule).accentHex}
+              isCyber={theme === 'cyberpunk'}
+            />
 
-            {/* Brand & Instrument Header */}
-            <div className={`px-3.5 py-3 border-b ${theme === 'cyberpunk' ? 'border-cyber-accent/30 bg-black' : 'border-slate-200 dark:border-white/10 bg-white/80 dark:bg-slate-900/80'} flex items-center justify-between gap-2.5 backdrop-blur-md group z-10`}>
-              <div className="flex items-center gap-2.5 min-w-0">
+            {/* Brand & Instrument Header (Exact 56px height matching TopAppBar border junction) */}
+            <div
+              className={`h-14 px-3.5 border-b shrink-0 flex items-center justify-between gap-2 group z-10 ${
+                theme === 'cyberpunk'
+                  ? 'border-cyber-accent/35 bg-black'
+                  : 'border-slate-200/90 dark:border-slate-800/90 bg-white/95 dark:bg-slate-950/95'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setHasEntered(false);
+                  playSynthTone('switch');
+                }}
+                className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer focus:outline-none"
+                title={t('Return to Welcome Page & Showcase', 'Return to Welcome Page & Showcase')}
+              >
                 <CrystallographicBrandEmblem size="lg" theme={theme} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className={`font-black text-base tracking-tight ${theme === 'cyberpunk' ? 'text-cyber-accent' : 'text-slate-900 dark:text-white'} leading-none truncate`}>
+                    <span
+                      className={`font-bold text-[15px] tracking-tight leading-none truncate ${
+                        theme === 'cyberpunk' ? 'text-cyber-accent' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
                       XRD-Calc<span className={theme === 'cyberpunk' ? 'text-cyber-pink' : 'text-indigo-600 dark:text-indigo-400'}>Pro</span>
                     </span>
-                    <span className="text-[8.5px] font-mono font-bold text-slate-400 dark:text-slate-500 tabular-nums">
-                      v2.5
-                    </span>
                   </div>
-                  <span className="text-[9px] text-slate-400 dark:text-slate-500 font-mono tabular-nums font-bold uppercase tracking-wider block mt-0.5 truncate">
+                  <span className="text-[9.5px] text-slate-500 dark:text-slate-400 font-mono tabular-nums tracking-tight block mt-1 truncate">
                     2θ · d · (hkl) Diffractometry
                   </span>
                 </div>
-              </div>
+              </button>
 
               {/* Collapse to Mini Rail Button */}
               <button
+                type="button"
                 onClick={() => {
                   setIsSidebarPinned(false);
                   playSynthTone('switch');
                 }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent hover:border-slate-200 dark:hover:border-slate-800 transition-all cursor-pointer shrink-0"
+                className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer shrink-0"
                 title={t('Collapse to Compact Instrument Rail', 'Collapse to Compact Instrument Rail')}
+                aria-label="Collapse to Compact Instrument Rail"
               >
                 <PanelLeftClose className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Mode Switcher: Guided 5-Step Flow vs All 32 Expert Tools */}
-            <div className="px-3.5 pt-2.5 pb-1.5 shrink-0 z-10 border-b border-slate-100 dark:border-slate-800/80">
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            {/* Mode Switcher: Guided 5-Step Flow vs All Expert Tools */}
+            <div className="px-3 pt-2.5 pb-2 shrink-0 z-10 border-b border-slate-200/80 dark:border-slate-800/80">
+              <div className="grid grid-cols-2 gap-0.5 p-0.5 h-8 rounded-lg bg-slate-100/90 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -1898,10 +1908,10 @@ const App: React.FC = () => {
                     setSidebarSearch('');
                     playSynthTone('switch');
                   }}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`h-full px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     sidebarMode === 'guided' && !sidebarSearch.trim()
-                      ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-2xs ring-1 ring-slate-200/90 dark:ring-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                   title="Simple step-by-step workflow for core XRD tasks"
                 >
@@ -1913,19 +1923,19 @@ const App: React.FC = () => {
                     setSidebarMode('all');
                     playSynthTone('switch');
                   }}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`h-full px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     sidebarMode === 'all' || !!sidebarSearch.trim()
-                      ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-2xs ring-1 ring-slate-200/90 dark:ring-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
-                  title="Browse all 32 specialized crystallography & diffraction modules"
+                  title="Browse all specialized crystallography & diffraction modules"
                 >
                   <span>All {modules.length} Tools</span>
                 </button>
               </div>
             </div>
 
-            {/* Interactive Ewald Sphere & Bragg Goniometer Telemetry Card (Full in Expert Mode, Compact Strip in Guided Mode) */}
+            {/* Interactive Ewald Sphere & Bragg Goniometer Card (Expert Mode) or Compact Optical Strip (Guided Mode) */}
             {sidebarMode === 'all' ? (
               <SidebarGoniometerTelemetryCard
                 activeModule={activeModule}
@@ -1944,42 +1954,22 @@ const App: React.FC = () => {
                 }}
               />
             ) : (
-              <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px] bg-slate-50/60 dark:bg-slate-950/40 shrink-0 z-10">
-                <div className="flex items-center gap-1.5 font-mono text-slate-600 dark:text-slate-300 truncate">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                  <span>λ={wavelength.toFixed(4)}Å</span>
-                  <span className="text-slate-300 dark:text-slate-700">·</span>
-                  <span>{results.length} peaks</span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowWhyXrdPage(true);
-                      playSynthTone('switch');
-                    }}
-                    className="px-2 py-0.5 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 font-semibold text-[10px] cursor-pointer transition-colors"
-                    title="Explore real-world applications of X-Ray Diffraction"
-                  >
-                    Why XRD?
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHasEntered(false);
-                      playSynthTone('switch');
-                    }}
-                    className="px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-[10px] cursor-pointer transition-colors"
-                    title="Open Welcome Tour"
-                  >
-                    Home
-                  </button>
-                </div>
-              </div>
+              <SidebarGuidedInstrumentStrip
+                wavelength={wavelength}
+                peaksCount={results.length}
+                onOpenWhyXrd={() => {
+                  setShowWhyXrdPage(true);
+                  playSynthTone('switch');
+                }}
+                onOpenWelcome={() => {
+                  setHasEntered(false);
+                  playSynthTone('switch');
+                }}
+              />
             )}
 
             {/* Quick Search / Filter Bar with Ctrl+K Palette Trigger */}
-            <div className="px-3.5 pt-2 pb-1.5 shrink-0 z-10">
+            <div className="px-3 pt-2 pb-1.5 shrink-0 z-10">
               <div className="relative flex items-center">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
@@ -1988,23 +1978,25 @@ const App: React.FC = () => {
                   onChange={(e) => setSidebarSearch(e.target.value)}
                   placeholder={t('Search any tool or formula...', 'Search any tool or formula...')}
                   aria-label="Search modules or equations"
-                  className="w-full pl-8 pr-14 py-1.5 text-xs bg-slate-100/90 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800 rounded-lg outline-none focus:border-indigo-500 text-slate-800 dark:text-slate-100 placeholder-slate-400 transition-colors"
+                  className="w-full h-8 pl-8 pr-12 text-xs bg-slate-50/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-lg outline-none focus:border-indigo-500 text-slate-900 dark:text-slate-100 placeholder-slate-400 transition-colors"
                 />
                 {sidebarSearch ? (
                   <button
+                    type="button"
                     onClick={() => setSidebarSearch('')}
                     aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => {
                       setIsNavigatorOpen(true);
                       playSynthTone('switch');
                     }}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 dark:text-slate-500 hover:text-indigo-500 dark:hover:text-indigo-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded cursor-pointer transition-colors"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded cursor-pointer transition-colors leading-none"
                     title={t('Open Full Scientific Command Palette (Ctrl+K)', 'Open Command Palette (Ctrl+K)')}
                   >
                     ⌘K
@@ -2018,13 +2010,20 @@ const App: React.FC = () => {
               {sidebarMode === 'guided' && !sidebarSearch.trim() ? (
                 <div className="space-y-3">
                   <div className="px-1 flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                      Core XRD Workflow (Steps 1–5)
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Core XRD Pipeline
                     </span>
-                    <span className="text-[10px] font-mono text-indigo-500 font-semibold">Start Here</span>
+                    <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-semibold">
+                      Steps 1–5
+                    </span>
                   </div>
 
-                  <div className="space-y-1.5">
+                  {/* Connected 5-Step Scientific Pipeline */}
+                  <div className="relative space-y-1.5">
+                    <div
+                      className="absolute left-[18px] top-5 bottom-5 w-px bg-slate-200 dark:bg-slate-800 pointer-events-none"
+                      aria-hidden="true"
+                    />
                     {[
                       {
                         step: 1,
@@ -2058,6 +2057,7 @@ const App: React.FC = () => {
                       }
                     ].map((item) => {
                       const isActive = activeModule === item.id;
+                      const modMeta = getModuleScientificMeta(item.id);
                       return (
                         <button
                           key={item.id}
@@ -2066,28 +2066,46 @@ const App: React.FC = () => {
                             setActiveModule(item.id);
                             playSynthTone('xrd_scan');
                           }}
-                          className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                          className={`relative w-full text-left p-2 rounded-xl border transition-colors cursor-pointer flex items-start gap-2.5 group ${
                             isActive
-                              ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-                              : 'bg-slate-50/90 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100'
+                              ? 'bg-indigo-600 text-white border-indigo-500'
+                              : 'bg-slate-50/90 dark:bg-slate-900/70 hover:bg-slate-100/90 dark:hover:bg-slate-800/80 border-slate-200/90 dark:border-slate-800 text-slate-900 dark:text-slate-100'
                           }`}
                         >
                           <div
-                            className={`w-6 h-6 rounded-lg text-xs font-mono font-black flex items-center justify-center shrink-0 mt-0.5 ${
+                            className={`relative z-10 w-6 h-6 rounded-md flex items-center justify-center shrink-0 mt-0.5 border ${
                               isActive
-                                ? 'bg-white/20 text-white'
-                                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                                ? 'bg-white/15 border-white/25 text-white'
+                                : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700'
                             }`}
                           >
-                            {item.step}
+                            {getModuleIcon(item.id, isActive)}
+                            <span
+                              className={`absolute -top-1.5 -left-1.5 w-3.5 h-3.5 rounded-sm text-[8.5px] font-mono font-bold flex items-center justify-center leading-none ${
+                                isActive
+                                  ? 'bg-slate-950 text-cyan-300'
+                                  : 'bg-indigo-600 text-white'
+                              }`}
+                            >
+                              {item.step}
+                            </span>
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold leading-snug truncate">
-                              {item.title}
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-bold leading-snug truncate">
+                                {item.title}
+                              </span>
+                              <span
+                                className={`text-[9.5px] font-mono shrink-0 ${
+                                  isActive ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'
+                                }`}
+                              >
+                                {modMeta.symbol}
+                              </span>
                             </div>
                             <div
                               className={`text-[11px] leading-snug mt-0.5 line-clamp-2 ${
-                                isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+                                isActive ? 'text-indigo-100/95' : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {item.desc}
@@ -2099,22 +2117,22 @@ const App: React.FC = () => {
                   </div>
 
                   {/* Popular Next-Step Companion Tools */}
-                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
-                    <div className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                      Popular Next Steps
+                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800/80 space-y-1">
+                    <div className="px-1 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Companion Methods
                     </div>
-                    <div className="grid grid-cols-1 gap-1">
+                    <div className="grid grid-cols-1 gap-0.5">
                       {[
-                        { id: 'xrd_curve_builder' as Module, label: 'Build Your XRD Curves', badge: 'Xc% · Builder' },
-                        { id: 'pdf_analysis' as Module, label: 'Pair Distribution Function G(r)', badge: 'S(Q)→G(r)' },
-                        { id: 'rietveld' as Module, label: 'Rietveld Refinement (Full Pattern)', badge: 'R_wp · CIF' },
-                        { id: 'xrr' as Module, label: 'X-Ray Reflectometry (XRR)', badge: 'Thin Film' },
-                        { id: 'wh' as Module, label: 'Williamson-Hall (Size + Strain)', badge: 'Strain ε' },
-                        { id: 'dl' as Module, label: 'AI Phase ID (Neural Network)', badge: 'Deep Learning' },
-                        { id: 'preferred_orientation' as Module, label: 'Preferred Orientation (Texture)', badge: 'TC(hkl)' },
-                        { id: 'compare' as Module, label: 'Compare Diffraction Patterns', badge: 'Overlay' },
-                        { id: 'unit_cells' as Module, label: '3D Crystal Unit Cells (14 Bravais)', badge: '3D Lattice' },
-                        { id: 'settings' as Module, label: 'Settings & Calibration', badge: 'Config' }
+                        { id: 'xrd_curve_builder' as Module, label: 'Build Your XRD Curves', tag: 'Xc%' },
+                        { id: 'pdf_analysis' as Module, label: 'Pair Distribution G(r)', tag: 'S(Q)→G(r)' },
+                        { id: 'rietveld' as Module, label: 'Rietveld Refinement', tag: 'R_wp' },
+                        { id: 'xrr' as Module, label: 'X-Ray Reflectometry', tag: 'XRR' },
+                        { id: 'wh' as Module, label: 'Williamson-Hall', tag: 'β·cosθ' },
+                        { id: 'dl' as Module, label: 'AI Phase ID Network', tag: 'CNN' },
+                        { id: 'preferred_orientation' as Module, label: 'Preferred Orientation', tag: 'TC(hkl)' },
+                        { id: 'compare' as Module, label: 'Compare Patterns', tag: 'Δ2θ' },
+                        { id: 'unit_cells' as Module, label: '14 Bravais Unit Cells', tag: '3D' },
+                        { id: 'settings' as Module, label: 'Settings & Calibration', tag: 'Δ2θ₀' }
                       ].map((tool) => {
                         const isActive = activeModule === tool.id;
                         return (
@@ -2125,21 +2143,32 @@ const App: React.FC = () => {
                               setActiveModule(tool.id);
                               playSynthTone('xrd_scan');
                             }}
-                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer group ${
                               isActive
-                                ? 'bg-indigo-600 text-white shadow-xs'
-                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/90 dark:hover:bg-slate-900'
                             }`}
                           >
-                            <span className="truncate">{tool.label}</span>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div
+                                className={`w-5 h-5 rounded flex items-center justify-center shrink-0 ${
+                                  isActive
+                                    ? 'bg-white/15'
+                                    : 'bg-slate-100 dark:bg-slate-900 group-hover:bg-indigo-50 dark:group-hover:bg-indigo-950/50'
+                                }`}
+                              >
+                                {getModuleIcon(tool.id, isActive)}
+                              </div>
+                              <span className="truncate">{tool.label}</span>
+                            </div>
                             <span
-                              className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+                              className={`text-[10px] font-mono tabular-nums shrink-0 ${
                                 isActive
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                  ? 'text-indigo-100'
+                                  : 'text-slate-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-cyan-300'
                               }`}
                             >
-                              {tool.badge}
+                              {tool.tag}
                             </span>
                           </button>
                         );
@@ -2147,14 +2176,14 @@ const App: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Button to reveal all 32 modules */}
+                  {/* Button to reveal all modules */}
                   <button
                     type="button"
                     onClick={() => {
                       setSidebarMode('all');
                       playSynthTone('switch');
                     }}
-                    className="w-full py-2 px-3 rounded-xl border border-dashed border-indigo-400/50 dark:border-indigo-500/40 bg-indigo-50/50 dark:bg-indigo-950/20 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="w-full h-8 px-3 rounded-lg border border-dashed border-indigo-400/55 dark:border-indigo-500/40 bg-indigo-50/50 dark:bg-indigo-950/20 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span>Explore All {modules.length} Specialized Tools →</span>
                   </button>
@@ -2171,34 +2200,35 @@ const App: React.FC = () => {
                     <div key={group} className="space-y-1">
                       {/* Interactive Category Header */}
                       <button
+                        type="button"
                         onClick={() =>
                           setCollapsedSidebarGroups((prev) => ({
                             ...prev,
                             [group]: !prev[group]
                           }))
                         }
-                        className={`w-full px-2 py-1 rounded-md flex items-center justify-between gap-2 text-left transition-colors cursor-pointer group/cat ${
+                        className={`w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer group/cat ${
                           hasActiveChild
-                            ? 'bg-slate-100/80 dark:bg-slate-800/40'
-                            : 'hover:bg-slate-100/50 dark:hover:bg-white/[0.03]'
+                            ? 'bg-slate-100/90 dark:bg-slate-900'
+                            : 'hover:bg-slate-100/60 dark:hover:bg-slate-900/60'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {catMeta.svg}
-                          <span className="text-[10px] font-extrabold text-slate-600 dark:text-slate-300 uppercase tracking-[0.14em] truncate">
+                          <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-[0.12em] truncate">
                             {group}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className={`text-[9px] font-mono font-bold ${catMeta.color}`}>
+                          <span className={`text-[9.5px] font-mono font-semibold ${catMeta.color}`}>
                             {catMeta.symbol}
                           </span>
                           <span className="text-slate-300 dark:text-slate-700 text-[9px]">·</span>
-                          <span className="text-[9px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                          <span className="text-[9.5px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                             {groupFiltered.length}
                           </span>
                           <ChevronDown
-                            className={`w-3 h-3 text-slate-400 transition-transform duration-200 ${
+                            className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
                               isCollapsed ? '-rotate-90' : 'rotate-0'
                             }`}
                           />
@@ -2207,7 +2237,7 @@ const App: React.FC = () => {
 
                       {/* Category Modules */}
                       {!isCollapsed && (
-                        <div className="space-y-0.5 pl-1 border-l border-slate-200/70 dark:border-slate-800/80 ml-2.5">
+                        <div className="space-y-0.5 pl-1.5 border-l border-slate-200/80 dark:border-slate-800 ml-2.5">
                           {groupFiltered.map((m) => {
                             const isActive = activeModule === m.id;
                             const modMeta = getModuleScientificMeta(m.id);
@@ -2215,35 +2245,36 @@ const App: React.FC = () => {
 
                             return (
                               <button
+                                type="button"
                                 key={m.id}
                                 onClick={() => {
                                   setActiveModule(m.id);
                                   playSynthTone('xrd_scan');
                                 }}
-                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 group relative flex items-center justify-between gap-2 cursor-pointer ${
+                                className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 group relative flex items-center justify-between gap-2 cursor-pointer ${
                                   isActive
                                     ? isCyber
-                                      ? 'bg-cyber-accent/20 text-cyber-accent border border-cyber-accent/50 shadow-[0_0_12px_rgba(0,255,159,0.2)]'
-                                      : 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/25'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100/90 dark:hover:bg-slate-800/60'
+                                      ? 'bg-cyber-accent/18 text-cyber-accent border border-cyber-accent/55'
+                                      : 'bg-indigo-600 text-white'
+                                    : 'text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-white hover:bg-slate-100/90 dark:hover:bg-slate-900'
                                 }`}
                                 title={`${m.label} — ${modMeta.formula}`}
                               >
                                 {isActive && (
                                   <span
-                                    className={`absolute -left-[5px] w-1 h-4 rounded-r-full ${
-                                      isCyber ? 'bg-cyber-accent shadow-[0_0_6px_#00ff9f]' : 'bg-indigo-500 dark:bg-indigo-400'
+                                    className={`absolute -left-[7px] w-[3px] h-4 rounded-r-full ${
+                                      isCyber ? 'bg-cyber-accent' : 'bg-indigo-600 dark:bg-indigo-400'
                                     }`}
                                   />
                                 )}
-                                <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0">
                                   <div
                                     className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
                                       isActive
                                         ? isCyber
                                           ? 'bg-cyber-accent/20'
                                           : 'bg-white/15'
-                                        : 'bg-slate-100 dark:bg-slate-800/90 group-hover:bg-indigo-50 dark:group-hover:bg-indigo-950/50'
+                                        : 'bg-slate-100/90 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 group-hover:border-indigo-500/30 group-hover:bg-indigo-50/70 dark:group-hover:bg-indigo-950/40'
                                     }`}
                                   >
                                     {getModuleIcon(m.id, isActive)}
@@ -2257,7 +2288,7 @@ const App: React.FC = () => {
                                       ? isCyber
                                         ? 'text-cyber-accent font-bold'
                                         : 'text-indigo-100'
-                                      : 'text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-sky-300'
+                                      : 'text-slate-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-cyan-300'
                                   }`}
                                 >
                                   <MathFormula tex={getModuleMath(m.id).symbolTex} />
@@ -2273,15 +2304,16 @@ const App: React.FC = () => {
               )}
             </div>
 
-            {/* Consolidated Lab Report Compiler & Instrument Telemetry Footer */}
-            <div className="p-3 border-t border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-sm space-y-2 z-10">
+            {/* Consolidated Lab Report Compiler & Creator Footer */}
+            <div className="p-3 border-t border-slate-200/90 dark:border-slate-800/90 bg-slate-50/90 dark:bg-slate-950/90 space-y-2 z-10 shrink-0">
               <button
+                type="button"
                 id="export-pdf-report-btn"
                 onClick={handleGeneratePdf}
-                className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-98 border group ${
+                className={`w-full h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors border group ${
                   theme === 'cyberpunk'
-                    ? 'bg-cyber-pink/90 hover:bg-cyber-pink border-cyber-accent text-white shadow-[0_0_15px_rgba(255,0,255,0.25)]'
-                    : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 border-emerald-500/80 text-white shadow-xs'
+                    ? 'bg-cyber-pink/90 hover:bg-cyber-pink border-cyber-accent text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 border-emerald-700/30 dark:border-emerald-500/60 text-white'
                 }`}
                 title="Compile and download consolidated XRD Lab Report (PDF)"
               >
@@ -2290,32 +2322,34 @@ const App: React.FC = () => {
                   <svg
                     viewBox="0 0 18 18"
                     fill="none"
-                    className="w-4 h-4 shrink-0 transition-transform group-hover:-translate-y-0.5"
+                    className="w-4 h-4 shrink-0"
+                    aria-hidden="true"
                   >
-                    <rect x="3" y="2" width="12" height="14" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+                    <rect x="3" y="2" width="12" height="14" rx="1.5" stroke="currentColor" strokeWidth="1.35" />
                     <path
                       d="M5 12H7L8.5 7.5L10 12H11.5L12.5 9.5L13.5 12"
                       stroke="currentColor"
-                      strokeWidth="1.3"
+                      strokeWidth="1.25"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    <line x1="6" y1="5" x2="11" y2="5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                    <line x1="6" y1="5" x2="11" y2="5" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
                   </svg>
-                  <span className="truncate uppercase tracking-wider text-[11px] font-extrabold">
+                  <span className="truncate tracking-tight font-bold">
                     {t('Export PDF Report', 'Export PDF Report')}
                   </span>
                 </div>
-                <span className="text-[9px] font-mono tabular-nums opacity-90 shrink-0">
+                <span className="text-[10px] font-mono tabular-nums text-emerald-50/90 shrink-0">
                   {results.length} pk · PDF
                 </span>
               </button>
 
               {/* Compact Instrument & Creator Metadata Strip */}
-              <div className="pt-0.5 flex items-center justify-between text-[9.5px] text-slate-400 dark:text-slate-500 font-mono">
+              <div className="pt-0.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                 <button
+                  type="button"
                   onClick={() => setAppFooterModal('about-creator')}
-                  className="hover:text-indigo-500 dark:hover:text-indigo-400 transition-colors cursor-pointer truncate font-sans font-medium"
+                  className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer truncate font-sans font-medium"
                   title="About Creator & Scientific Architecture"
                 >
                   Ali Zerehsaz <span className="text-slate-300 dark:text-slate-700">·</span> IUCr Lab
@@ -2324,7 +2358,7 @@ const App: React.FC = () => {
                   <a
                     href="mailto:alizerehsaz2001@gmail.com"
                     title="Gmail: alizerehsaz2001@gmail.com"
-                    className="hover:text-rose-400 transition-colors"
+                    className="hover:text-rose-500 dark:hover:text-rose-400 transition-colors"
                   >
                     <Mail className="w-3 h-3" />
                   </a>
@@ -2333,7 +2367,7 @@ const App: React.FC = () => {
                     target="_blank"
                     rel="noopener noreferrer"
                     title="LinkedIn: ali-zerehsaz-60818b249"
-                    className="hover:text-blue-400 transition-colors"
+                    className="hover:text-blue-500 dark:hover:text-blue-400 transition-colors"
                   >
                     <LinkedinIcon className="w-3 h-3" />
                   </a>
@@ -2342,7 +2376,7 @@ const App: React.FC = () => {
                     target="_blank"
                     rel="noopener noreferrer"
                     title="GitHub: alizerehsaz2001-pixel"
-                    className="hover:text-purple-400 transition-colors"
+                    className="hover:text-indigo-500 dark:hover:text-purple-400 transition-colors"
                   >
                     <GithubIcon className="w-3 h-3" />
                   </a>

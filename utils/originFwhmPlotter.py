@@ -17,6 +17,18 @@ try:
 except ImportError:
     SCIPY_AVAILABLE = False
 
+try:
+    import lmfit
+    LMFIT_AVAILABLE = True
+except ImportError:
+    LMFIT_AVAILABLE = False
+
+try:
+    from pybaselines import Baseline as PyBaselinesFitter
+    PYBASELINES_AVAILABLE = True
+except ImportError:
+    PYBASELINES_AVAILABLE = False
+
 
 def gaussian(x, x0, fwhm, height):
     """Standard Gaussian normal distribution profile."""
@@ -271,8 +283,18 @@ def generate_origin_fwhm_plot(params: dict) -> dict:
         x = np.linspace(x_min, x_max, n_points)
         center_est = center
 
-    # 3. Compute Baseline Function
+    # 3. Compute Baseline Function (supports pybaselines AsLS / SNIP when experimental data is provided)
     def compute_baseline(x_arr, b0, b1, b2=0.0):
+        if is_auto_fit and PYBASELINES_AVAILABLE and bg_type in ('asls', 'snip'):
+            try:
+                bl_fitter = PyBaselinesFitter(x_data=x_arr)
+                if bg_type == 'snip':
+                    bl_curve, _ = bl_fitter.snip(y_observed, max_half_window=max(10, min(60, len(x_arr) // 8)))
+                else:
+                    bl_curve, _ = bl_fitter.asls(y_observed, lam=1e5, p=0.01)
+                return np.asarray(bl_curve, dtype=float)
+            except Exception:
+                pass
         if bg_type == 'quadratic':
             base = b0 + b1 * (x_arr - center_est) + b2 * (x_arr - center_est) ** 2
         elif bg_type == 'constant':
@@ -291,6 +313,7 @@ def generate_origin_fwhm_plot(params: dict) -> dict:
     ka2_info = None
     y_total_calc = np.copy(bg)
     fit_errors = {}
+    fit_engine = 'analytical'
 
     # Determine if we should run Scipy Multi-Peak Fitting
     if is_auto_fit and SCIPY_AVAILABLE and is_multi_peak_mode and len(peaks_data) > 0:
@@ -373,41 +396,70 @@ def generate_origin_fwhm_plot(params: dict) -> dict:
                     'y_pure': y_pk,
                     'color': pk.get('color', palette_colors[i % len(palette_colors)])
                 })
-    elif is_auto_fit and SCIPY_AVAILABLE:
-        # Single peak Levenberg-Marquardt fitting
+    elif is_auto_fit and (LMFIT_AVAILABLE or SCIPY_AVAILABLE):
+        # Single peak bounded Levenberg-Marquardt fitting (LMFIT primary -> SciPy curve_fit fallback)
         try:
             def fit_single_pv(x_arr, c0, fw, h, et, b0, b1):
                 return b0 + b1 * (x_arr - c0) + pseudo_voigt(x_arr, c0, fw, et, h)
 
-            p0 = [center_est, max(0.08, fwhm), np.max(y_observed) - np.min(y_observed), eta, np.min(y_observed), 0.0]
-            bounds = (
-                [x_min, 0.02, 1.0, 0.0, 0.0, -1000.0],
-                [x_max, x_span, np.max(y_observed) * 3.0, 1.0, np.max(y_observed), 1000.0]
-            )
-            popt, pcov = curve_fit(fit_single_pv, x, y_observed, p0=p0, bounds=bounds, maxfev=4000)
-            perr = np.sqrt(np.diag(pcov))
+            y_min_obs = float(np.min(y_observed))
+            y_max_obs = float(np.max(y_observed))
+            if LMFIT_AVAILABLE:
+                lm_p = lmfit.Parameters()
+                lm_p.add('c0', value=center_est, min=x_min, max=x_max)
+                lm_p.add('fw', value=max(0.08, fwhm), min=0.02, max=max(0.2, x_span))
+                lm_p.add('h', value=max(1.0, y_max_obs - y_min_obs), min=1.0, max=max(10.0, y_max_obs * 3.0))
+                lm_p.add('et', value=float(np.clip(eta, 0.0, 1.0)), min=0.0, max=1.0)
+                lm_p.add('b0', value=max(0.0, y_min_obs), min=0.0, max=max(10.0, y_max_obs))
+                lm_p.add('b1', value=0.0, min=-1000.0, max=1000.0)
 
-            center = float(popt[0])
-            fwhm = float(popt[1])
-            height = float(popt[2])
-            eta = float(popt[3])
-            bg_const = float(popt[4])
-            bg_slope = float(popt[5])
+                def lm_res_single(p):
+                    return fit_single_pv(x, p['c0'].value, p['fw'].value, p['h'].value, p['et'].value, p['b0'].value, p['b1'].value) - y_observed
+
+                lm_out = lmfit.minimize(lm_res_single, lm_p, method='leastsq', max_nfev=4000)
+                center = float(lm_out.params['c0'].value)
+                fwhm = float(lm_out.params['fw'].value)
+                height = float(lm_out.params['h'].value)
+                eta = float(lm_out.params['et'].value)
+                bg_const = float(lm_out.params['b0'].value)
+                bg_slope = float(lm_out.params['b1'].value)
+                fit_errors = {
+                    'center_err': float(lm_out.params['c0'].stderr or 0.0),
+                    'fwhm_err': float(lm_out.params['fw'].stderr or 0.0),
+                    'height_err': float(lm_out.params['h'].stderr or 0.0),
+                    'eta_err': float(lm_out.params['et'].stderr or 0.0)
+                }
+                fit_engine = 'lmfit'
+            else:
+                p0 = [center_est, max(0.08, fwhm), y_max_obs - y_min_obs, eta, y_min_obs, 0.0]
+                bounds = (
+                    [x_min, 0.02, 1.0, 0.0, 0.0, -1000.0],
+                    [x_max, x_span, y_max_obs * 3.0, 1.0, y_max_obs, 1000.0]
+                )
+                popt, pcov = curve_fit(fit_single_pv, x, y_observed, p0=p0, bounds=bounds, maxfev=4000)
+                perr = np.sqrt(np.diag(pcov))
+
+                center = float(popt[0])
+                fwhm = float(popt[1])
+                height = float(popt[2])
+                eta = float(popt[3])
+                bg_const = float(popt[4])
+                bg_slope = float(popt[5])
+                fit_errors = {
+                    'center_err': float(perr[0]),
+                    'fwhm_err': float(perr[1]),
+                    'height_err': float(perr[2]),
+                    'eta_err': float(perr[3])
+                }
+                fit_engine = 'scipy'
+
             bg = compute_baseline(x, bg_const, bg_slope)
-
             y_pk = pseudo_voigt(x, center, fwhm, eta, height)
             y_total_calc = bg + y_pk
 
-            fit_errors = {
-                'center_err': float(perr[0]),
-                'fwhm_err': float(perr[1]),
-                'height_err': float(perr[2]),
-                'eta_err': float(perr[3])
-            }
-
             sub_curves.append({
                 'id': '1',
-                'label': 'Fitted Pseudo-Voigt Peak',
+                'label': f"Fitted Pseudo-Voigt ({fit_engine.upper()})",
                 'center': center,
                 'center_err': fit_errors['center_err'],
                 'fwhm': fwhm,
@@ -1299,6 +1351,9 @@ type "OriginLab LabTalk XRD Data successfully generated!";
             'sub_areas': [{'label': sp['label'], 'area': sp['area'], 'area_fraction': sp['area_fraction']} for sp in sub_peaks_metrics],
             'sub_peaks': sub_peaks_metrics,
             'fit_errors': fit_errors,
+            'fit_engine': fit_engine,
+            'lmfit_available': LMFIT_AVAILABLE,
+            'pybaselines_available': PYBASELINES_AVAILABLE,
             'is_auto_fit': is_auto_fit,
             'ka2_info': ka2_info
         }

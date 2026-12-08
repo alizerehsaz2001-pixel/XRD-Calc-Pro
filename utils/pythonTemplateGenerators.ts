@@ -1306,3 +1306,454 @@ print("=" * 72)
 `;
 }
 
+export function generateLmfitDeconvolutionScript(opts: PythonGeneratorOptions = {}): string {
+  const wavelength = opts.wavelength || 1.54056;
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: LMFIT Overlapping Doublet Pseudo-Voigt Deconvolution
+# Bounded Levenberg-Marquardt Fit with 1-Sigma Uncertainties & Reduced Chi^2
+# ==============================================================================
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from lmfit.models import PseudoVoigtModel, LinearModel
+
+WAVELENGTH = ${wavelength}
+rng = np.random.default_rng(42)
+
+# 1. Synthesize Overlapping Anatase (101) + Rutile (110) Doublet Region
+two_theta = np.linspace(23.0, 30.0, 500)
+p1_true = PseudoVoigtModel(prefix='p1_')
+p2_true = PseudoVoigtModel(prefix='p2_')
+bg_true = LinearModel(prefix='bg_')
+composite = bg_true + p1_true + p2_true
+
+y_clean = composite.eval(
+    x=two_theta,
+    bg_slope=-4.5, bg_intercept=210.0,
+    p1_amplitude=1450.0, p1_center=25.28, p1_sigma=0.21, p1_fraction=0.55,
+    p2_amplitude=980.0,  p2_center=27.44, p2_sigma=0.25, p2_fraction=0.40,
+)
+y_obs = y_clean + rng.normal(0.0, np.sqrt(np.maximum(10.0, y_clean)) * 0.6)
+
+# 2. Construct Bounded LMFIT Parameters
+params = composite.make_params(
+    bg_slope=0.0, bg_intercept=float(np.percentile(y_obs, 10)),
+    p1_amplitude=dict(value=1200.0, min=10.0),
+    p1_center=dict(value=25.20, min=24.5, max=26.2),
+    p1_sigma=dict(value=0.25, min=0.04, max=1.0),
+    p1_fraction=dict(value=0.50, min=0.0, max=1.0),
+    p2_amplitude=dict(value=850.0, min=10.0),
+    p2_center=dict(value=27.50, min=26.5, max=28.5),
+    p2_sigma=dict(value=0.25, min=0.04, max=1.0),
+    p2_fraction=dict(value=0.50, min=0.0, max=1.0),
+)
+
+weights = 1.0 / np.sqrt(np.maximum(1.0, y_obs))
+result = composite.fit(y_obs, params, x=two_theta, weights=weights)
+comps = result.eval_components(x=two_theta)
+
+print("=" * 74)
+print("          LMFIT MULTI-PEAK PSEUDO-VOIGT DECONVOLUTION REPORT")
+print("=" * 74)
+print(f"Reduced Chi-Squared (chi2_red) : {result.redchi:.4f}")
+print(f"Coefficient of Determination   : R^2 = {result.rsquared:.6f}")
+print("-" * 74)
+for pref, name in [("p1_", "Anatase (101)"), ("p2_", "Rutile  (110)")]:
+    c = result.params[pref + "center"]
+    fwhm = result.params[pref + "fwhm"]
+    eta = result.params[pref + "fraction"]
+    d_ang = WAVELENGTH / (2.0 * np.sin(np.radians(c.value / 2.0)))
+    print(f"{name} | 2θ = {c.value:.4f} ± {(c.stderr or 0):.4f}° | d = {d_ang:.4f} Å | FWHM = {fwhm.value:.4f}° | η = {eta.value:.3f}")
+print("=" * 74)
+
+# 3. Two-Panel Fit + Weighted Residual Plot
+fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 6.2), sharex=True, gridspec_kw={"height_ratios": [3.2, 1.0], "hspace": 0.06})
+ax1.scatter(two_theta[::3], y_obs[::3], s=14, facecolors="none", edgecolors="#334155", label="Observed $I_{obs}$")
+ax1.plot(two_theta, result.best_fit, color="#dc2626", lw=2.0, label=f"LMFIT Total ($R^2={result.rsquared:.5f}$)")
+ax1.fill_between(two_theta, comps["bg_"], comps["bg_"] + comps["p1_"], color="#2563eb", alpha=0.22, label="Anatase (101)")
+ax1.fill_between(two_theta, comps["bg_"], comps["bg_"] + comps["p2_"], color="#059669", alpha=0.22, label="Rutile (110)")
+ax1.plot(two_theta, comps["bg_"], color="#64748b", ls=":", lw=1.3, label="Linear Background")
+ax1.set_title("LMFIT Multi-Peak Pseudo-Voigt Deconvolution (TiO₂ Polymorph Doublet)", fontweight="bold")
+ax1.set_ylabel("Intensity (counts)", fontweight="bold")
+ax1.legend(loc="upper right", fontsize=8.5)
+ax1.grid(True, ls=":", alpha=0.45)
+
+ax2.plot(two_theta, y_obs - result.best_fit, color="#0284c7", lw=1.0)
+ax2.axhline(0.0, color="#0f172a", ls="--", lw=0.9)
+ax2.set_xlabel("2θ Diffraction Angle (degrees)", fontweight="bold")
+ax2.set_ylabel("ΔI", fontweight="bold")
+ax2.grid(True, ls=":", alpha=0.45)
+plt.tight_layout()
+plt.show()
+`;
+}
+
+export function generatePybaselinesScript(opts: PythonGeneratorOptions = {}): string {
+  const wavelength = opts.wavelength || 1.54056;
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: pybaselines XRD Background Subtraction Benchmark
+# Comparing SNIP, AsLS (Asymmetric Least Squares) & arPLS on Amorphous Halo Data
+# ==============================================================================
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from pybaselines import Baseline
+
+WAVELENGTH = ${wavelength}
+rng = np.random.default_rng(17)
+
+# 1. Synthesize Diffraction Pattern with Strong Amorphous Halo + Bragg Peaks
+two_theta = np.linspace(10.0, 80.0, 1400)
+bg_true = (
+    320.0 * np.exp(-two_theta / 24.0)
+    + 260.0 * np.exp(-0.5 * ((two_theta - 22.5) / 5.5) ** 2)
+    + 65.0
+)
+
+peaks = [(25.3, 1850, 0.30), (37.8, 720, 0.36), (48.0, 1120, 0.40), (53.9, 640, 0.42), (62.7, 510, 0.46)]
+y_peaks = np.zeros_like(two_theta)
+for pos, h, fwhm in peaks:
+    sig = fwhm / 2.3548
+    y_peaks += h * np.exp(-0.5 * ((two_theta - pos) / sig) ** 2)
+
+y_obs = bg_true + y_peaks + rng.normal(0.0, np.sqrt(np.maximum(10.0, bg_true + y_peaks)) * 0.45)
+
+# 2. Evaluate Three pybaselines Algorithms
+fitter = Baseline(x_data=two_theta)
+bg_asls, _ = fitter.asls(y_obs, lam=1e6, p=0.008)
+bg_arpls, _ = fitter.arpls(y_obs, lam=5e5)
+bg_snip, _ = fitter.snip(y_obs, max_half_window=45, decreasing=True, smooth_half_window=3)
+
+print("=" * 72)
+print("          PYBASELINES XRD BACKGROUND SUBTRACTION BENCHMARK")
+print("=" * 72)
+for label, est in [("AsLS  (lam=1e6, p=0.008)", bg_asls), ("arPLS (lam=5e5)", bg_arpls), ("SNIP  (half_win=45)", bg_snip)]:
+    mae = float(np.mean(np.abs(est - bg_true)))
+    rmse = float(np.sqrt(np.mean((est - bg_true) ** 2)))
+    print(f"{label:<26} | MAE = {mae:6.2f} cts | RMSE = {rmse:6.2f} cts")
+print("=" * 72)
+
+# 3. Comparative Figure
+fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.5, 6.2), sharex=True, gridspec_kw={"height_ratios": [2.2, 1.4], "hspace": 0.08})
+ax1.plot(two_theta, y_obs, color="#475569", lw=0.9, alpha=0.7, label="Observed XRD (Peaks + Halo)")
+ax1.plot(two_theta, bg_true, color="#0f172a", lw=1.6, ls="--", label="True Amorphous Baseline")
+ax1.plot(two_theta, bg_asls, color="#2563eb", lw=1.4, label="AsLS Estimate")
+ax1.plot(two_theta, bg_arpls, color="#059669", lw=1.4, label="arPLS Estimate")
+ax1.plot(two_theta, bg_snip, color="#d97706", lw=1.4, label="SNIP Estimate")
+ax1.set_title("pybaselines Amorphous Background Estimation Comparison", fontweight="bold")
+ax1.set_ylabel("Intensity (counts)", fontweight="bold")
+ax1.legend(loc="upper right", fontsize=8.5, ncol=2)
+ax1.grid(True, ls=":", alpha=0.45)
+
+ax2.plot(two_theta, np.maximum(0.0, y_obs - bg_asls), color="#2563eb", lw=1.2, label="Net Pattern (Obs − AsLS)")
+ax2.set_xlabel("2θ Diffraction Angle (degrees)", fontweight="bold")
+ax2.set_ylabel("Net Intensity", fontweight="bold")
+ax2.legend(loc="upper right", fontsize=8.5)
+ax2.grid(True, ls=":", alpha=0.45)
+plt.tight_layout()
+plt.show()
+`;
+}
+
+export function generateScikitLearnPcaScript(opts: PythonGeneratorOptions = {}): string {
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: scikit-learn In-Situ Multi-Pattern PCA & NMF Phase Screening
+# Automated End-Member Extraction Across a Thermal Phase Transition Series
+# ==============================================================================
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from sklearn.decomposition import PCA, NMF
+
+rng = np.random.default_rng(7)
+two_theta = np.linspace(20.0, 65.0, 450)
+
+# Two End-Member Phases (Phase A -> Phase B Thermal Conversion)
+phase_a = 1600 * np.exp(-0.5 * ((two_theta - 25.28) / 0.25) ** 2) + 850 * np.exp(-0.5 * ((two_theta - 48.05) / 0.30) ** 2)
+phase_b = 1900 * np.exp(-0.5 * ((two_theta - 27.44) / 0.24) ** 2) + 980 * np.exp(-0.5 * ((two_theta - 54.32) / 0.32) ** 2)
+
+temps_c = np.linspace(300, 900, 16)
+frac_b = 1.0 / (1.0 + np.exp(-(temps_c - 600.0) / 65.0))
+spectra = np.array([
+    np.maximum(1.0, (1.0 - fb) * phase_a + fb * phase_b + 50.0 + rng.normal(0, 18.0, two_theta.size))
+    for fb in frac_b
+])
+
+pca = PCA(n_components=4).fit(spectra)
+nmf = NMF(n_components=2, init="nndsvda", max_iter=600, random_state=7)
+W_scores = nmf.fit_transform(spectra)
+H_components = nmf.components_
+W_norm = W_scores / np.maximum(1e-9, W_scores.sum(axis=1, keepdims=True))
+
+print("=" * 72)
+print("      SCIKIT-LEARN MULTI-PATTERN XRD PHASE DECONVOLUTION (PCA + NMF)")
+print("=" * 72)
+for i, ev in enumerate(pca.explained_variance_ratio_):
+    print(f"PCA Component {i + 1} Explained Variance : {ev * 100:6.2f}%")
+print(f"NMF Reconstruction Error (Frobenius) : {nmf.reconstruction_err_:.2f}")
+print("=" * 72)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.4))
+ax1.plot(two_theta, H_components[0], color="#2563eb", lw=1.6, label="NMF Basis 1")
+ax1.plot(two_theta, H_components[1], color="#dc2626", lw=1.6, label="NMF Basis 2")
+ax1.set_title("Extracted NMF Pure Phase Patterns", fontweight="bold")
+ax1.set_xlabel("2θ (degrees)", fontweight="bold")
+ax1.set_ylabel("Component Weight", fontweight="bold")
+ax1.legend()
+ax1.grid(True, ls=":", alpha=0.45)
+
+ax2.plot(temps_c, W_norm[:, 0] * 100, "o-", color="#2563eb", lw=1.6, label="NMF Component 1 (%)")
+ax2.plot(temps_c, W_norm[:, 1] * 100, "s-", color="#dc2626", lw=1.6, label="NMF Component 2 (%)")
+ax2.set_title("In-Situ Phase Fraction Evolution vs Temperature", fontweight="bold")
+ax2.set_xlabel("Annealing Temperature (°C)", fontweight="bold")
+ax2.set_ylabel("Recovered Phase Fraction (%)", fontweight="bold")
+ax2.legend()
+ax2.grid(True, ls=":", alpha=0.45)
+plt.tight_layout()
+plt.show()
+`;
+}
+
+export function generateSympyBraggScript(opts: PythonGeneratorOptions = {}): string {
+  const wavelength = opts.wavelength || 1.54056;
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: SymPy Symbolic Crystallography & Analytical Error Propagation
+# Exact Bragg Sensitivity d(d)/d(2θ), Hexagonal d-Spacing & Scherrer Uncertainty
+# ==============================================================================
+
+import sympy as sp
+
+lam, theta, two_theta, d, K, beta, a, c = sp.symbols(
+    'lambda theta two_theta d K beta a c', positive=True
+)
+h, k, l = sp.symbols('h k l', integer=True)
+sigma_beta, sigma_theta = sp.symbols('sigma_beta sigma_theta', positive=True)
+
+# 1. Exact Bragg's Law & Angular Sensitivity
+d_bragg = lam / (2 * sp.sin(two_theta / 2))
+dd_d2theta = sp.simplify(sp.diff(d_bragg, two_theta))
+rel_err_d = sp.simplify(dd_d2theta / d_bragg)
+
+# 2. Hexagonal Metric Tensor d_hkl
+inv_d2_hex = sp.Rational(4, 3) * (h**2 + h*k + k**2) / a**2 + l**2 / c**2
+d_hex = sp.simplify(1 / sp.sqrt(inv_d2_hex))
+
+# 3. Scherrer Crystallite Size D = K*lam / (beta * cos(theta)) Uncertainty Propagation
+D_expr = (K * lam) / (beta * sp.cos(theta))
+dD_dbeta = sp.diff(D_expr, beta)
+dD_dtheta = sp.diff(D_expr, theta)
+sigma_D = sp.simplify(sp.sqrt((dD_dbeta * sigma_beta)**2 + (dD_dtheta * sigma_theta)**2))
+
+print("=" * 74)
+print("      SYMPY SYMBOLIC CRYSTALLOGRAPHY & ANALYTICAL ERROR PROPAGATION")
+print("=" * 74)
+print("Bragg d(2θ)          =", d_bragg)
+print("∂d / ∂(2θ)           =", dd_d2theta)
+print("(1/d)·∂d/∂(2θ)       =", rel_err_d)
+print("-" * 74)
+print("Hexagonal d_hkl      =", d_hex)
+print("Scherrer D(β, θ)     =", D_expr)
+print("Propagated σ_D       =", sigma_D)
+print("-" * 74)
+
+# Numerical evaluation at Cu Ka1 (2θ = 28.44°, FWHM = 0.28° ± 0.008°)
+vals = {
+    lam: ${wavelength},
+    two_theta: sp.rad(28.44),
+    theta: sp.rad(14.22),
+    K: 0.94,
+    beta: sp.rad(0.28),
+    sigma_beta: sp.rad(0.008),
+    sigma_theta: sp.rad(0.005),
+}
+d_num = float(d_bragg.subs(vals).evalf())
+D_num = float(D_expr.subs(vals).evalf()) / 10.0
+sig_D_num = float(sigma_D.subs(vals).evalf()) / 10.0
+print(f"Evaluated d(28.44°)  : {d_num:.5f} Å")
+print(f"Evaluated Scherrer D : {D_num:.2f} ± {sig_D_num:.2f} nm")
+print("=" * 74)
+`;
+}
+
+export function generateSeabornMetrologyScript(opts: PythonGeneratorOptions = {}): string {
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: Seaborn Publication Peak Metrology & Residual Diagnostics
+# Multi-Panel Correlation, Residual Distribution & Size-Strain Regression
+# ==============================================================================
+
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+sns.set_theme(style="ticks", context="notebook", palette="deep")
+rng = np.random.default_rng(21)
+
+# Multi-reflection metrology dataset across 3 annealing batches
+batches = ["As-Grown", "Annealed 500°C", "Annealed 800°C"]
+rows = []
+for b_idx, batch in enumerate(batches):
+    base_size = [18.0, 34.0, 58.0][b_idx]
+    base_strain = [0.24, 0.14, 0.06][b_idx]
+    for tt, hkl in [(28.44, "111"), (47.30, "220"), (56.12, "311"), (69.13, "400"), (76.38, "331"), (88.03, "422")]:
+        d_nm = max(5.0, base_size + rng.normal(0, base_size * 0.08))
+        eps_pct = max(0.01, base_strain + rng.normal(0, 0.018))
+        resid = rng.normal(0, 12.5 - b_idx * 2.5)
+        rows.append({"Batch": batch, "hkl": hkl, "2Theta": tt, "Size_nm": d_nm, "Strain_pct": eps_pct, "Residual_cts": resid})
+
+df = pd.DataFrame(rows)
+print("=" * 72)
+print("           SEABORN XRD BATCH METROLOGY SUMMARY")
+print("=" * 72)
+print(df.groupby("Batch")[["Size_nm", "Strain_pct", "Residual_cts"]].agg(["mean", "std"]).round(3))
+print("=" * 72)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.4))
+sns.scatterplot(data=df, x="Size_nm", y="Strain_pct", hue="Batch", style="Batch", s=85, ax=ax1)
+ax1.set_title("Crystallite Size vs Microstrain by Annealing State", fontweight="bold")
+ax1.set_xlabel("Crystallite Size D (nm)", fontweight="bold")
+ax1.set_ylabel("Lattice Microstrain ε (%)", fontweight="bold")
+ax1.grid(True, ls=":", alpha=0.45)
+
+sns.histplot(data=df, x="Residual_cts", hue="Batch", kde=True, element="step", alpha=0.35, ax=ax2)
+ax2.axvline(0.0, color="#0f172a", ls="--", lw=1.0)
+ax2.set_title("Rietveld Residual Distribution (Normality Check)", fontweight="bold")
+ax2.set_xlabel("Profile Residual ΔI (counts)", fontweight="bold")
+ax2.set_ylabel("Count", fontweight="bold")
+sns.despine()
+plt.tight_layout()
+plt.show()
+`;
+}
+
+export function generatePymatgenXrdScript(opts: PythonGeneratorOptions = {}): string {
+  const a = opts.lattice?.a || 5.43088;
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: pymatgen Crystal Structure & Theoretical Powder XRD Simulator
+# Space-Group Symmetry Analysis + Exact Structure-Factor Bragg Pattern
+# ==============================================================================
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
+try:
+    from pymatgen.core import Structure, Lattice
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+    from pymatgen.analysis.diffraction.xrd import XRDCalculator
+except ImportError:
+    print("[!] 'pymatgen' is not installed on the server yet.")
+    print("[*] Open the 'Library Manager' tab (or click 'Install pymatgen' in the readiness bar above) to install it in 1 click.")
+    raise SystemExit(0)
+
+# 1. Build Silicon Diamond Cubic Structure (Fd-3m)
+si = Structure.from_spacegroup("Fd-3m", Lattice.cubic(${a}), ["Si"], [[0, 0, 0]])
+sga = SpacegroupAnalyzer(si)
+
+# 2. Simulate Cu K-alpha Powder Diffraction Pattern
+calc = XRDCalculator(wavelength="CuKa")
+pattern = calc.get_pattern(si, two_theta_range=(15, 95))
+
+print("=" * 72)
+print("          PYMATGEN STRUCTURE & POWDER XRD SIMULATION")
+print("=" * 72)
+print(f"Formula       : {si.composition.reduced_formula} (Z = {len(si)})")
+print(f"Space Group   : {sga.get_space_group_symbol()} (#{sga.get_space_group_number()}) · {sga.get_crystal_system().title()}")
+print(f"Lattice a     : {si.lattice.a:.5f} Å | Volume = {si.volume:.3f} Å³ | Density = {si.density:.3f} g/cm³")
+print("-" * 72)
+print(f"{'2θ (deg)':>10} {'d (Å)':>10} {'I_rel (%)':>10} {'(hkl)':>16}")
+for tt, inten, hkls, d_hkl in zip(pattern.x[:10], pattern.y[:10], pattern.hkls[:10], pattern.d_hkls[:10]):
+    hkl_str = str(hkls[0]["hkl"]) if hkls else ""
+    print(f"{tt:10.3f} {d_hkl:10.4f} {inten:10.2f} {hkl_str:>16}")
+print("=" * 72)
+
+# 3. Broadened Synthetic Profile Plot
+grid = np.linspace(15.0, 95.0, 2000)
+y_prof = np.zeros_like(grid)
+for tt, inten in zip(pattern.x, pattern.y):
+    sig = 0.20 / 2.3548
+    y_prof += inten * np.exp(-0.5 * ((grid - tt) / sig) ** 2)
+
+fig, ax = plt.subplots(figsize=(9.5, 4.5))
+ax.plot(grid, y_prof, color="#2563eb", lw=1.4, label="Broadened Cu Kα Profile")
+ax.vlines(pattern.x, 0, pattern.y, color="#dc2626", lw=1.2, alpha=0.8, label="Exact Bragg Sticks")
+ax.set_title(f"pymatgen Simulated Powder XRD — {si.composition.reduced_formula} ({sga.get_space_group_symbol()})", fontweight="bold")
+ax.set_xlabel("2θ Diffraction Angle (degrees)", fontweight="bold")
+ax.set_ylabel("Relative Intensity (%)", fontweight="bold")
+ax.legend()
+ax.grid(True, ls=":", alpha=0.45)
+plt.tight_layout()
+plt.show()
+`;
+}
+
+export function generateAseSlabRdfScript(opts: PythonGeneratorOptions = {}): string {
+  const a = opts.lattice?.a || 4.0495;
+  return `#!/usr/bin/env python3
+# ==============================================================================
+# XRD-Calc Pro: ASE Atomic Simulation Environment — Supercell, Slab & RDF
+# FCC Crystal Builder, (111) Surface Slab & Pair Radial Distribution Histogram
+# ==============================================================================
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
+try:
+    from ase.build import bulk, fcc111
+    from ase.geometry.analysis import Analysis
+except ImportError:
+    print("[!] 'ase' is not installed on the server yet.")
+    print("[*] Open the 'Library Manager' tab (or click 'Install ASE' in the readiness bar above) to install it in 1 click.")
+    raise SystemExit(0)
+
+# 1. Construct Bulk FCC Aluminum Supercell & (111) Surface Slab
+al_bulk = bulk("Al", "fcc", a=${a}, cubic=True)
+supercell = al_bulk.repeat((3, 3, 3))
+slab = fcc111("Al", size=(3, 3, 4), a=${a}, vacuum=10.0)
+
+# 2. Compute Pairwise Radial Distribution Function g(r)
+ana = Analysis(supercell)
+rdf_vals = ana.get_rdf(rmax=6.0, nbins=120)[0]
+r_grid = np.linspace(0.0, 6.0, 120)
+
+print("=" * 72)
+print("       ASE ATOMIC STRUCTURE, (111) SLAB & RDF ANALYSIS")
+print("=" * 72)
+print(f"Conventional FCC Cell : {len(al_bulk)} atoms | a = ${a.toFixed(4)} Å | V = {al_bulk.get_volume():.3f} Å³")
+print(f"3×3×3 Supercell       : {len(supercell)} atoms | V = {supercell.get_volume():.2f} Å³")
+print(f"(111) Surface Slab    : {len(slab)} atoms | z-span = {slab.cell[2, 2]:.2f} Å (incl. 20 Å vacuum)")
+nn_r = r_grid[int(np.argmax(rdf_vals))]
+print(f"First Nearest Neighbor: r_1 = {nn_r:.3f} Å (theoretical a/√2 = {${a} / np.sqrt(2):.3f} Å)")
+print("=" * 72)
+
+fig, ax = plt.subplots(figsize=(9.0, 4.2))
+ax.plot(r_grid, rdf_vals, color="#059669", lw=1.7)
+ax.axvline(${a} / np.sqrt(2), color="#dc2626", ls="--", lw=1.2, label=f"1st Shell a/√2 = {${a}/np.sqrt(2):.3f} Å")
+ax.set_title("ASE Radial Distribution Function g(r) — FCC Al 3×3×3 Supercell", fontweight="bold")
+ax.set_xlabel("Interatomic Distance r (Å)", fontweight="bold")
+ax.set_ylabel("Pair Distribution g(r)", fontweight="bold")
+ax.legend()
+ax.grid(True, ls=":", alpha=0.45)
+plt.tight_layout()
+plt.show()
+`;
+}
+
+

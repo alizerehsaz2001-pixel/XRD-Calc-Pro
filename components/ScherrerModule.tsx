@@ -26,6 +26,18 @@ import { ScherrerPeakTableEditor } from './scherrer/ScherrerPeakTableEditor';
 import { ScherrerAdvisorView } from './scherrer/ScherrerAdvisorView';
 import { MeanCrystalliteSizingCard, SizingAverageMethod } from './scherrer/MeanCrystalliteSizingCard';
 import { ScherrerCadSchematic } from './scherrer/ScherrerCadSchematic';
+import {
+  ScherrerWorkstationEmblem,
+  ScherrerHeaderBeamlineGraphic,
+  KpiDomainScaleBar,
+  KpiPlanesStackGlyph,
+  KpiMomentBalanceGlyph,
+  HabitMicroGlyph,
+  VoigtMorphMiniPreview,
+  CagliotiCurveMiniPreview,
+  MasterScherrerLiveSchematic,
+  WilliamsonHallTriageMiniPlot,
+} from './scherrer/ScherrerStudioGraphics';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { MathFormula, EquationPlate } from './common/MathFormula';
@@ -739,68 +751,73 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-500 items-start">
       {/* Top Executive Metrology Header + Mode Switcher */}
-      <div className="lg:col-span-12 bg-[#0B0F19] border border-slate-800 rounded-md shadow-2xl overflow-hidden">
-        <div className="h-0.5 w-full bg-gradient-to-r from-amber-500 via-cyan-500 to-emerald-500" />
-        <div className="p-4 sm:p-5 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b border-slate-800/80">
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400">
-              <Layers className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-white uppercase tracking-wider font-mono">
-                  SCHERRER STUDIO // COHERENT CRYSTALLITE METROLOGY WORKSTATION
+      <div className="lg:col-span-12 bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-colors">
+        <div className="p-4 sm:p-5 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <ScherrerWorkstationEmblem className="w-11 h-11" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+                  Scherrer Studio — Coherent Crystallite Metrology Workstation
                 </h2>
-                <span className="px-2 py-0.5 rounded-xs bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono font-bold text-amber-300 uppercase">
-                  5-KERNEL DECONVOLUTION
-                </span>
-                <span className="px-2 py-0.5 rounded-xs bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-mono font-bold text-cyan-300 uppercase">
-                  LANGFORD–WILSON K(hkl)
-                </span>
               </div>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">
-                Classical & Anisotropic Scherrer Sizing, Monshi-Scherrer Log-Linear Regression (OLS/WLS/Huber), and Forward Nanocrystalline Broadening Synthesis.
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <span>Classical &amp; Anisotropic Sizing</span>
+                <span aria-hidden="true">·</span>
+                <span>5-Kernel Deconvolution</span>
+                <span aria-hidden="true">·</span>
+                <span>Langford–Wilson K(hkl)</span>
+                <span aria-hidden="true">·</span>
+                <span>Monshi-Scherrer OLS/WLS/Huber</span>
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsDerivationModalOpen(true)}
-              className="px-3 py-1.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-              <span>LaTeX Proof</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Download className="w-3.5 h-3.5 text-amber-400" />
-              <span>CSV Report</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleTransferToWilliamsonHall}
-              className="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Share2 className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{transferredToWH ? 'Sent to W-H!' : 'Send to W-H'}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <ScherrerHeaderBeamlineGraphic
+              wavelength={wavelength}
+              validResults={validResults}
+              avgSize={avgSize}
+              broadeningModel={broadeningModel}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsDerivationModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>LaTeX Proof</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>CSV Report</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTransferToWilliamsonHall}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{transferredToWH ? 'Sent to W-H' : 'Send to W-H'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* 4-Solver Mode Bar + 5-Card Executive KPI Strip */}
-        <div className="p-4 bg-[#070A12] space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="p-4 sm:p-5 bg-white dark:bg-[#080C15] space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
             {[
               {
                 id: 'diffractogram',
                 title: '01. Classical & Anisotropic Scherrer',
                 sub: 'D_hkl = K(hkl)·λ / (β·cosθ)',
-                badge: `${avgSize && avgSize > 0 ? avgSize.toFixed(1) + ' nm' : 'Active'}`,
+                meta: `${avgSize && avgSize > 0 ? avgSize.toFixed(1) + ' nm' : 'Active'}`,
                 activeModes: ['diffractogram', 'histogram', 'trend', 'microstructure', 'anisotropy', 'simulator', 'advisor'],
                 accent: 'amber'
               },
@@ -808,7 +825,7 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                 id: 'monshi',
                 title: '02. Monshi-Scherrer Log Fit',
                 sub: 'ln(β) = ln(1/cosθ) + ln(Kλ/D)',
-                badge: 'OLS / WLS / Huber',
+                meta: 'OLS · WLS · Huber',
                 activeModes: ['monshi'],
                 accent: 'emerald'
               },
@@ -816,7 +833,7 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                 id: 'nano_sim',
                 title: '03. Nano-Crystallite Simulator',
                 sub: 'Forward Size + Strain + Habit',
-                badge: '5-Model Benchmark',
+                meta: '5-Model Benchmark',
                 activeModes: ['nano_sim'],
                 accent: 'cyan'
               },
@@ -824,7 +841,7 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                 id: 'models',
                 title: '04. Deconvolution Matrix',
                 sub: 'Gauss · Cauchy · Voigt · de Keijser',
-                badge: '5 Profiles',
+                meta: '5 Profiles',
                 activeModes: ['models'],
                 accent: 'indigo'
               }
@@ -835,120 +852,126 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                   key={mode.id}
                   type="button"
                   onClick={() => setChartViewMode(mode.id as any)}
-                  className={`p-3 rounded border text-left transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden ${
+                  className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between relative overflow-hidden ${
                     isSelected
                       ? mode.accent === 'emerald'
-                        ? 'bg-emerald-500/10 border-emerald-500/50 text-white'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-400/70 dark:border-emerald-500/50 text-slate-900 dark:text-white'
                         : mode.accent === 'cyan'
-                        ? 'bg-cyan-500/10 border-cyan-500/50 text-white'
+                        ? 'bg-cyan-50/70 dark:bg-cyan-500/10 border-cyan-400/70 dark:border-cyan-500/50 text-slate-900 dark:text-white'
                         : mode.accent === 'indigo'
-                        ? 'bg-indigo-500/10 border-indigo-500/50 text-white'
-                        : 'bg-amber-500/10 border-amber-500/50 text-white'
-                      : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        ? 'bg-indigo-50/70 dark:bg-indigo-500/10 border-indigo-400/70 dark:border-indigo-500/50 text-slate-900 dark:text-white'
+                        : 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-400/70 dark:border-amber-500/50 text-slate-900 dark:text-white'
+                      : 'bg-slate-50/60 dark:bg-[#0B0F19] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
                   {isSelected && (
                     <div
                       className={`absolute top-0 left-0 right-0 h-0.5 ${
                         mode.accent === 'emerald'
-                          ? 'bg-emerald-400'
+                          ? 'bg-emerald-500'
                           : mode.accent === 'cyan'
-                          ? 'bg-cyan-400'
+                          ? 'bg-cyan-500'
                           : mode.accent === 'indigo'
-                          ? 'bg-indigo-400'
-                          : 'bg-amber-400'
+                          ? 'bg-indigo-500'
+                          : 'bg-amber-500'
                       }`}
                     />
                   )}
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-[11px] font-mono font-bold uppercase tracking-wider truncate">
+                    <span className="text-xs font-semibold truncate">
                       {mode.title}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-xs text-[9px] font-mono font-bold shrink-0 ${
-                        isSelected ? 'bg-slate-950 text-amber-300 border border-slate-700' : 'bg-slate-900 text-slate-500'
+                      className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                        isSelected ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-slate-500 dark:text-slate-500'
                       }`}
                     >
-                      {mode.badge}
+                      {mode.meta}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-400 truncate">{mode.sub}</span>
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{mode.sub}</span>
                 </button>
               );
             })}
           </div>
 
           {/* 5-Card Executive Scherrer Metrology KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 font-mono tabular-nums">
-            <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-amber-500" />
-              <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-                <span>Mean Size ⟨D⟩ ({averageType})</span>
-                <span className="text-amber-400 font-bold">{validResults.length}/{results.length} pks</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 tabular-nums">
+            <div className="bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Mean Size ⟨D⟩</span>
+                <span className="font-mono text-amber-700 dark:text-amber-400 font-semibold">{validResults.length}/{results.length} pks</span>
               </div>
-              <div className="text-xl font-bold text-white mt-1">
-                {avgSize ? avgSize.toFixed(precision) : '—'} <span className="text-xs text-amber-400">nm</span>
+              <div className="font-mono text-xl font-bold text-slate-900 dark:text-white mt-1.5">
+                {avgSize ? avgSize.toFixed(precision) : '—'}{' '}
+                <span className="text-xs font-normal text-slate-500 dark:text-amber-400">nm</span>
               </div>
-              <div className="text-[10px] text-slate-500 mt-1">
-                ±{stats.stdDev.toFixed(2)} nm (CV: {stats.relDispersion.toFixed(1)}%)
+              <KpiDomainScaleBar sizeNm={avgSize} />
+              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                ±{stats.stdDev.toFixed(2)} nm · CV {stats.relDispersion.toFixed(1)}%
               </div>
             </div>
 
-            <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-cyan-500" />
-              <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-                <span>Volume / Area Moments</span>
-                <span className="text-cyan-400 font-bold">D_V / D_A</span>
+            <div className="bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Volume / Area</span>
+                <span className="font-mono text-cyan-700 dark:text-cyan-400 font-semibold">D_V / D_A</span>
               </div>
-              <div className="text-xl font-bold text-white mt-1">
-                {volumeWeighted.toFixed(1)} <span className="text-slate-500 text-sm">/</span>{' '}
-                <span className="text-cyan-300">{areaWeighted.toFixed(1)}</span>{' '}
-                <span className="text-xs text-slate-400">nm</span>
+              <div className="flex items-center justify-between gap-2 mt-1.5">
+                <div className="font-mono text-xl font-bold text-slate-900 dark:text-white">
+                  {volumeWeighted.toFixed(1)} <span className="text-slate-400 text-sm">/</span>{' '}
+                  <span className="text-cyan-700 dark:text-cyan-300">{areaWeighted.toFixed(1)}</span>{' '}
+                  <span className="text-xs font-normal text-slate-500 dark:text-slate-400">nm</span>
+                </div>
+                <KpiMomentBalanceGlyph dv={volumeWeighted} da={areaWeighted} dg={geometricMean} />
               </div>
-              <div className="text-[10px] text-slate-500 mt-1">
+              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-2">
                 D_g = {geometricMean.toFixed(1)} nm · Aniso {stats.anisotropyIndex.toFixed(2)}:1
               </div>
             </div>
 
-            <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500" />
-              <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-                <span>Coherent Bragg Stack</span>
-                <span className="text-indigo-400 font-bold">N = D / d_hkl</span>
+            <div className="bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Coherent Stack</span>
+                <span className="font-mono text-indigo-700 dark:text-indigo-400 font-semibold">N = D/d</span>
               </div>
-              <div className="text-xl font-bold text-white mt-1">
-                ~{stats.avgCoherentPlanes} <span className="text-xs text-indigo-300">planes</span>
+              <div className="flex items-center justify-between gap-2 mt-1.5">
+                <div className="font-mono text-xl font-bold text-slate-900 dark:text-white">
+                  ~{stats.avgCoherentPlanes}{' '}
+                  <span className="text-xs font-normal text-slate-500 dark:text-indigo-300">planes</span>
+                </div>
+                <KpiPlanesStackGlyph planes={stats.avgCoherentPlanes} />
               </div>
-              <div className="text-[10px] text-slate-500 mt-1">
-                Span: {stats.min.toFixed(1)}–{stats.max.toFixed(1)} nm
-              </div>
-            </div>
-
-            <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-purple-500" />
-              <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-                <span>Dislocation Density δ</span>
-                <span className="text-purple-400 font-bold">1 / D²</span>
-              </div>
-              <div className="text-xl font-bold text-white mt-1">
-                {stats.avgDislocation10_14.toFixed(2)} <span className="text-xs text-purple-300">×10¹⁴ m⁻²</span>
-              </div>
-              <div className="text-[10px] text-slate-500 mt-1">
-                b = {burgersVectorNm.toFixed(3)} nm ({selectedMaterial.split(' ')[0]})
+              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                Span {stats.min.toFixed(1)}–{stats.max.toFixed(1)} nm
               </div>
             </div>
 
-            <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-emerald-500" />
-              <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-                <span>Specific Surface (SSA)</span>
-                <span className="text-emerald-400 font-bold">ρ={materialDensity} g/cm³</span>
+            <div className="bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Dislocation δ</span>
+                <span className="font-mono text-purple-700 dark:text-purple-400 font-semibold">1 / D²</span>
               </div>
-              <div className="text-xl font-bold text-white mt-1">
-                {stats.avgSSA.toFixed(1)} <span className="text-xs text-emerald-300">m²/g</span>
+              <div className="font-mono text-xl font-bold text-slate-900 dark:text-white mt-1.5">
+                {stats.avgDislocation10_14.toFixed(2)}{' '}
+                <span className="text-xs font-normal text-slate-500 dark:text-purple-300">×10¹⁴ m⁻²</span>
               </div>
-              <div className="text-[10px] text-slate-500 mt-1">
-                W-H Strain Triage: {Math.abs(whStrainTriage.slope) > 0.0008 ? 'Strain Detected' : 'Negligible Strain'}
+              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                b = {burgersVectorNm.toFixed(3)} nm · {selectedMaterial.split(' ')[0]}
+              </div>
+            </div>
+
+            <div className="bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Surface Area (SSA)</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 font-semibold">ρ={materialDensity}</span>
+              </div>
+              <div className="font-mono text-xl font-bold text-slate-900 dark:text-white mt-1.5">
+                {stats.avgSSA.toFixed(1)}{' '}
+                <span className="text-xs font-normal text-slate-500 dark:text-emerald-300">m²/g</span>
+              </div>
+              <div className={`font-mono text-[11px] mt-2 ${Math.abs(whStrainTriage.slope) > 0.0008 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                {Math.abs(whStrainTriage.slope) > 0.0008 ? '▲ Strain Detected' : '● Pure Size Regime'}
               </div>
             </div>
           </div>
@@ -980,71 +1003,62 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
 
       {/* Left Column: Configuration Controls */}
       <div className="lg:col-span-4 space-y-6">
-        <div className="bg-[#0B0F19] p-5 sm:p-6 rounded-md shadow-2xl border border-slate-800 relative overflow-hidden group">
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-amber-500" />
-          <div className="flex items-center gap-3.5 mb-6 relative z-10 pb-4 border-b border-slate-800">
-            <div className="w-10 h-10 bg-amber-500/10 rounded border border-amber-500/30 flex items-center justify-center shrink-0">
-              <Settings className="w-5 h-5 text-amber-400" />
+        <div className="bg-white dark:bg-[#0B0F19] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
+          <div className="px-5 py-4 bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+            <div className="w-9 h-9 bg-amber-50 dark:bg-amber-500/10 rounded-lg border border-amber-200 dark:border-amber-500/30 flex items-center justify-center shrink-0">
+              <Settings className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white uppercase tracking-wider font-mono">
-                Instrument & Broadening Parameters
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                Instrument &amp; Broadening Parameters
               </h2>
-              <p className="text-[10px] font-mono text-amber-400/90 uppercase tracking-widest mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 X-Ray Optics · Shape Factor K · Reflection Input
               </p>
             </div>
           </div>
 
-          <div className="space-y-4 relative z-10">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {/* Source Wavelength */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors">
-              <div className="flex items-center gap-2 mb-4 justify-between">
-                <div className="flex items-center gap-2">
-                  <Ruler className="w-4 h-4 text-amber-400" />
-                  <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                    Source Wavelength [{lengthUnit}]
-                  </label>
-                </div>
-                <div className="flex items-center gap-1.5">
-                   <span className="text-[10px] font-mono font-bold text-amber-400/90 uppercase tracking-widest">● Active Source</span>
-                </div>
+            <div className="p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Source Wavelength [{lengthUnit}]</span>
+                </label>
+                <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
+                  {(12.398 / (wavelength || 1.5406)).toFixed(2)} keV
+                </span>
               </div>
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="relative">
-                  <div className="absolute left-4 top-1/2 -translate-y-1/2 flex flex-col pointer-events-none z-10">
-                    <span className="text-[9px] font-bold text-slate-500 uppercase leading-none mb-1">Energy</span>
-                    <span className="text-[11px] font-bold text-emerald-400 font-mono tracking-tighter">
-                      {(12.398 / (wavelength || 1.5406)).toFixed(2)} keV
-                    </span>
-                  </div>
                   <input
                     type="number"
                     step="0.0001"
                     value={String(wavelength) === 'NaN' ? '' : convertLength(wavelength, lengthUnit)}
                     onChange={(e) => setWavelength(convertToAngstrom(parseFloat(e.target.value), lengthUnit))}
-                    className="w-full pl-24 pr-4 py-3 bg-slate-950/80 text-amber-400 border border-slate-700/60 focus:border-amber-500/50 rounded-xl focus:ring-2 focus:ring-amber-500/20 outline-none font-mono text-base font-bold transition-all shadow-inner"
+                    className="w-full pl-3.5 pr-16 py-2.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 focus:border-amber-500 rounded-lg focus:ring-2 focus:ring-amber-500/20 outline-none font-mono tabular-nums text-sm font-bold transition-all"
                   />
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-2 pointer-events-none">
-                    <div className="h-4 w-[1px] bg-slate-700 mr-2" />
-                    <span className="text-[11px] font-bold text-slate-500 uppercase">Lambda</span>
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2 pointer-events-none">
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">λ [{lengthUnit}]</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {Object.entries(XRAY_WAVELENGTHS).map(([name, val]) => (
                     <button
                       key={name}
+                      type="button"
                       onClick={() => setWavelength(val)}
-                      className={`py-2 px-1.5 rounded-xl border text-[9px] sm:text-[10px] font-bold uppercase tracking-tight transition-all active:scale-95 flex flex-col items-center justify-center gap-0.5 cursor-pointer
-                        ${Math.abs(wavelength - val) < 0.0001 
-                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 shadow-sm' 
-                          : 'bg-slate-950/40 border-slate-800 text-slate-500 hover:border-slate-700 hover:bg-slate-900 hover:text-slate-300'
+                      className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-semibold transition-colors flex flex-col items-center justify-center gap-0.5 cursor-pointer
+                        ${Math.abs(wavelength - val) < 0.0001
+                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300'
+                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
                         }
                       `}
                     >
                       <span className="truncate w-full text-center">{name.replace(' Kα', '').replace(' (avg)', '')}</span>
-                      <span className="opacity-60 text-[9px] font-mono">{convertLength(val, lengthUnit).toFixed(lengthUnit === 'nm' ? 4 : 2)}</span>
+                      <span className="opacity-70 text-[9px] font-mono tabular-nums">{convertLength(val, lengthUnit).toFixed(lengthUnit === 'nm' ? 4 : 2)}</span>
                     </button>
                   ))}
                 </div>
@@ -1052,74 +1066,77 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
             </div>
 
             {/* Shape Factor K Dropdown */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors">
-              <div className="flex items-center gap-2 mb-4">
-                <Atom className="w-4 h-4 text-amber-400" />
-                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                  Shape Factor [K]
+            <div className="p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Atom className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Shape Factor (K)</span>
                 </label>
+                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  K = <strong className="text-slate-900 dark:text-amber-300">{Number.isFinite(constantK) ? constantK : '—'}</strong>
+                </span>
               </div>
-              <div className="space-y-4 relative" ref={kMenuRef}>
+              <div className="space-y-3 relative" ref={kMenuRef}>
                 <button
+                  type="button"
                   onClick={() => setIsKTypeMenuOpen(!isKTypeMenuOpen)}
-                  className="w-full px-4 py-3 bg-slate-950/80 hover:bg-slate-900 border border-slate-700/60 hover:border-amber-500/40 rounded-xl outline-none transition-all flex items-center justify-between group shadow-inner cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950/90 hover:bg-slate-100 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-amber-500/50 rounded-lg outline-none transition-colors flex items-center justify-between cursor-pointer"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="text-[11px] font-mono font-bold px-2 py-1 rounded bg-slate-900 border border-slate-800 text-amber-400">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-400 shrink-0">
                       {K_FACTORS.find(k => k.label === selectedKType)?.icon || 'USR'}
                     </span>
-                    <div className="flex flex-col items-start gap-1">
-                      <span className="text-sm font-bold text-white leading-none">
-                        {selectedKType}
-                      </span>
-                    </div>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {selectedKType}
+                    </span>
                   </div>
-                  <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isKTypeMenuOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${isKTypeMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
                 <AnimatePresence>
                   {isKTypeMenuOpen && (
                     <motion.div
-                      initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                      initial={{ opacity: 0, y: -8, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                      exit={{ opacity: 0, y: -8, scale: 0.98 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute top-14 left-0 right-0 mt-2 bg-slate-900 rounded-xl border border-slate-700 shadow-2xl overflow-hidden z-50 py-1 max-h-72 overflow-y-auto custom-scrollbar"
+                      className="absolute top-12 left-0 right-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden z-50 py-1 max-h-72 overflow-y-auto custom-scrollbar"
                     >
                       {K_FACTORS.map((k) => (
                         <button
                           key={k.label}
+                          type="button"
                           onClick={() => {
                             setSelectedKType(k.label);
                             if (k.value !== 0) setConstantK(k.value);
                             setIsKTypeMenuOpen(false);
                           }}
-                          className={`w-full px-4 py-3 flex items-center justify-between hover:bg-slate-800 transition-colors group/item cursor-pointer text-left
-                            ${selectedKType === k.label ? 'bg-amber-500/10' : ''}
+                          className={`w-full px-3.5 py-2.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left
+                            ${selectedKType === k.label ? 'bg-amber-50 dark:bg-amber-500/10' : ''}
                           `}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="text-xs font-mono font-bold text-amber-400 bg-slate-950 w-10 h-10 flex items-center justify-center rounded border border-slate-800 group-hover/item:border-amber-500/30 shrink-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400 bg-slate-100 dark:bg-slate-950 w-9 h-8 flex items-center justify-center rounded border border-slate-200 dark:border-slate-800 shrink-0">
                               {k.icon}
                             </span>
                             <div className="flex flex-col min-w-0">
-                              <span className={`text-sm font-bold transition-colors ${selectedKType === k.label ? 'text-amber-400' : 'text-slate-200'}`}>
+                              <span className={`text-xs font-semibold ${selectedKType === k.label ? 'text-amber-800 dark:text-amber-300' : 'text-slate-900 dark:text-slate-200'}`}>
                                 {k.label} {k.value !== 0 && `(K = ${k.value})`}
                               </span>
-                              <span className="text-[11px] text-slate-400 truncate mt-0.5">
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                 {k.desc}
                               </span>
                             </div>
                           </div>
-                          {selectedKType === k.label && <Check className="w-4 h-4 text-amber-400 shrink-0 ml-2" />}
+                          {selectedKType === k.label && <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 ml-2" />}
                         </button>
                       ))}
                     </motion.div>
                   )}
                 </AnimatePresence>
-                
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <div className="relative w-full sm:w-28">
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <div className="relative w-full sm:w-24">
                     <input
                       type="number"
                       step="0.01"
@@ -1128,25 +1145,25 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                         setConstantK(parseFloat(e.target.value));
                         setSelectedKType('Custom');
                       }}
-                      className="w-full px-3 py-3 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500/50 outline-none font-mono text-sm font-bold transition-all text-center shadow-inner"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none font-mono tabular-nums text-sm font-bold text-center"
                     />
                   </div>
-                  <div className="flex-1 flex items-start gap-2 text-[11px] font-medium text-slate-400 bg-slate-950/40 p-3 rounded-xl border border-slate-800/80">
-                    <Info className="w-4 h-4 text-amber-500 shrink-0" />
+                  <div className="flex-1 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/50 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <span className="leading-relaxed">
-                       {K_FACTORS.find(k => k.label.includes(selectedKType) || k.label === selectedKType)?.desc || 'Dimensionless shape factor.'}
+                      {K_FACTORS.find(k => k.label.includes(selectedKType) || k.label === selectedKType)?.desc || 'Dimensionless shape factor.'}
                     </span>
                   </div>
                 </div>
 
                 {/* Langford & Wilson (1978) Directional Shape Factor K_hkl */}
-                <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Compass className="w-3.5 h-3.5 text-amber-400" />
-                      Langford-Wilson Directional K(hkl)
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <Compass className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>Langford–Wilson K(hkl)</span>
                     </span>
-                    <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                    <span className="font-mono text-[11px] text-amber-700 dark:text-amber-400 font-semibold">
                       {morphologyKMode}
                     </span>
                   </div>
@@ -1156,20 +1173,21 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                         key={mode}
                         type="button"
                         onClick={() => setMorphologyKMode(mode)}
-                        className={`py-1.5 px-1.5 rounded-lg border text-[9px] font-bold uppercase tracking-tight transition-all cursor-pointer truncate ${
+                        className={`py-2 px-1 rounded-lg border text-[10px] font-medium transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 ${
                           morphologyKMode === mode
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm'
-                            : 'bg-slate-950/50 border-slate-800 text-slate-500 hover:text-slate-300 hover:border-slate-700'
+                            ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                         title={`Langford & Wilson (1978) ${mode} K_hkl tensor`}
                       >
-                        {mode === 'HexagonalRod' ? 'Hex Rod' : mode}
+                        <HabitMicroGlyph mode={mode} className="w-4 h-4" />
+                        <span className="truncate w-full text-center">{mode === 'HexagonalRod' ? 'Hex Rod' : mode}</span>
                       </button>
                     ))}
                   </div>
                   {morphologyKMode !== 'Isotropic' && (
-                    <p className="text-[10px] font-mono text-amber-300/80 bg-amber-950/20 p-2 rounded-lg border border-amber-500/20 leading-relaxed">
-                      Computing exact direction-dependent K_hkl per (hkl) reflection (e.g. Cube K₁₀₀=0.890, K₁₁₁=0.855).
+                    <p className="text-[11px] font-mono text-amber-800 dark:text-amber-300/90 bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-lg border border-amber-200 dark:border-amber-500/25 leading-relaxed">
+                      Computing direction-dependent K_hkl per (hkl) reflection (e.g. Cube K₁₀₀=0.890, K₁₁₁=0.855).
                     </p>
                   )}
                 </div>
@@ -1177,51 +1195,54 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
             </div>
 
             {/* Decoupling & Broadening Kernel Models */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors space-y-5">
-              <div className="flex items-center gap-2 justify-between">
-                <div className="flex items-center gap-2">
-                   <Settings className="w-4 h-4 text-amber-400" />
-                   <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                     Convolution Kernel
-                   </label>
-                </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-1 rounded bg-slate-950 border border-slate-800 text-amber-400">
+            <div className="p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Deconvolution Kernel</span>
+                </label>
+                <span className="text-xs font-mono font-semibold text-amber-700 dark:text-amber-400">
                   {broadeningModel}
                 </span>
               </div>
 
               {/* Broadening Model Selector */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                 {[
-                   { id: 'Gaussian', label: 'Gaussian', tag: 'β²_s = β²_o - β²_i' },
-                   { id: 'Lorentzian', label: 'Lorentzian', tag: 'β_s = β_o - β_i' },
-                   { id: 'Pseudo-Voigt', label: 'Pseudo-Voigt', tag: 'Mixed Paraboloid' },
-                   { id: 'de Keijser', label: 'de Keijser', tag: 'Voigt Size + Strain' },
-                   { id: 'Halder-Wagner', label: 'Halder-Wag.', tag: 'Voigt Paraboloid' }
-                 ].map(model => (
-                   <button
-                     key={model.id}
-                     onClick={() => setBroadeningModel(model.id as any)}
-                     className={`py-2.5 px-2 rounded-xl border text-[10px] font-bold uppercase tracking-tight transition-all cursor-pointer flex flex-col items-center justify-center gap-1
-                       ${broadeningModel === model.id ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 shadow-sm' : 'bg-slate-950/40 border-slate-800 text-slate-500 hover:text-slate-300 hover:bg-slate-900 hover:border-slate-700'}
-                     `}
-                   >
-                     <span>{model.label}</span>
-                   </button>
-                 ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {[
+                  { id: 'Gaussian', label: 'Gaussian' },
+                  { id: 'Lorentzian', label: 'Lorentzian' },
+                  { id: 'Pseudo-Voigt', label: 'Pseudo-Voigt' },
+                  { id: 'de Keijser', label: 'de Keijser' },
+                  { id: 'Halder-Wagner', label: 'Halder-Wag.' }
+                ].map(model => (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => setBroadeningModel(model.id as any)}
+                    className={`py-2 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                      broadeningModel === model.id
+                        ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300 font-semibold'
+                        : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {model.label}
+                  </button>
+                ))}
               </div>
 
               {/* Breadth Definition Type: FWHM vs Integral Breadth */}
-              <div className="pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  Breadth Type (β):
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Breadth Definition (β)
                 </span>
-                <div className="flex p-1 bg-slate-950/60 rounded-xl border border-slate-800">
+                <div className="flex p-0.5 bg-slate-200/70 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setBreadthType('fwhm')}
-                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer ${
-                      breadthType === 'fwhm' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      breadthType === 'fwhm'
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     FWHM (2w)
@@ -1229,22 +1250,25 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                   <button
                     type="button"
                     onClick={() => setBreadthType('integral_breadth')}
-                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer ${
-                      breadthType === 'integral_breadth' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      breadthType === 'integral_breadth'
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
-                    Integral Breadth (β)
+                    Integral (β)
                   </button>
                 </div>
               </div>
 
-              {/* Pseudo-Voigt η (Eta) profile shape parameter */}
+              {/* Pseudo-Voigt η (Eta) profile shape parameter + Live Morph Preview */}
               {(broadeningModel === 'Pseudo-Voigt' || breadthType === 'integral_breadth') && (
-                <div className="p-4 bg-slate-950/40 rounded-xl border border-slate-800/80 space-y-3">
-                  <div className="flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-slate-400 font-bold">Voigt Shape Factor (η):</span>
-                    <span className="text-amber-400 font-bold">{pseudoVoigtEta.toFixed(2)} ({Math.round(pseudoVoigtEta * 100)}% Lorentz)</span>
+                <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                    <span className="font-sans font-medium text-slate-600 dark:text-slate-400">Voigt Shape (η)</span>
+                    <span className="text-amber-700 dark:text-amber-400 font-semibold">{pseudoVoigtEta.toFixed(2)} ({Math.round(pseudoVoigtEta * 100)}% Lorentz)</span>
                   </div>
+                  <VoigtMorphMiniPreview eta={pseudoVoigtEta} />
                   <input
                     type="range"
                     min="0"
@@ -1252,33 +1276,29 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                     step="0.02"
                     value={pseudoVoigtEta}
                     onChange={(e) => setPseudoVoigtEta(parseFloat(e.target.value))}
-                    className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                    className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
                   />
-                  <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Pure Gaussian (η=0)</span>
-                    <span>Cauchy/Lorentz (η=1)</span>
-                  </div>
                 </div>
               )}
 
               {/* Burgers Vector b for Williamson-Smallman Microstrain Dislocation Coupling */}
-              <div className="pt-4 border-t border-slate-800/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    Burgers Vector [b] (for δ_WS):
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-600 dark:text-slate-400">
+                    Burgers Vector (b for δ_WS)
                   </span>
-                  <span className="text-[11px] font-mono font-bold text-amber-400">{burgersVectorNm.toFixed(3)} nm</span>
+                  <span className="font-mono tabular-nums font-semibold text-amber-700 dark:text-amber-400">{burgersVectorNm.toFixed(3)} nm</span>
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {BURGERS_VECTOR_PRESETS.slice(0, 4).map(bp => (
                     <button
                       key={bp.label}
                       type="button"
                       onClick={() => setBurgersVectorNm(bp.value)}
-                      className={`px-2 py-2 rounded-lg text-[10px] font-mono transition-all cursor-pointer truncate ${
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer truncate border ${
                         burgersVectorNm === bp.value
-                          ? 'bg-amber-500/10 text-amber-300 border border-amber-500/40 shadow-sm'
-                          : 'bg-slate-950/40 text-slate-500 border border-slate-800 hover:bg-slate-900 hover:text-slate-300 hover:border-slate-700'
+                          ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/60 font-semibold'
+                          : 'bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       {bp.label.split(' ')[0]}
@@ -1291,15 +1311,15 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                     step="0.001"
                     value={burgersVectorNm}
                     onChange={(e) => setBurgersVectorNm(parseFloat(e.target.value) || 0.256)}
-                    className="w-full px-4 py-3 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-xl outline-none font-mono text-sm font-bold shadow-inner focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20"
+                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg outline-none font-mono tabular-nums text-sm font-bold focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                   />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 pointer-events-none">nm (lattice b)</span>
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500 pointer-events-none">nm</span>
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-950/40 rounded-xl border border-slate-800/80 text-[11px] font-mono text-slate-400 leading-relaxed">
-                {broadeningModel === 'Gaussian' && 'Quadratic subtraction (β²_s = β²_o − β²_i). Best for Gaussian strain/instrument dominance.'}
-                {broadeningModel === 'Lorentzian' && 'Linear Cauchy subtraction (β_s = β_o − β_i). Best for Cauchy size-broadened profiles.'}
+              <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-400 leading-relaxed">
+                {broadeningModel === 'Gaussian' && 'Quadratic subtraction: β²_s = β²_o − β²_i. Best for Gaussian strain/instrument dominance.'}
+                {broadeningModel === 'Lorentzian' && 'Linear Cauchy subtraction: β_s = β_o − β_i. Best for Cauchy size-broadened profiles.'}
                 {broadeningModel === 'Pseudo-Voigt' && `η-weighted Voigt decoupling: β_s = (1−η)√(β²_o−β²_i) + η(β_o−β_i) with η = ${pseudoVoigtEta.toFixed(2)}.`}
                 {broadeningModel === 'de Keijser' && 'Single-line Voigt deconvolution (de Keijser et al. 1982) separating Cauchy size D_v & Gaussian strain e.'}
                 {broadeningModel === 'Halder-Wagner' && 'Parabolic Voigt approximation (Halder & Wagner 1966): β_s = β_o − β²_i / β_o.'}
@@ -1307,92 +1327,112 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
             </div>
 
             {/* Resolution Profile (Instrument Broadening / Caglioti) */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors space-y-4">
-              <div className="flex items-center gap-2 mb-4 justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-amber-400" />
-                  <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                    Instrument Broadening (β_inst)
-                  </label>
-                </div>
-                <div className="flex p-1 bg-slate-950/60 rounded-xl border border-slate-800">
-                   <button 
-                     onClick={() => setUseCaglioti(false)}
-                     className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer ${!useCaglioti ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
-                   >
-                     Fixed
-                   </button>
-                   <button 
-                     onClick={() => setUseCaglioti(true)}
-                     className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer ${useCaglioti ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'}`}
-                   >
-                     Caglioti
-                   </button>
+            <div className="p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Instrument Broadening (β_inst)</span>
+                </label>
+                <div className="flex p-0.5 bg-slate-200/70 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setUseCaglioti(false)}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      !useCaglioti
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Fixed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUseCaglioti(true)}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      useCaglioti
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Caglioti
+                  </button>
                 </div>
               </div>
 
               {!useCaglioti ? (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="relative">
                     <input
                       type="number"
                       step="0.001"
                       value={String(instFwhm) === 'NaN' ? '' : instFwhm}
                       onChange={(e) => setInstFwhm(parseFloat(e.target.value))}
-                      className="w-full px-4 py-3 bg-slate-950/80 text-amber-400 border border-slate-700/60 focus:border-amber-500/50 rounded-xl focus:ring-2 focus:ring-amber-500/20 outline-none font-mono text-sm font-bold transition-all shadow-inner"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 focus:border-amber-500 rounded-lg focus:ring-2 focus:ring-amber-500/20 outline-none font-mono tabular-nums text-sm font-bold"
                     />
-                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-600 uppercase tracking-widest pointer-events-none">deg (β_inst)</span>
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500 pointer-events-none">deg (β_inst)</span>
                   </div>
-                  <div className="flex gap-2">
-                     {[0, 0.05, 0.08, 0.12].map(val => (
-                       <button 
-                         key={val}
-                         onClick={() => setInstFwhm(val)}
-                         className={`flex-1 py-2 rounded-xl border text-[10px] font-mono font-bold transition-all cursor-pointer ${instFwhm === val ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 shadow-sm' : 'bg-slate-950/40 border-slate-800 text-slate-600 hover:text-slate-400 hover:border-slate-700'}`}
-                       >
-                         {val === 0 ? '0 (Raw)' : `${val}°`}
-                       </button>
-                     ))}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[0, 0.05, 0.08, 0.12].map(val => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setInstFwhm(val)}
+                        className={`py-1.5 rounded-lg border text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                          instFwhm === val
+                            ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300'
+                            : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        {val === 0 ? '0 (Raw)' : `${val}°`}
+                      </button>
+                    ))}
                   </div>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-3">
+                  <CagliotiCurveMiniPreview
+                    caglioti={caglioti}
+                    peakAngles={validResults.map(r => r.twoTheta)}
+                  />
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {CAGLIOTI_PRESETS.map(p => (
                       <button
                         key={p.label}
+                        type="button"
                         onClick={() => setCaglioti({ u: p.u, v: p.v, w: p.w })}
-                        className={`px-2 py-2 rounded-xl border text-[10px] font-bold uppercase tracking-tight text-center leading-tight transition-all cursor-pointer
-                          ${caglioti.u === p.u ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 shadow-sm' : 'bg-slate-950/40 border-slate-800 text-slate-600 hover:text-slate-400 hover:border-slate-700 hover:bg-slate-900'}
-                        `}
+                        className={`px-2 py-1.5 rounded-lg border text-[10px] font-semibold text-center leading-tight transition-colors cursor-pointer truncate ${
+                          caglioti.u === p.u
+                            ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300'
+                            : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
                       >
                         {p.label.split(' ')[0]}
                       </button>
                     ))}
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">U (tan²θ)</label>
-                      <input 
-                        type="number" step="0.001" value={String(caglioti.u) === 'NaN' ? '' : caglioti.u} 
-                        onChange={(e) => setCaglioti({...caglioti, u: parseFloat(e.target.value)})}
-                        className="w-full px-3 py-2 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-xl outline-none font-mono text-xs font-bold focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 shadow-inner" 
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-slate-500 dark:text-slate-400">U (tan²θ)</label>
+                      <input
+                        type="number" step="0.001" value={String(caglioti.u) === 'NaN' ? '' : caglioti.u}
+                        onChange={(e) => setCaglioti({ ...caglioti, u: parseFloat(e.target.value) })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg outline-none font-mono tabular-nums text-xs font-bold focus:border-amber-500"
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">V (tanθ)</label>
-                      <input 
-                        type="number" step="0.001" value={String(caglioti.v) === 'NaN' ? '' : caglioti.v} 
-                        onChange={(e) => setCaglioti({...caglioti, v: parseFloat(e.target.value)})}
-                        className="w-full px-3 py-2 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-xl outline-none font-mono text-xs font-bold focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 shadow-inner" 
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-slate-500 dark:text-slate-400">V (tanθ)</label>
+                      <input
+                        type="number" step="0.001" value={String(caglioti.v) === 'NaN' ? '' : caglioti.v}
+                        onChange={(e) => setCaglioti({ ...caglioti, v: parseFloat(e.target.value) })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg outline-none font-mono tabular-nums text-xs font-bold focus:border-amber-500"
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">W (const)</label>
-                      <input 
-                        type="number" step="0.001" value={String(caglioti.w) === 'NaN' ? '' : caglioti.w} 
-                        onChange={(e) => setCaglioti({...caglioti, w: parseFloat(e.target.value)})}
-                        className="w-full px-3 py-2 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-xl outline-none font-mono text-xs font-bold focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 shadow-inner" 
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-slate-500 dark:text-slate-400">W (const)</label>
+                      <input
+                        type="number" step="0.001" value={String(caglioti.w) === 'NaN' ? '' : caglioti.w}
+                        onChange={(e) => setCaglioti({ ...caglioti, w: parseFloat(e.target.value) })}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg outline-none font-mono tabular-nums text-xs font-bold focus:border-amber-500"
                       />
                     </div>
                   </div>
@@ -1400,69 +1440,70 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
               )}
 
               {/* K-Alpha-2 Rachinger Stripping & Zero-Shift Goniometer Calibration */}
-              <div className="pt-4 border-t border-slate-800/80 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-col">
-                    <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                       Kα₂ Rachinger Doublet Stripping
                     </span>
-                    <span className="text-[9px] text-slate-500 font-mono">
-                      Subtracts Δ(2θ) = (2Δλ/λ)·tan(θ) splitting
+                    <span className="text-[10px] text-slate-500 font-mono">
+                      Δ(2θ) = (2Δλ/λ)·tan(θ)
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setKAlpha2Correction(!kAlpha2Correction)}
-                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                       kAlpha2Correction
-                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 shadow-sm'
-                        : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300'
                     }`}
                   >
-                    {kAlpha2Correction ? 'Kα₂ Stripped' : 'Off'}
+                    {kAlpha2Correction ? 'Stripped' : 'Off'}
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
-                    Goniometer Zero-Shift (Δ2θ₀):
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400 shrink-0">
+                    Goniometer Zero-Shift (Δ2θ₀)
                   </span>
-                  <div className="relative w-32">
+                  <div className="relative w-28">
                     <input
                       type="number"
                       step="0.005"
                       value={String(zeroShiftDeg) === 'NaN' ? '' : zeroShiftDeg}
                       onChange={(e) => setZeroShiftDeg(parseFloat(e.target.value) || 0)}
-                      className="w-full px-3 py-1.5 bg-slate-950/80 text-amber-400 border border-slate-700/60 rounded-lg font-mono text-xs font-bold outline-none focus:border-amber-500/50 text-right pr-7"
+                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 rounded-lg font-mono tabular-nums text-xs font-bold outline-none focus:border-amber-500 text-right pr-6"
                     />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 pointer-events-none">°</span>
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500 pointer-events-none">°</span>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Material Density Preset for SSA Calculation */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors">
-              <div className="flex items-center gap-2 mb-4 justify-between">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-amber-400" />
-                  <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                    Material Density (ρ for SSA)
-                  </label>
-                </div>
-                <span className="text-[11px] font-mono font-bold text-amber-400">{materialDensity.toFixed(2)} g/cm³</span>
+            <div className="p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Material Density (ρ for SSA)</span>
+                </label>
+                <span className="text-xs font-mono tabular-nums font-semibold text-amber-700 dark:text-amber-400">{materialDensity.toFixed(2)} g/cm³</span>
               </div>
-              <div className="grid grid-cols-3 gap-2 mb-3">
+              <div className="grid grid-cols-3 gap-1.5">
                 {MATERIAL_DENSITIES.slice(0, 6).map(mat => (
                   <button
                     key={mat.label}
+                    type="button"
                     onClick={() => {
                       setSelectedMaterial(mat.label);
                       setMaterialDensity(mat.density);
                     }}
-                    className={`px-2 py-2 rounded-xl border text-[10px] font-bold uppercase tracking-tight text-center transition-all cursor-pointer truncate
-                      ${selectedMaterial === mat.label ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 shadow-sm' : 'bg-slate-950/40 border-slate-800 text-slate-500 hover:bg-slate-900 hover:text-slate-300 hover:border-slate-700'}
-                    `}
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-center transition-colors cursor-pointer truncate ${
+                      selectedMaterial === mat.label
+                        ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-300 font-semibold'
+                        : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
                   >
                     {mat.label.split(' ')[0]}
                   </button>
@@ -1477,43 +1518,45 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                     setMaterialDensity(parseFloat(e.target.value) || 2.33);
                     setSelectedMaterial('Custom Density');
                   }}
-                  className="w-full px-4 py-3 bg-slate-950/80 text-amber-400 border border-slate-700/60 focus:border-amber-500/50 rounded-xl outline-none font-mono text-sm font-bold shadow-inner focus:ring-2 focus:ring-amber-500/20"
+                  className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-700/80 focus:border-amber-500 rounded-lg outline-none font-mono tabular-nums text-sm font-bold focus:ring-2 focus:ring-amber-500/20"
                 />
-                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 pointer-events-none">g/cm³</span>
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500 pointer-events-none">g/cm³</span>
               </div>
             </div>
 
             {/* Peak Data Input & Presets */}
-            <div className="bg-slate-900/60 p-5 sm:p-6 rounded-2xl border border-slate-800 transition-colors space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                   <Database className="w-4 h-4 text-amber-400" />
-                   <label className="text-[11px] font-bold text-slate-300 uppercase tracking-widest">
-                     Diffraction Reflections
-                   </label>
-                </div>
-                
+            <div className="p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Diffraction Reflections</span>
+                </label>
+
                 {/* Input Mode Toggle: Table vs CSV */}
-                <div className="flex p-1 bg-slate-950/60 rounded-xl border border-slate-800">
+                <div className="flex p-0.5 bg-slate-200/70 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setInputMode('table')}
-                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                      inputMode === 'table' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      inputMode === 'table'
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     <Table className="w-3.5 h-3.5" />
-                    Interactive Table
+                    <span>Table</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setInputMode('csv')}
-                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                      inputMode === 'csv' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-300'
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      inputMode === 'csv'
+                        ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    Raw CSV
+                    <span>Raw CSV</span>
                   </button>
                 </div>
               </div>
@@ -1534,14 +1577,14 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                       if ((p as any).burgersVectorNm) setBurgersVectorNm((p as any).burgersVectorNm);
                       if ((p as any).broadeningModel) setBroadeningModel((p as any).broadeningModel);
                     }}
-                    className="flex items-center gap-3 p-2.5 rounded bg-slate-950/60 border border-slate-800 hover:border-amber-500/40 hover:bg-slate-900 transition-all text-left group/btn cursor-pointer"
+                    className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-amber-500/50 hover:bg-slate-100/70 dark:hover:bg-slate-900 transition-colors text-left cursor-pointer"
                   >
-                    <span className="text-xs font-mono font-bold text-amber-400 bg-slate-950 w-10 h-10 flex items-center justify-center rounded border border-slate-800 group-hover/btn:border-amber-500/30 shrink-0">
+                    <span className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-950 w-9 h-9 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-800 shrink-0">
                       {p.icon}
                     </span>
                     <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-bold text-slate-200 truncate">{p.name}</span>
-                      <span className="text-[9px] font-medium text-slate-500 uppercase tracking-wider truncate mt-0.5">{p.desc}</span>
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-200 truncate">{p.name}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{p.desc}</span>
                     </div>
                   </button>
                 ))}
@@ -1549,7 +1592,7 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
 
               {/* Peak Editor or Textarea based on Input Mode */}
               {inputMode === 'table' ? (
-                <div className="pt-2">
+                <div className="pt-1">
                   <ScherrerPeakTableEditor
                     peaks={parsedPeaksList}
                     onChange={handlePeaksTableChange}
@@ -1568,65 +1611,63 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                   />
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center text-[10px] font-mono text-slate-500">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center text-[11px] font-mono text-slate-500 dark:text-slate-400">
                     <span>Format: 2θ, FWHM_obs, Int, h, k, l</span>
-                    <span>{parsedPeaksList.length} reflections parsed</span>
+                    <span>{parsedPeaksList.length} reflections</span>
                   </div>
                   <textarea
                     value={inputData}
                     onChange={(e) => setInputData(e.target.value)}
                     placeholder="28.44, 0.25, 100, 1, 1, 1&#10;47.30, 0.28, 45, 2, 2, 0"
-                    className="w-full h-36 px-4 py-3 bg-slate-950/90 text-amber-400 border border-slate-800 focus:border-amber-500/50 rounded outline-none font-mono text-sm leading-relaxed resize-none transition-all custom-scrollbar"
+                    className="w-full h-36 px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950/90 text-slate-900 dark:text-amber-400 border border-slate-200 dark:border-slate-800 focus:border-amber-500 rounded-lg outline-none font-mono text-xs leading-relaxed resize-none transition-colors custom-scrollbar"
                     spellCheck={false}
                   />
                 </div>
               )}
-            </div>
 
-            {/* Execute Analysis Action */}
-            {!isSimulationRunning ? (
-              <button
-                type="button"
-                onClick={handleCalculate}
-                className="w-full py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-bold rounded border border-amber-400 transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
-              >
-                <FlaskConical className="w-4 h-4" />
-                <span className="uppercase tracking-wider text-xs">Recompute Scherrer & Microstructure</span>
-              </button>
-            ) : (
-              <div className="bg-[#070D18] p-5 rounded border border-amber-500/30 overflow-hidden relative">
-                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-                  <div className="w-4 h-4 rounded-full border-2 border-amber-500/30 border-t-amber-400 animate-spin" /> Scherrer Analysis Running
-                </h4>
-                <div className="space-y-3 relative z-10 w-full flex flex-col">
-                  {[
-                    { step: 1, label: 'Evaluating Peak Centroids & (hkl)', icon: Database },
-                    { step: 2, label: 'Deconvoluting Instrumental Kernel', icon: Settings },
-                    { step: 3, label: 'Executing Scherrer & Voigt Decoupling', icon: Atom },
-                    { step: 4, label: 'Computing Dislocation & Surface Density', icon: Zap },
-                    { step: 5, label: 'Synthesizing Log-Normal Distribution', icon: Check }
-                  ].map((s) => {
-                     const Icon = s.icon;
-                     const isActive = simulationStep === s.step;
-                     const isDone = simulationStep > s.step;
-                     return (
-                       <div key={s.step} className={`flex items-center gap-3 w-full transition-all duration-300 ${isActive ? 'opacity-100 scale-100' : isDone ? 'opacity-50' : 'opacity-20'}`}>
-                         <div className={`p-1.5 rounded-lg border flex-shrink-0 ${isActive ? 'bg-amber-500/20 border-amber-500/50 text-amber-400' : isDone ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-slate-800 border-white/5 text-slate-500'}`}>
-                           <Icon className={`w-3.5 h-3.5 ${isActive ? 'animate-pulse' : ''}`} />
-                         </div>
-                         <div className="flex-1 flex flex-col">
-                           <span className={`text-[10px] font-black uppercase tracking-widest ${isActive ? 'text-amber-300' : isDone ? 'text-emerald-300/80' : 'text-slate-500'}`}>
-                             {s.label}
-                           </span>
-                           {isActive && <div className="h-0.5 bg-gradient-to-r from-amber-500 to-transparent w-full mt-1.5 animate-pulse rounded-full" />}
-                         </div>
-                       </div>
-                     );
-                  })}
+              {/* Execute Analysis Action */}
+              {!isSimulationRunning ? (
+                <button
+                  type="button"
+                  onClick={handleCalculate}
+                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-xs"
+                >
+                  <FlaskConical className="w-4 h-4" />
+                  <span>Recompute Scherrer &amp; Microstructure</span>
+                </button>
+              ) : (
+                <div className="bg-slate-50 dark:bg-[#070D18] p-4 rounded-lg border border-amber-400/50 dark:border-amber-500/30 space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                    <div className="w-3.5 h-3.5 rounded-full border-2 border-amber-500/30 border-t-amber-500 animate-spin" />
+                    <span>Computing Scherrer Pipeline</span>
+                  </h4>
+                  <div className="space-y-2">
+                    {[
+                      { step: 1, label: 'Evaluating Peak Centroids & (hkl)', icon: Database },
+                      { step: 2, label: 'Deconvoluting Instrumental Kernel', icon: Settings },
+                      { step: 3, label: 'Executing Scherrer & Voigt Decoupling', icon: Atom },
+                      { step: 4, label: 'Computing Dislocation & Surface Density', icon: Zap },
+                      { step: 5, label: 'Synthesizing Log-Normal Distribution', icon: Check }
+                    ].map((s) => {
+                      const Icon = s.icon;
+                      const isActive = simulationStep === s.step;
+                      const isDone = simulationStep > s.step;
+                      return (
+                        <div key={s.step} className={`flex items-center gap-2.5 transition-opacity duration-200 ${isActive ? 'opacity-100' : isDone ? 'opacity-60' : 'opacity-25'}`}>
+                          <div className={`p-1 rounded border shrink-0 ${isActive ? 'bg-amber-100 dark:bg-amber-500/20 border-amber-400 text-amber-700 dark:text-amber-400' : isDone ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-400 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'}`}>
+                            <Icon className="w-3 h-3" />
+                          </div>
+                          <span className={`text-xs font-medium ${isActive ? 'text-slate-900 dark:text-amber-300' : isDone ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500'}`}>
+                            {s.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
 
@@ -1662,71 +1703,20 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
             emphasis="primary"
           />
 
-          {/* Live SVG Schematic of Finite-Domain Bragg Broadening & FWHM Deconvolution */}
-          <svg viewBox="0 0 340 124" className="w-full h-32 bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 select-none overflow-visible">
-            {/* Left Side: Coherent Lattice Domain D = N * d */}
-            <g transform="translate(12, 12)">
-              <rect x="0" y="0" width="146" height="100" rx="8" fill="#080e1c" stroke="#1e293b" strokeWidth="1" />
-              <text x="73" y="13" fill="#94a3b8" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-                COHERENT DOMAIN D = N·d
-              </text>
-              {[26, 38, 50, 62, 74].map((yPos, idx) => (
-                <g key={idx}>
-                  <line x1="20" y1={yPos} x2="112" y2={yPos} stroke="#38bdf8" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />
-                  {[28, 48, 68, 88, 106].map((xPos, cIdx) => (
-                    <circle key={cIdx} cx={xPos} cy={yPos} r="1.9" fill="#38bdf8" />
-                  ))}
-                </g>
-              ))}
-              {/* Incident & Diffracted X-rays */}
-              <line x1="10" y1="16" x2="66" y2="38" stroke="#f59e0b" strokeWidth="1.4" />
-              <line x1="66" y1="38" x2="122" y2="16" stroke="#10b981" strokeWidth="1.4" />
-              {/* Domain Thickness Caliper */}
-              <line x1="124" y1="26" x2="124" y2="74" stroke="#f59e0b" strokeWidth="1.2" />
-              <line x1="120" y1="26" x2="128" y2="26" stroke="#f59e0b" strokeWidth="1.2" />
-              <line x1="120" y1="74" x2="128" y2="74" stroke="#f59e0b" strokeWidth="1.2" />
-              <text x="135" y="52" fill="#fbbf24" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle" transform="rotate(-90 135 52)">
-                D≈{avgSize > 0 ? avgSize.toFixed(1) : '25.0'}nm
-              </text>
-              <text x="73" y="92" fill="#38bdf8" fontSize="7.2" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-                N ≈ {stats.avgCoherentPlanes || 80} Coherent Planes
-              </text>
-            </g>
-
-            {/* Right Side: Peak Broadening Bell Curve & Calipers */}
-            <g transform="translate(168, 12)">
-              <rect x="0" y="0" width="160" height="100" rx="8" fill="#080e1c" stroke="#1e293b" strokeWidth="1" />
-              <text x="80" y="13" fill="#94a3b8" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-                PEAK BROADENING β_sample
-              </text>
-              <line x1="14" y1="80" x2="146" y2="80" stroke="#334155" strokeWidth="1" />
-              {/* Observed Profile Bell */}
-              <path
-                d="M 18 80 Q 52 80 62 48 Q 80 16 98 48 Q 108 80 142 80"
-                fill="rgba(99, 102, 241, 0.16)"
-                stroke="#818cf8"
-                strokeWidth="1.4"
-              />
-              {/* Narrower Instrumental Resolution Profile */}
-              <path
-                d="M 46 80 Q 68 80 73 54 Q 80 28 87 54 Q 92 80 114 80"
-                fill="none"
-                stroke="#f59e0b"
-                strokeWidth="1.1"
-                strokeDasharray="2 2"
-              />
-              {/* FWHM Caliper */}
-              <line x1="60" y1="48" x2="100" y2="48" stroke="#10b981" strokeWidth="1.4" />
-              <circle cx="60" cy="48" r="1.8" fill="#10b981" />
-              <circle cx="100" cy="48" r="1.8" fill="#10b981" />
-              <text x="80" y="43" fill="#34d399" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-                FWHM β
-              </text>
-              <text x="80" y="92" fill="#cbd5e1" fontSize="7" fontFamily="monospace" textAnchor="middle">
-                K={constantK} · λ={wavelength.toFixed(4)}Å
-              </text>
-            </g>
-          </svg>
+          {/* Physics-Driven Live SVG Schematic */}
+          <MasterScherrerLiveSchematic
+            avgSize={avgSize}
+            coherentPlanes={stats.avgCoherentPlanes}
+            wavelength={wavelength}
+            constantK={constantK}
+            instFwhm={instFwhm}
+            avgBetaSample={
+              validResults.length > 0
+                ? validResults.reduce((acc, r) => acc + r.betaCorrected, 0) / validResults.length
+                : 0.25
+            }
+            primaryTwoTheta={validResults[0]?.twoTheta || 28.44}
+          />
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="bg-slate-50 dark:bg-slate-950/70 p-3 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -1838,28 +1828,31 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
 
         {/* Multi-Tab Visualization Panels (Histogram, Trend vs 2θ, Microstructure, Anisotropy) */}
         {results.length > 0 && validResults.length > 0 && (
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-md p-6 lg:p-7 shadow-2xl relative overflow-hidden space-y-6">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-indigo-500 via-cyan-500 to-amber-500" />
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-colors">
             {/* View Selector Header */}
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5 border-b border-slate-800 pb-5">
-              <div className="flex items-center gap-3.5">
-                <div className="p-2.5 bg-indigo-500/10 rounded border border-indigo-500/30">
-                  <BarChart2 className="h-5 w-5 text-indigo-400" />
+            <div className="p-5 bg-slate-50/70 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg border border-indigo-200 dark:border-indigo-500/30 shrink-0">
+                  <BarChart2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">Crystallite Visualizer & Multi-Solver Diagnostics</h3>
-                  <p className="text-[10px] font-mono text-slate-400 uppercase tracking-widest mt-0.5">Full XRD Pattern · Monshi-Scherrer · Forward Simulator · Anisotropic Facet Polar</p>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                    Crystallite Visualizer &amp; Multi-Solver Diagnostics
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    Full XRD Pattern · Monshi-Scherrer · Forward Simulator · Anisotropic Facet Polar
+                  </p>
                 </div>
               </div>
 
               {/* Tab Selector Buttons */}
-              <div className="flex flex-wrap items-center bg-slate-950/60 p-1.5 rounded-2xl border border-slate-800 gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center bg-slate-200/70 dark:bg-slate-950 p-1 rounded-lg border border-slate-200 dark:border-slate-800 gap-1">
                 {[
                   { id: 'diffractogram', label: 'Full XRD Pattern', icon: Layers },
-                  { id: 'monshi', label: 'Monshi-Scherrer Log Fit', icon: Activity },
-                  { id: 'nano_sim', label: 'Nano-Crystallite Simulator', icon: Atom },
+                  { id: 'monshi', label: 'Monshi-Scherrer', icon: Activity },
+                  { id: 'nano_sim', label: 'Nano Simulator', icon: Atom },
                   { id: 'histogram', label: 'Distribution & PDF', icon: BarChart2 },
-                  { id: 'trend', label: 'Size vs 2θ & Limit', icon: TrendingUp },
+                  { id: 'trend', label: 'Size vs 2θ', icon: TrendingUp },
                   { id: 'microstructure', label: 'Dislocation & SSA', icon: Zap },
                   { id: 'anisotropy', label: 'Anisotropic (hkl)', icon: Compass },
                   { id: 'models', label: 'Model Sensitivity', icon: ArrowRightLeft },
@@ -1871,20 +1864,23 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                   return (
                     <button
                       key={tab.id}
+                      type="button"
                       onClick={() => setChartViewMode(tab.id as any)}
-                      className={`flex-1 min-w-[125px] px-3 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                         isActive
-                          ? 'bg-indigo-600 text-white shadow-md'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/80'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-3.5 h-3.5" />
                       <span>{tab.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
+
+            <div className="p-5 sm:p-6">
 
             {/* TAB 0: Full-Pattern Synthesized XRD Diffractogram Graphic */}
             {chartViewMode === 'diffractogram' && (() => {
@@ -1920,16 +1916,16 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
 
               return (
                 <div className="space-y-4 animate-in fade-in duration-300">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                     <span>
-                      Synthesized Multi-Peak Powder Diffractogram (<strong className="text-amber-400">λ = {wavelength.toFixed(4)} Å</strong>)
+                      Synthesized Multi-Peak Powder Diffractogram (<strong className="text-amber-700 dark:text-amber-400">λ = {wavelength.toFixed(4)} Å</strong>)
                     </span>
                     <span>
-                      Mean Coherent Domain: <strong className="text-emerald-400">{avgSize.toFixed(2)} nm</strong> · {validResults.length} Bragg Reflections
+                      Mean Coherent Domain: <strong className="text-emerald-700 dark:text-emerald-400">{avgSize.toFixed(2)} nm</strong> · {validResults.length} Bragg Reflections
                     </span>
                   </div>
 
-                  <div className="h-68 w-full bg-slate-950/70 rounded-2xl border border-slate-800/80 p-3">
+                  <div className="h-68 w-full bg-[#060A13] rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={patternPoints} margin={{ top: 18, right: 15, left: -20, bottom: 15 }}>
                         <defs>
@@ -1938,34 +1934,34 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                             <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.02} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
                         <XAxis
                           dataKey="twoTheta"
                           type="number"
                           domain={[minDeg, maxDeg]}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
+                          tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'monospace' }}
                           unit="°"
                           label={{ value: 'Diffraction Angle 2θ [°]', position: 'insideBottom', offset: -8, fill: '#94a3b8', fontSize: 10, fontWeight: 'bold' }}
                         />
                         <YAxis
                           domain={[0, 118]}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
+                          tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'monospace' }}
                           label={{ value: 'Rel. Intensity [a.u.]', angle: -90, position: 'insideLeft', offset: 15, fill: '#94a3b8', fontSize: 10, fontWeight: 'bold' }}
                         />
                         <Tooltip
-                          contentStyle={{ backgroundColor: '#090d16', borderColor: '#334155', borderRadius: '12px', fontSize: '11px', fontFamily: 'monospace' }}
+                          contentStyle={{ backgroundColor: '#090d16', borderColor: '#334155', borderRadius: '10px', fontSize: '11px', fontFamily: 'monospace', color: '#f8fafc' }}
                           formatter={(val: any, name: string) => [
                             `${Number(val).toFixed(1)} a.u.`,
                             name === 'observedProfile' ? 'Broadened Sample Profile I_obs(2θ)' : 'Instrumental Baseline I_inst(2θ)'
                           ]}
                           labelFormatter={(l) => `2θ = ${Number(l).toFixed(2)}°`}
                         />
-                        <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 'bold' }} />
+                        <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: '11px', fontWeight: 'bold' }} />
                         {validResults.map((pk, idx) => (
                           <ReferenceLine
                             key={idx}
                             x={parseFloat(pk.twoTheta.toFixed(2))}
-                            stroke="rgba(99, 102, 241, 0.35)"
+                            stroke="rgba(99, 102, 241, 0.4)"
                             strokeDasharray="2 2"
                             label={{
                               value: pk.hkl ? `(${pk.hkl.join('')})` : `#${idx + 1}`,
@@ -1999,28 +1995,37 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                     </ResponsiveContainer>
                   </div>
 
-                  {/* Interactive Reflection Badges Strip */}
+                  {/* Interactive Reflection Probe Strip */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                    {validResults.map((pk, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => setSelectedMathPeakIdx(idx)}
-                        className="bg-slate-950/80 hover:bg-slate-900 border border-slate-800/90 hover:border-amber-500/40 rounded-xl p-2.5 font-mono tabular-nums transition-all cursor-pointer"
-                      >
-                        <div className="flex items-center justify-between text-[10px]">
-                          <span className="font-bold text-indigo-300">
-                            {pk.hkl ? `(${pk.hkl.join('')})` : `Peak #${idx + 1}`}
-                          </span>
-                          <span className="text-slate-400">{pk.twoTheta.toFixed(2)}°</span>
-                        </div>
-                        <div className="text-sm font-black text-amber-400 mt-1">
-                          {pk.sizeNm.toFixed(1)} <span className="text-[10px] font-normal text-slate-500">nm</span>
-                        </div>
-                        <div className="text-[9px] text-slate-500 mt-0.5">
-                          β_s = {pk.betaCorrected.toFixed(3)}° · I={pk.intensity ?? 100}%
-                        </div>
-                      </div>
-                    ))}
+                    {validResults.map((pk, idx) => {
+                      const realIdx = results.indexOf(pk);
+                      const isActiveProbe = realIdx === selectedMathPeakIdx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setSelectedMathPeakIdx(realIdx >= 0 ? realIdx : idx)}
+                          className={`text-left rounded-lg p-2.5 font-mono tabular-nums transition-colors cursor-pointer border ${
+                            isActiveProbe
+                              ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500/60'
+                              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 hover:border-amber-500/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                              {pk.hkl ? `(${pk.hkl.join('')})` : `Peak #${idx + 1}`}
+                            </span>
+                            <span className="text-slate-500 dark:text-slate-400">{pk.twoTheta.toFixed(2)}°</span>
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-amber-400 mt-1">
+                            {pk.sizeNm.toFixed(1)} <span className="text-[10px] font-normal text-slate-500">nm</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            β_s {pk.betaCorrected.toFixed(3)}° · I={pk.intensity ?? 100}%
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -2322,23 +2327,25 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
                 />
               </motion.div>
             )}
+            </div>
           </div>
         )}
 
         {/* Morphology Visualizer & WH Strain Triage Card */}
         {results.length > 0 && validResults.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
             {/* Morphological 3D Visualizer */}
-            <div className="bg-[#050b14] border border-blue-900/30 rounded-3xl p-5 shadow-2xl relative flex flex-col min-h-[320px] overflow-hidden group">
-              <h3 className="text-[11px] font-black text-blue-400 uppercase tracking-[0.2em] mb-3 flex items-center justify-between relative z-10">
-                <span className="flex items-center gap-2">
-                  <Atom className="w-3.5 h-3.5" /> 3D Crystallite Morphology & Lattice Planes
+            <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col min-h-[340px] overflow-hidden transition-colors">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Atom className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                  <span>3D Crystallite Morphology</span>
+                </h3>
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  {selectedKType} · K = {constantK}
                 </span>
-                <span className="text-[9px] font-mono text-slate-400 tabular-nums">
-                  {selectedKType} (K = {constantK})
-                </span>
-              </h3>
-              <div className="flex-1 w-full relative z-10 rounded-2xl bg-black/40 overflow-hidden">
+              </div>
+              <div className="flex-1 w-full rounded-xl overflow-hidden">
                 <MorphologyVisualizer
                   kType={selectedKType}
                   sizeNm={avgSize}
@@ -2348,65 +2355,56 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
               </div>
             </div>
 
-            {/* Williamson-Hall Strain Triage Assessment */}
-            <div className={`rounded-3xl p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between ${
-              whStrainTriage.slope > 0.0002 
-                ? 'bg-[#1a0f14] border border-rose-900/40' 
-                : 'bg-[#0a1410] border border-emerald-900/40'
-            }`}>
-              <div className="flex justify-between items-start mb-3 relative z-10">
-                <div className="flex items-center gap-2">
-                   <Activity className={`w-4 h-4 ${whStrainTriage.slope > 0.0002 ? 'text-rose-400' : 'text-emerald-400'}`} />
-                   <h3 className="text-[11px] font-black text-slate-300 uppercase tracking-[0.2em]">Strain Triage & Validity</h3>
+            {/* Williamson-Hall Strain Triage Assessment with Live Regression Plot */}
+            <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors">
+              <div className="space-y-3">
+                <div className="flex justify-between items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <Activity className={`w-4 h-4 ${whStrainTriage.slope > 0.0002 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Williamson–Hall Strain Triage
+                    </h3>
+                  </div>
+                  <span className={`text-xs font-mono font-semibold tabular-nums ${
+                    whStrainTriage.slope > 0.0002
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}>
+                    {whStrainTriage.slope > 0.0002 ? '▲ Strain Present' : '● Size-Dominated'} · R² = {whStrainTriage.rSquared.toFixed(2)}
+                  </span>
                 </div>
-                <span className={`text-[9px] px-2 py-0.5 rounded border font-mono font-bold uppercase tracking-widest ${
-                  whStrainTriage.slope > 0.0002 
-                    ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' 
-                    : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                }`}>
-                  R² = {whStrainTriage.rSquared.toFixed(2)}
-                </span>
+
+                {/* Live 4 sin θ vs β cos θ Regression Scatter SVG */}
+                <WilliamsonHallTriageMiniPlot
+                  validResults={validResults}
+                  slope={whStrainTriage.slope}
+                  rSquared={whStrainTriage.rSquared}
+                />
+
+                {whStrainTriage.slope > 0.0002 ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Lattice microstrain detected (<span className="font-mono text-rose-600 dark:text-rose-400 font-semibold">ε ≈ {(whStrainTriage.slope * 100).toPrecision(2)}%</span>). Classical Scherrer may underestimate true domain size because strain broadens high-2θ reflections.
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Microstrain slope is negligible (<span className="font-mono text-emerald-700 dark:text-emerald-400 font-semibold">ε &lt; 0.02%</span>). The pure finite-size Scherrer assumption holds with high physical validity.
+                  </p>
+                )}
               </div>
-              
-              {whStrainTriage.slope > 0.0002 ? (
-                <div className="relative z-10 bg-black/30 p-3.5 rounded-xl border border-rose-900/30 space-y-2.5">
-                  <p className="text-xs text-rose-200/80 font-medium leading-relaxed">
-                    Lattice microstrain detected (<span className="font-mono text-rose-400 font-bold">ε ≈ {(whStrainTriage.slope * 100).toPrecision(2)}%</span>). Scherrer model may underestimate true crystallite dimensions due to uncoupled microstrain.
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[9px] font-black uppercase text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5">
-                      <Zap className="w-3 h-3" /> Deconvolution Model Recommended
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleTransferToWilliamsonHall}
-                      className="text-[9px] font-black uppercase tracking-wider px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Share2 className="w-3 h-3" />
-                      {transferredToWH ? 'Staged for W-H Studio!' : 'Send to Williamson-Hall'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="relative z-10 bg-black/30 p-3.5 rounded-xl border border-emerald-900/30 space-y-2.5">
-                  <p className="text-xs text-emerald-200/80 font-medium leading-relaxed">
-                    Microstrain is negligible (<span className="font-mono text-emerald-400 font-bold">ε &lt; 0.02%</span>). Pure size-broadening assumption is physically sound with high confidence.
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[9px] font-black uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5">
-                      <Check className="w-3 h-3" /> High Physical Validity
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleTransferToWilliamsonHall}
-                      className="text-[9px] font-black uppercase tracking-wider px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Share2 className="w-3 h-3" />
-                      {transferredToWH ? 'Staged for W-H Studio!' : 'Send to Williamson-Hall'}
-                    </button>
-                  </div>
-                </div>
-              )}
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {whStrainTriage.slope > 0.0002 ? 'Recommended: W-H / Size-Strain Plot' : 'Verified against W-H slope'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleTransferToWilliamsonHall}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-cyan-500/20 dark:hover:bg-cyan-500/30 text-white dark:text-cyan-300 border border-slate-900 dark:border-cyan-500/40 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{transferredToWH ? 'Staged for W-H' : 'Send to Williamson-Hall'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -2425,103 +2423,131 @@ export const ScherrerModule: React.FC<ScherrerModuleProps> = ({ initialMode = 's
         )}
 
         {/* Detailed Analytical Databank Table */}
-        <div className="bg-[#050A14] rounded-3xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col flex-1 min-h-[350px] relative group">
-          <div className="p-6 border-b border-slate-800 bg-black/40 flex justify-between items-center backdrop-blur-sm relative z-10">
-            <div className="flex items-center gap-4 relative z-10">
-              <div className="flex items-center gap-3">
-                <Database className="w-5 h-5 text-indigo-400" />
-                <div>
-                  <h3 className="text-xs font-black text-slate-300 uppercase tracking-[0.2em] leading-none mb-1">Analytical Databank</h3>
-                  <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Peak-by-peak Resolution & Microstructure</p>
-                </div>
+        <div className="bg-white dark:bg-[#0B0F19] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col flex-1 min-h-[340px] transition-colors">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap justify-between items-center gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30">
+                <Database className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                  Analytical Databank
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Peak-by-peak resolution &amp; microstructure · click any row to focus optical probe
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {results.some(r => r.error) && (
+                <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-400">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Boundary Overflow</span>
+                </div>
+              )}
               <button
+                type="button"
                 onClick={handleSave}
                 disabled={results.length === 0}
-                className="flex items-center gap-2 px-3.5 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 text-xs font-black rounded-xl transition-all border border-indigo-500/30 disabled:opacity-50 disabled:cursor-not-allowed group/save shadow-inner uppercase tracking-widest cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg transition-colors border border-slate-200 dark:border-slate-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 group-hover:translate-y-0.5 transition-transform" />
-                Export CSV
+                <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>Export CSV</span>
               </button>
             </div>
-            {results.some(r => r.error) && (
-              <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-lg border border-rose-500/20">
-                <AlertTriangle className="w-4 h-4" />
-                <span>Boundary Overflow Warnings</span>
-              </div>
-            )}
           </div>
 
           <div className="overflow-x-auto overflow-y-auto flex-1 custom-scrollbar">
-             {results.length === 0 ? (
-               <div className="flex flex-col items-center justify-center h-48 text-slate-500 p-8 text-center bg-slate-900/50 border border-slate-800/40 rounded-2xl m-6 border-dashed">
-                 <Ruler className="w-8 h-8 text-slate-700 mb-3" />
-                 <p className="text-[11px] font-bold uppercase tracking-widest">Input diffraction peaks above to execute analysis</p>
-               </div>
-             ) : (
-              <table className="w-full text-left text-slate-300 border-collapse text-xs">
-                <thead className="text-[10px] text-slate-500 uppercase tracking-widest bg-slate-950/90 sticky top-0 backdrop-blur-xl z-20 border-b border-slate-800">
+            {results.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-48 text-slate-500 p-8 text-center bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl m-5 border-dashed">
+                <Ruler className="w-7 h-7 text-slate-400 dark:text-slate-600 mb-2.5" />
+                <p className="text-xs font-medium">Input diffraction peaks on the left to compute Scherrer metrology</p>
+              </div>
+            ) : (
+              <table className="w-full text-left text-slate-700 dark:text-slate-300 border-collapse text-xs">
+                <thead className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/90 sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th scope="col" className="px-4 py-4 font-black">2θ [deg]</th>
-                    <th scope="col" className="px-4 py-4 font-black">(hkl)</th>
-                    <th scope="col" className="px-4 py-4 font-black">K_hkl</th>
-                    <th scope="col" className="px-4 py-4 font-black">d-Spacing</th>
-                    <th scope="col" className="px-4 py-4 font-black">β_obs [°]</th>
-                    <th scope="col" className="px-4 py-4 font-black">β_phys [°]</th>
-                    <th scope="col" className="px-4 py-4 font-black">Dislocation (δ)</th>
-                    <th scope="col" className="px-4 py-4 font-black">App. Strain (ε)</th>
-                    <th scope="col" className="px-4 py-4 font-black">SSA [m²/g]</th>
-                    <th scope="col" className="px-4 py-4 font-black text-right"><span className="text-amber-400 font-extrabold">Size D [nm]</span></th>
+                    <th scope="col" className="px-4 py-3 whitespace-nowrap">2θ [deg]</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">(hkl)</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">K_hkl</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">d-Spacing</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">β_obs [°]</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">β_phys [°]</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">δ [10¹⁴ m⁻²]</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">App. ε</th>
+                    <th scope="col" className="px-3 py-3 whitespace-nowrap">SSA [m²/g]</th>
+                    <th scope="col" className="px-4 py-3 text-right whitespace-nowrap text-amber-700 dark:text-amber-400">Size D [nm]</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/50">
-                  {results.map((row, index) => (
-                    <tr key={`${row.twoTheta}-${index}`} className="bg-slate-900/10 hover:bg-slate-800/30 transition-all">
-                      <td className="px-4 py-3.5 font-mono text-sm font-bold text-white">{row.twoTheta.toFixed(precision)}°</td>
-                      <td className="px-4 py-3.5 font-mono font-bold text-indigo-400">
-                        {row.hkl ? `(${row.hkl.join('')})` : <span className="text-slate-600">-</span>}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-amber-300/90">
-                        {(row.effectiveK ?? constantK).toFixed(3)}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-slate-300">
-                        {row.dSpacing ? `${row.dSpacing.toFixed(3)} Å` : <span className="text-slate-600">-</span>}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-slate-400">{row.fwhmObs.toFixed(precision)}°</td>
-                      <td className="px-4 py-3.5 font-mono text-slate-300 font-semibold">
-                        <div>{row.betaCorrected.toFixed(precision)}°</div>
-                        {row.kAlpha2BroadeningDeg !== undefined && row.kAlpha2BroadeningDeg > 0 && (
-                          <div className="text-[9px] text-emerald-400 font-normal">-Kα₂: {row.kAlpha2BroadeningDeg.toFixed(4)}°</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-amber-300">
-                        <div>{row.dislocationDensity10_14 ? `${row.dislocationDensity10_14.toFixed(2)} ×10¹⁴` : '-'}</div>
-                        {row.dislocationDensityWilliamsonSmallman && (
-                          <div className="text-[9px] text-slate-500 font-normal">WS: {row.dislocationDensityWilliamsonSmallman.toFixed(2)}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-rose-300">
-                        {row.apparentStrainPercent !== undefined ? `${row.apparentStrainPercent.toFixed(3)}%` : '-'}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-cyan-300">
-                        {row.specificSurfaceAreaM2g ? `${row.specificSurfaceAreaM2g.toFixed(1)}` : <span className="text-slate-600">-</span>}
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        {row.error ? (
-                          <span className="text-rose-400 text-[10px] font-black bg-rose-500/10 px-2.5 py-1 rounded-md uppercase tracking-widest inline-block whitespace-nowrap border border-rose-500/20">
-                            Limit Exceeded
-                          </span>
-                        ) : (
-                          <span className="bg-[#0f1520] text-amber-400 font-mono font-black text-sm px-3 py-1.5 rounded-xl border border-amber-900/30 inline-block">
-                            {row.sizeNm.toFixed(precision)} nm
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono tabular-nums">
+                  {(() => {
+                    const maxRowSize = Math.max(...results.map(r => r.sizeNm || 0), 1);
+                    return results.map((row, index) => {
+                      const isSelectedRow = index === selectedMathPeakIdx;
+                      const barPct = row.sizeNm > 0 ? Math.max(6, Math.min(100, (row.sizeNm / maxRowSize) * 100)) : 0;
+                      return (
+                        <tr
+                          key={`${row.twoTheta}-${index}`}
+                          onClick={() => !row.error && setSelectedMathPeakIdx(index)}
+                          className={`transition-colors cursor-pointer ${
+                            isSelectedRow
+                              ? 'bg-amber-50/80 dark:bg-amber-500/10'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
+                          }`}
+                        >
+                          <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">{row.twoTheta.toFixed(precision)}°</td>
+                          <td className="px-3 py-3 font-semibold text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                            {row.hkl ? `(${row.hkl.join('')})` : <span className="text-slate-400">—</span>}
+                          </td>
+                          <td className="px-3 py-3 text-amber-700 dark:text-amber-300/90 whitespace-nowrap">
+                            {(row.effectiveK ?? constantK).toFixed(3)}
+                          </td>
+                          <td className="px-3 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {row.dSpacing ? `${row.dSpacing.toFixed(3)} Å` : <span className="text-slate-400">—</span>}
+                          </td>
+                          <td className="px-3 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">{row.fwhmObs.toFixed(precision)}°</td>
+                          <td className="px-3 py-3 text-slate-800 dark:text-slate-200 font-semibold whitespace-nowrap">
+                            <div>{row.betaCorrected.toFixed(precision)}°</div>
+                            {row.kAlpha2BroadeningDeg !== undefined && row.kAlpha2BroadeningDeg > 0 && (
+                              <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-normal">-Kα₂ {row.kAlpha2BroadeningDeg.toFixed(4)}°</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-amber-800 dark:text-amber-300 whitespace-nowrap">
+                            <div>{row.dislocationDensity10_14 ? `${row.dislocationDensity10_14.toFixed(2)}` : '—'}</div>
+                            {row.dislocationDensityWilliamsonSmallman && (
+                              <div className="text-[10px] text-slate-500 font-normal">WS {row.dislocationDensityWilliamsonSmallman.toFixed(2)}</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-rose-700 dark:text-rose-300 whitespace-nowrap">
+                            {row.apparentStrainPercent !== undefined ? `${row.apparentStrainPercent.toFixed(3)}%` : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-cyan-700 dark:text-cyan-300 whitespace-nowrap">
+                            {row.specificSurfaceAreaM2g ? `${row.specificSurfaceAreaM2g.toFixed(1)}` : <span className="text-slate-400">—</span>}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            {row.error ? (
+                              <span className="text-rose-700 dark:text-rose-400 text-[11px] font-semibold">
+                                ▲ Limit Exceeded
+                              </span>
+                            ) : (
+                              <div className="inline-flex flex-col items-end gap-1 min-w-[78px]">
+                                <span className="text-slate-900 dark:text-amber-400 font-bold text-xs">
+                                  {row.sizeNm.toFixed(precision)} nm
+                                </span>
+                                <div className="w-16 h-1 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                  <div className="h-full bg-amber-500 rounded-full" style={{ width: `${barPct}%` }} />
+                                </div>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
-             )}
+            )}
           </div>
         </div>
       </div>

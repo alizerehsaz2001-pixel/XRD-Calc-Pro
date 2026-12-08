@@ -363,22 +363,22 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
   const lambdaPct = Math.max(4, Math.min(96, ((wavelength - 0.5) / (2.3 - 0.5)) * 100));
 
   return (
-    <div className="bg-[#0A0E18] rounded-xl border border-slate-800/90 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.85)] relative overflow-hidden">
+    <div className="bg-white dark:bg-[#0B0F19] rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-[0_20px_50px_-24px_rgba(0,0,0,0.85)] relative overflow-hidden">
       {/* Precision Calibrated Phosphor Top Hairline */}
       <div className="h-[2px] w-full bg-gradient-to-r from-cyan-400 via-sky-500/70 to-emerald-400/50" />
 
       {/* ==================== CONSOLE HEADER & OPTICAL BEAMLINE SCHEMATIC ==================== */}
-      <div className="p-4 sm:p-5 border-b border-slate-800/90 bg-gradient-to-b from-[#0E1525]/80 to-[#0A0E18]">
+      <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-gradient-to-b dark:from-[#0E1525]/80 dark:to-[#0A0E18]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#060911] border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(34,211,238,0.18)]">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-[#060911] border border-slate-700 dark:border-cyan-500/30 flex items-center justify-center shrink-0">
               <Settings className="w-4 h-4 text-cyan-400" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-white tracking-tight truncate">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
                 Solver &amp; Optics Configuration
               </h2>
-              <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5 truncate">
+              <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 mt-0.5 truncate">
                 {strainModel} · λ = {wavelength.toFixed(4)} Å · {telemetry.photonKeV.toFixed(2)} keV
               </p>
             </div>
@@ -390,8 +390,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
               onClick={() => setAutoCalculate(!autoCalculate)}
               className={`px-2.5 py-1.5 rounded-md border text-[10px] font-mono font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 autoCalculate
-                  ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
-                  : 'bg-[#060911] border-slate-700/90 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                  ? 'bg-sky-50 dark:bg-cyan-500/15 border-sky-300 dark:border-cyan-400/50 text-sky-800 dark:text-cyan-200'
+                  : 'bg-white dark:bg-[#060911] border-slate-200 dark:border-slate-700/90 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
               title={
                 autoCalculate
@@ -404,10 +404,10 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
             <button
               type="button"
               onClick={onReset}
-              className="px-2.5 py-1.5 rounded-md border border-slate-700/90 bg-[#060911] hover:bg-slate-800/90 text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-[#060911] hover:bg-slate-100 dark:hover:bg-slate-800/90 text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title="Reset solver and optics parameters to Silicon defaults"
             >
-              <RefreshCw className="w-3 h-3 text-cyan-400" />
+              <RefreshCw className="w-3 h-3 text-sky-600 dark:text-cyan-400" />
               <span>Reset</span>
             </button>
           </div>
@@ -609,7 +609,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
         </div>
 
         {/* 5-Way Precision Section Filter with Smooth Active Indicator */}
-        <div className="mt-3.5 grid grid-cols-5 gap-1 p-1 bg-[#060911] rounded-lg border border-slate-800/90">
+        <div className="mt-3.5 grid grid-cols-5 gap-1 p-1 bg-slate-100 dark:bg-[#060911] rounded-lg border border-slate-200 dark:border-slate-800/90">
           {(
             [
               { id: 'all', label: 'All' },
@@ -626,14 +626,16 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                 type="button"
                 onClick={() => setConfigSection(tab.id)}
                 className={`relative py-1.5 px-1 rounded-md text-[10px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
-                  active ? 'text-cyan-200' : 'text-slate-400 hover:text-slate-200'
+                  active
+                    ? 'text-slate-900 dark:text-cyan-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 {active && (
                   <motion.div
                     layoutId={`wh-config-tab-${uid}`}
                     transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                    className="absolute inset-0 rounded-md bg-cyan-500/18 border border-cyan-500/45"
+                    className="absolute inset-0 rounded-md bg-white dark:bg-cyan-500/18 border border-slate-200 dark:border-cyan-500/45 shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -648,12 +650,12 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
         {/* ==================== 01. SIZE-STRAIN FORMALISM ==================== */}
         {(configSection === 'all' || configSection === 'model') && (
           <section className="space-y-3.5">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-2">
-                <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 pb-2">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Sliders className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
                 <span>01. Size–Strain Formalism</span>
               </h3>
-              <span className="text-[11px] font-mono text-cyan-300 font-semibold">
+              <span className="text-[11px] font-mono text-sky-700 dark:text-cyan-300 font-semibold">
                 {strainModel}
               </span>
             </div>
@@ -674,14 +676,16 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     title={m.tooltip}
                     className={`group relative px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer overflow-hidden ${
                       isSel
-                        ? 'bg-cyan-500/12 border-cyan-400/70 shadow-[inset_0_1px_0_rgba(34,211,238,0.2)]'
-                        : 'bg-[#060911] border-slate-800/90 hover:border-slate-700 hover:bg-[#0D1322]'
+                        ? 'bg-sky-50/80 dark:bg-cyan-500/12 border-sky-400 dark:border-cyan-400/70'
+                        : 'bg-slate-50/70 dark:bg-[#060911] border-slate-200 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/70 dark:hover:bg-[#0D1322]'
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-1.5">
                       <span
                         className={`text-[11px] font-bold tracking-tight truncate ${
-                          isSel ? 'text-white' : 'text-slate-200 group-hover:text-white'
+                          isSel
+                            ? 'text-slate-900 dark:text-white'
+                            : 'text-slate-800 dark:text-slate-200 group-hover:text-slate-950 dark:group-hover:text-white'
                         }`}
                       >
                         {m.short}
@@ -689,27 +693,27 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                       <span
                         className={`text-[10px] font-bold shrink-0 ${
                           comp?.isBestFit
-                            ? 'text-emerald-400'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : isSel
-                            ? 'text-cyan-300'
-                            : 'text-slate-400'
+                            ? 'text-sky-700 dark:text-cyan-300'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {comp ? `${comp.isBestFit ? '★ ' : ''}${comp.rSquared.toFixed(3)}` : '—'}
                       </span>
                     </div>
-                    <div className="text-[9.5px] font-sans text-slate-400 truncate mt-0.5">
+                    <div className="text-[9.5px] font-sans text-slate-500 dark:text-slate-400 truncate mt-0.5">
                       {m.subtitle}
                     </div>
                     {/* Precision R² Quality Micro-Bar */}
-                    <div className="mt-1.5 h-1 w-full bg-slate-800/90 rounded-full overflow-hidden">
+                    <div className="mt-1.5 h-1 w-full bg-slate-200 dark:bg-slate-800/90 rounded-full overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${
                           comp?.isBestFit
-                            ? 'bg-emerald-400'
+                            ? 'bg-emerald-500 dark:bg-emerald-400'
                             : isSel
-                            ? 'bg-cyan-400'
-                            : 'bg-slate-600 group-hover:bg-slate-500'
+                            ? 'bg-sky-500 dark:bg-cyan-400'
+                            : 'bg-slate-400 dark:bg-slate-600'
                         }`}
                         style={{ width: comp ? barWidth : '0%' }}
                       />
@@ -719,9 +723,9 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
               })}
             </div>
 
-            {/* Etched Mathematical Blueprint Plate */}
+            {/* Etched Mathematical Blueprint Plate (Calibrated dark optical plate) */}
             <div
-              className="p-3.5 rounded-lg bg-[#060911] border border-slate-800/90 space-y-2.5 relative overflow-hidden"
+              className="p-3.5 rounded-lg bg-[#060A13] border border-slate-800/90 space-y-2.5 relative overflow-hidden"
               style={{
                 backgroundImage:
                   'radial-gradient(rgba(148,163,184,0.12) 1px, transparent 1px)',
@@ -932,12 +936,12 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
         {/* ==================== 02. X-RAY OPTICS & INSTRUMENTAL IRF ==================== */}
         {(configSection === 'all' || configSection === 'optics') && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-2">
-                <Activity className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 pb-2">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Activity className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
                 <span>02. X-Ray Optics &amp; Instrumental IRF</span>
               </h3>
-              <span className="text-[11px] font-mono text-slate-400">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 {isDecouplingEnabled ? broadeningModel : 'Raw / Off'}
               </span>
             </div>
@@ -945,21 +949,21 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
             {/* Calibration Standard Specimen Grid */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
-                  <Database className="w-3 h-3 text-slate-400" />
+                <label className="text-[11px] font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Database className="w-3 h-3 text-slate-500 dark:text-slate-400" />
                   <span>Reference Specimen Presets</span>
                 </label>
                 <button
                   type="button"
                   onClick={onImportFromScherrer}
-                  className="text-[10px] font-mono font-semibold text-amber-300 hover:text-amber-200 cursor-pointer transition-colors"
+                  className="text-[10px] font-mono font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer transition-colors"
                   title="Import active peak list and optics from Scherrer Studio"
                 >
                   Import Scherrer →
                 </button>
               </div>
               {transferNotice && (
-                <p className="text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2.5 py-1.5 rounded-md border border-amber-500/30">
+                <p className="text-[10px] font-mono text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1.5 rounded-md border border-amber-300 dark:border-amber-500/30">
                   {transferNotice}
                 </p>
               )}
@@ -985,18 +989,18 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                       }}
                       className={`px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer ${
                         isActiveMat
-                          ? 'bg-cyan-500/12 border-cyan-400/60 text-white'
-                          : 'bg-[#060911] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          ? 'bg-sky-50/80 dark:bg-cyan-500/12 border-sky-400 dark:border-cyan-400/60 text-slate-900 dark:text-white'
+                          : 'bg-slate-50/70 dark:bg-[#060911] border-slate-200 dark:border-slate-800/90 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                       title={p.desc}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className={`text-xs font-bold truncate ${isActiveMat ? 'text-cyan-200' : 'text-slate-200'}`}>
+                        <span className={`text-xs font-bold truncate ${isActiveMat ? 'text-sky-800 dark:text-cyan-200' : 'text-slate-900 dark:text-slate-200'}`}>
                           {p.icon}
                         </span>
                         <span className="text-[9px] text-slate-500">{p.density}g</span>
                       </div>
-                      <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
+                      <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         E₀ {p.youngsModulus} GPa
                       </div>
                     </button>
@@ -1006,12 +1010,12 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
             </div>
 
             {/* Wavelength (λ) + Emission Spectrum Indicator & Shape Factor K */}
-            <div className="p-3.5 rounded-lg bg-[#060911] border border-slate-800/90 space-y-3.5 font-mono tabular-nums">
+            <div className="p-3.5 rounded-lg bg-slate-50/80 dark:bg-[#060911] border border-slate-200 dark:border-slate-800/90 space-y-3.5 font-mono tabular-nums">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <label className="font-sans font-medium text-slate-300 flex items-center gap-1">
-                      <Zap className="w-3 h-3 text-cyan-400" />
+                    <label className="font-sans font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-sky-600 dark:text-cyan-400" />
                       Wavelength (λ)
                     </label>
                     <span className="text-[10px] text-slate-500">Å</span>
@@ -1021,7 +1025,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     step="0.0001"
                     value={String(wavelength) === 'NaN' ? '' : wavelength}
                     onChange={e => setWavelength(parseFloat(e.target.value) || 1.5406)}
-                    className="w-full px-3 py-1.5 bg-[#0A0E18] text-cyan-300 border border-slate-700 focus:border-cyan-400 rounded-md outline-none text-xs font-bold"
+                    className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-sky-800 dark:text-cyan-300 border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-cyan-400 rounded-md outline-none text-xs font-bold"
                   />
                   <div className="grid grid-cols-3 gap-1">
                     {ANODE_LINES.map(anode => {
@@ -1033,8 +1037,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                           onClick={() => setWavelength(anode.lambda)}
                           className={`py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
                             active
-                              ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                              : 'bg-[#0A0E18] border-slate-800 text-slate-400 hover:text-slate-200'
+                              ? 'bg-sky-50 dark:bg-cyan-500/20 border-sky-400 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
+                              : 'bg-white dark:bg-[#0A0E18] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {anode.symbol}
@@ -1046,8 +1050,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <label className="font-sans font-medium text-slate-300 flex items-center gap-1">
-                      <Ruler className="w-3 h-3 text-cyan-400" />
+                    <label className="font-sans font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                      <Ruler className="w-3 h-3 text-sky-600 dark:text-cyan-400" />
                       Shape Factor (K)
                     </label>
                     <span className="text-[10px] text-slate-500">Habit</span>
@@ -1057,7 +1061,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     step="0.01"
                     value={String(constantK) === 'NaN' ? '' : constantK}
                     onChange={e => setConstantK(parseFloat(e.target.value) || 0.9)}
-                    className="w-full px-3 py-1.5 bg-[#0A0E18] text-white border border-slate-700 focus:border-cyan-400 rounded-md outline-none text-xs font-bold"
+                    className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-cyan-400 rounded-md outline-none text-xs font-bold"
                   />
                   <div className="grid grid-cols-3 gap-1">
                     {[
@@ -1071,8 +1075,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                         onClick={() => setConstantK(item.val)}
                         className={`py-1 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
                           Math.abs(constantK - item.val) < 1e-4
-                            ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                            : 'bg-[#0A0E18] border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-sky-50 dark:bg-cyan-500/20 border-sky-400 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
+                            : 'bg-white dark:bg-[#0A0E18] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         {item.label}
@@ -1083,29 +1087,27 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
               </div>
 
               {/* X-Ray Emission Spectrum Bar */}
-              <div className="pt-2 border-t border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between text-[9.5px] text-slate-400">
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 space-y-1">
+                <div className="flex items-center justify-between text-[9.5px] text-slate-500 dark:text-slate-400">
                   <span>Hard X-Ray (Mo 0.71 Å)</span>
-                  <span className="text-cyan-300 font-semibold">
+                  <span className="text-sky-700 dark:text-cyan-300 font-semibold">
                     {telemetry.photonKeV.toFixed(2)} keV
                   </span>
                   <span>Soft (Cr 2.29 Å)</span>
                 </div>
-                <div className="relative h-2 rounded-full bg-gradient-to-r from-sky-500/40 via-cyan-400/45 to-amber-500/40 border border-slate-800">
-                  {/* Tick markers for Mo, Cu, Co */}
+                <div className="relative h-2 rounded-full bg-gradient-to-r from-sky-500/45 via-cyan-400/50 to-amber-500/45 border border-slate-300 dark:border-slate-800">
                   {[0.7107, 1.5406, 1.789].map(l => {
                     const pct = ((l - 0.5) / (2.3 - 0.5)) * 100;
                     return (
                       <span
                         key={l}
-                        className="absolute top-0 bottom-0 w-px bg-slate-300/40"
+                        className="absolute top-0 bottom-0 w-px bg-slate-700/40 dark:bg-slate-300/40"
                         style={{ left: `${pct}%` }}
                       />
                     );
                   })}
-                  {/* Active Wavelength Needle */}
                   <div
-                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-3.5 rounded-sm bg-cyan-300 border border-slate-950 shadow-[0_0_8px_rgba(34,211,238,0.8)] transition-all duration-200"
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-3.5 rounded-sm bg-sky-600 dark:bg-cyan-300 border border-white dark:border-slate-950 shadow-xs transition-all duration-200"
                     style={{ left: `${lambdaPct}%` }}
                   />
                 </div>
@@ -1113,16 +1115,16 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
             </div>
 
             {/* BESPOKE GRAPHIC #3: Instrumental Deconvolution & Live Caglioti Resolution Envelope */}
-            <div className="p-3.5 bg-[#060911] rounded-lg border border-slate-800/90 space-y-3">
+            <div className="p-3.5 bg-slate-50/80 dark:bg-[#060911] rounded-lg border border-slate-200 dark:border-slate-800/90 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-100">
+                <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
                   Instrumental Resolution (β_inst)
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShowDecouplingExplanation(!showDecouplingExplanation)}
-                    className="text-[10px] text-slate-400 hover:text-cyan-300 font-mono flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer transition-colors"
+                    className="text-[10px] text-slate-600 dark:text-slate-400 hover:text-sky-700 dark:hover:text-cyan-300 font-mono flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800 cursor-pointer transition-colors"
                     title="Explain instrumental broadening subtraction"
                   >
                     <Info className="w-3 h-3" />
@@ -1133,8 +1135,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     onClick={() => setIsDecouplingEnabled(!isDecouplingEnabled)}
                     className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
                       isDecouplingEnabled
-                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/45'
-                        : 'bg-[#0A0E18] border-slate-700 text-slate-400'
+                        ? 'bg-sky-50 dark:bg-cyan-500/20 text-sky-800 dark:text-cyan-200 border-sky-300 dark:border-cyan-500/45'
+                        : 'bg-white dark:bg-[#0A0E18] border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {isDecouplingEnabled ? 'Active' : 'Bypassed'}
@@ -1295,7 +1297,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                 <div className="space-y-3 font-mono tabular-nums">
                   {/* Profile Subtraction Law */}
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1.5">Deconvolution Law</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block mb-1.5">Deconvolution Law</span>
                     <div className="grid grid-cols-3 gap-1">
                       {(['Gaussian', 'Lorentzian', 'Pseudo-Voigt'] as const).map(bm => (
                         <button
@@ -1304,8 +1306,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                           onClick={() => setBroadeningModel(bm)}
                           className={`py-1.5 px-2 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
                             broadeningModel === bm
-                              ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                              : 'bg-[#0A0E18] border-slate-800 text-slate-400 hover:text-slate-200'
+                              ? 'bg-sky-50 dark:bg-cyan-500/20 border-sky-400 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
+                              : 'bg-white dark:bg-[#0A0E18] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {bm === 'Gaussian' ? 'Gaussian' : bm === 'Lorentzian' ? 'Lorentzian' : 'P-Voigt'}
@@ -1323,8 +1325,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                         onClick={() => setInstrumentalMode(mode)}
                         className={`py-1.5 px-2 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer ${
                           instrumentalMode === mode
-                            ? 'bg-slate-800/90 border-amber-500/50 text-amber-200'
-                            : 'bg-[#0A0E18] border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-amber-50 dark:bg-slate-800/90 border-amber-400 dark:border-amber-500/50 text-amber-800 dark:text-amber-200'
+                            : 'bg-white dark:bg-[#0A0E18] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         {mode === 'constant' ? 'Constant FWHM' : 'Caglioti (U, V, W)'}
@@ -1341,7 +1343,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                           min="0"
                           value={String(instFwhm) === 'NaN' ? '' : instFwhm}
                           onChange={e => setInstFwhm(Math.max(0, parseFloat(e.target.value) || 0))}
-                          className="w-full px-3 py-1.5 bg-[#0A0E18] text-amber-300 border border-slate-700 focus:border-amber-400 rounded-md text-xs font-bold outline-none"
+                          className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-amber-800 dark:text-amber-300 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 rounded-md text-xs font-bold outline-none"
                           placeholder="0.10"
                         />
                         <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
@@ -1356,8 +1358,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                             onClick={() => setInstFwhm(v)}
                             className={`px-2 py-1.5 rounded-md border text-[10px] cursor-pointer transition-colors ${
                               Math.abs(instFwhm - v) < 1e-4
-                                ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 font-bold'
-                                : 'bg-[#0A0E18] border-slate-800 text-slate-400 hover:text-slate-200'
+                                ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 dark:border-amber-400/60 text-amber-800 dark:text-amber-200 font-bold'
+                                : 'bg-white dark:bg-[#0A0E18] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                             }`}
                           >
                             {v === 0 ? '0°' : `${v}°`}
@@ -1369,37 +1371,37 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">U (tan²θ)</label>
+                          <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-1">U (tan²θ)</label>
                           <input
                             type="number"
                             step="0.001"
                             value={cagliotiU}
                             onChange={e => setCagliotiU(parseFloat(e.target.value) || 0)}
-                            className="w-full px-2 py-1.5 bg-[#0A0E18] text-amber-300 border border-slate-700 focus:border-amber-400 rounded-md text-xs font-bold outline-none"
+                            className="w-full px-2 py-1.5 bg-white dark:bg-[#0A0E18] text-amber-800 dark:text-amber-300 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 rounded-md text-xs font-bold outline-none"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">V (tanθ)</label>
+                          <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-1">V (tanθ)</label>
                           <input
                             type="number"
                             step="0.001"
                             value={cagliotiV}
                             onChange={e => setCagliotiV(parseFloat(e.target.value) || 0)}
-                            className="w-full px-2 py-1.5 bg-[#0A0E18] text-amber-300 border border-slate-700 focus:border-amber-400 rounded-md text-xs font-bold outline-none"
+                            className="w-full px-2 py-1.5 bg-white dark:bg-[#0A0E18] text-amber-800 dark:text-amber-300 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 rounded-md text-xs font-bold outline-none"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">W (const)</label>
+                          <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-1">W (const)</label>
                           <input
                             type="number"
                             step="0.001"
                             value={cagliotiW}
                             onChange={e => setCagliotiW(parseFloat(e.target.value) || 0)}
-                            className="w-full px-2 py-1.5 bg-[#0A0E18] text-amber-300 border border-slate-700 focus:border-amber-400 rounded-md text-xs font-bold outline-none"
+                            className="w-full px-2 py-1.5 bg-white dark:bg-[#0A0E18] text-amber-800 dark:text-amber-300 border border-slate-300 dark:border-slate-700 focus:border-amber-500 dark:focus:border-amber-400 rounded-md text-xs font-bold outline-none"
                           />
                         </div>
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 px-0.5">
                         <span>β_inst(30°) = {evalInstAt(30).toFixed(3)}°</span>
                         <span>β_inst(70°) = {evalInstAt(70).toFixed(3)}°</span>
                       </div>
@@ -1417,7 +1419,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                               setCagliotiV(cp.v);
                               setCagliotiW(cp.w);
                             }}
-                            className="py-1 px-1.5 rounded-md bg-[#0A0E18] hover:bg-slate-800 border border-slate-800 text-[10px] text-slate-300 hover:text-amber-300 cursor-pointer transition-colors"
+                            className="py-1 px-1.5 rounded-md bg-white dark:bg-[#0A0E18] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-[10px] text-slate-700 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300 cursor-pointer transition-colors"
                           >
                             {cp.label}
                           </button>
@@ -1427,7 +1429,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="py-2.5 px-3 bg-[#0A0E18] rounded-md border border-dashed border-slate-700 text-center text-[11px] text-slate-400 font-mono">
+                <div className="py-2.5 px-3 bg-white dark:bg-[#0A0E18] rounded-md border border-dashed border-slate-300 dark:border-slate-700 text-center text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                   Deconvolution bypassed (β_sample = β_obs)
                 </div>
               )}
@@ -1438,16 +1440,16 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
         {/* ==================== 03. CONTINUUM ELASTICITY & DEFECT CONSTANTS ==================== */}
         {(configSection === 'all' || configSection === 'elastic') && (
           <section className="space-y-3.5">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-2">
-                <Atom className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 pb-2">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Atom className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
                 <span>03. Elasticity, Dislocations &amp; Density</span>
               </h3>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setShowDensityExplanation(!showDensityExplanation)}
-                  className="text-slate-400 hover:text-cyan-300 cursor-pointer transition-colors"
+                  className="text-slate-500 dark:text-slate-400 hover:text-sky-700 dark:hover:text-cyan-300 cursor-pointer transition-colors"
                   title="Explain density and SSA formula"
                 >
                   <Info className="w-3.5 h-3.5" />
@@ -1457,8 +1459,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                   onClick={() => setIsModulusEnabled(!isModulusEnabled)}
                   className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
                     isModulusEnabled || strainModel === 'USDM' || strainModel === 'UDEDM'
-                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/45'
-                      : 'bg-[#060911] border-slate-700 text-slate-400'
+                      ? 'bg-sky-50 dark:bg-cyan-500/20 text-sky-800 dark:text-cyan-200 border-sky-300 dark:border-cyan-500/45'
+                      : 'bg-white dark:bg-[#060911] border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {isModulusEnabled || strainModel === 'USDM' || strainModel === 'UDEDM'
@@ -1475,29 +1477,29 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="p-2.5 bg-[#060911] rounded-md border border-slate-700 text-[11px] space-y-1.5 overflow-hidden"
+                  className="p-2.5 bg-slate-50 dark:bg-[#060911] rounded-md border border-slate-200 dark:border-slate-700 text-[11px] space-y-1.5 overflow-hidden"
                 >
-                  <div className="flex items-center justify-between text-cyan-300 font-semibold">
+                  <div className="flex items-center justify-between text-sky-700 dark:text-cyan-300 font-semibold">
                     <span>Elastic &amp; Surface Area Coupling</span>
                     <button
                       type="button"
                       onClick={() => setShowDensityExplanation(false)}
-                      className="text-slate-400 hover:text-white cursor-pointer"
+                      className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       ✕
                     </button>
                   </div>
-                  <div className="bg-[#0A0E18] p-1.5 rounded text-center text-slate-200 font-mono text-[10px] border border-slate-800">
+                  <div className="bg-white dark:bg-[#0A0E18] p-1.5 rounded text-center text-slate-700 dark:text-slate-200 font-mono text-[10px] border border-slate-200 dark:border-slate-800">
                     σ = E₀·ε · ρ_WS = 2√3·|ε|/(D·b) · SSA = 6000/(ρ·D)
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
 
-            <div className="p-3.5 rounded-lg bg-[#060911] border border-slate-800/90 space-y-3 font-mono tabular-nums">
+            <div className="p-3.5 rounded-lg bg-slate-50/80 dark:bg-[#060911] border border-slate-200 dark:border-slate-800/90 space-y-3 font-mono tabular-nums">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-sans text-[11px] font-medium text-slate-300">
+                  <label className="block font-sans text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Young&apos;s Modulus (E₀)
                   </label>
                   <div className="relative">
@@ -1505,7 +1507,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                       type="number"
                       value={youngsModulusGPa}
                       onChange={e => setYoungsModulusGPa(parseFloat(e.target.value) || 130)}
-                      className="w-full px-3 py-1.5 bg-[#0A0E18] text-white border border-slate-700 focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
                     />
                     <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
                       GPa
@@ -1514,7 +1516,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-sans text-[11px] font-medium text-slate-300">
+                  <label className="block font-sans text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Burgers Vector (b)
                   </label>
                   <div className="relative">
@@ -1523,7 +1525,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                       step="0.01"
                       value={burgersVectorNm}
                       onChange={e => setBurgersVectorNm(parseFloat(e.target.value) || 0.25)}
-                      className="w-full px-3 py-1.5 bg-[#0A0E18] text-white border border-slate-700 focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
                     />
                     <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
                       nm
@@ -1534,22 +1536,22 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
 
               {/* Stiffness Spectrum Bar */}
               <div className="space-y-1">
-                <div className="flex items-center justify-between text-[9.5px] text-slate-400">
+                <div className="flex items-center justify-between text-[9.5px] text-slate-500 dark:text-slate-400">
                   <span>Elastic Stiffness Scale</span>
-                  <span className="text-cyan-300 font-semibold">{youngsModulusGPa} GPa</span>
+                  <span className="text-sky-700 dark:text-cyan-300 font-semibold">{youngsModulusGPa} GPa</span>
                 </div>
-                <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 rounded-full transition-all duration-300"
+                    className="h-full bg-gradient-to-r from-cyan-500 to-emerald-500 rounded-full transition-all duration-300"
                     style={{ width: `${Math.max(4, Math.min(100, (youngsModulusGPa / 400) * 100))}%` }}
                   />
                 </div>
               </div>
 
               {/* Material Density ρ */}
-              <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800/80 space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="font-sans text-[11px] font-medium text-slate-300">
+                  <span className="font-sans text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Material Density (ρ) for SSA
                   </span>
                   <button
@@ -1557,8 +1559,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                     onClick={() => setIsDensityEnabled(!isDensityEnabled)}
                     className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors cursor-pointer ${
                       isDensityEnabled
-                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/45'
-                        : 'bg-[#0A0E18] border-slate-700 text-slate-400'
+                        ? 'bg-sky-50 dark:bg-cyan-500/20 text-sky-800 dark:text-cyan-200 border-sky-300 dark:border-cyan-500/45'
+                        : 'bg-white dark:bg-[#0A0E18] border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {isDensityEnabled ? 'SSA ON' : 'Off'}
@@ -1572,7 +1574,7 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
                       min="0.1"
                       value={String(materialDensityGcm3) === 'NaN' ? '' : materialDensityGcm3}
                       onChange={e => setMaterialDensityGcm3(parseFloat(e.target.value) || 2.33)}
-                      className="w-full px-3 py-1.5 bg-[#0A0E18] text-white border border-slate-700 focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-[#0A0E18] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-cyan-400 rounded-md text-xs font-bold outline-none"
                     />
                     <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
                       g/cm³
@@ -1589,12 +1591,12 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
         {/* ==================== 04. DIFFRACTION REFLECTIONS ==================== */}
         {(configSection === 'all' || configSection === 'peaks') && (
           <section className="space-y-2.5">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 pb-2">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
                 <span>04. Diffraction Reflections (2θ, FWHM, hkl)</span>
               </h3>
-              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
                 {parsedPeaks.length} peaks
               </span>
             </div>
@@ -1631,10 +1633,10 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
       </div>
 
       {/* ==================== ANCHORED START CALCULATION COMMAND DOCK ==================== */}
-      <div className="p-4 sm:p-5 bg-gradient-to-t from-[#05080F] to-[#080C16] border-t border-slate-800/90 space-y-2.5">
+      <div className="p-4 sm:p-5 bg-slate-50 dark:bg-gradient-to-t dark:from-[#05080F] dark:to-[#080C16] border-t border-slate-200 dark:border-slate-800/90 space-y-2.5">
         {hasPendingChanges && !autoCalculate && (
-          <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/35 text-[11px] font-mono text-amber-200 flex items-center gap-2">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 text-[11px] font-mono text-amber-800 dark:text-amber-200 flex items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>Parameters modified — press Start Calculation to solve</span>
           </div>
         )}
@@ -1645,8 +1647,8 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
           disabled={isCalculating || parsedPeaks.length < 2}
           className={`w-full py-3 px-4 rounded-lg font-semibold text-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${
             hasPendingChanges && !autoCalculate
-              ? 'bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.35),inset_0_1px_0_rgba(255,255,255,0.45)]'
-              : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
+              ? 'bg-sky-600 hover:bg-sky-700 dark:bg-gradient-to-r dark:from-cyan-400 dark:to-sky-400 dark:hover:from-cyan-300 dark:hover:to-sky-300 text-white dark:text-slate-950 shadow-sm'
+              : 'bg-slate-900 hover:bg-slate-800 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950'
           }`}
           title="Validate reflections, sort ascending 2θ, refine anisotropy q (for mWH/Stephens), and compute all 8 Williamson–Hall models"
         >
@@ -1667,33 +1669,33 @@ export const WHSolverOpticsConsole: React.FC<WHSolverOpticsConsoleProps> = ({
           type="button"
           onClick={onAutoOptimizeAll}
           disabled={isCalculating || parsedPeaks.length < 2}
-          className="w-full py-2.5 px-3 bg-[#0A0F1B] hover:bg-slate-800/90 text-emerald-300 font-mono font-semibold rounded-lg border border-slate-700/90 hover:border-emerald-500/45 transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 text-xs whitespace-nowrap"
+          className="w-full py-2.5 px-3 bg-white dark:bg-[#0A0F1B] hover:bg-emerald-50 dark:hover:bg-slate-800/90 text-emerald-700 dark:text-emerald-300 font-mono font-semibold rounded-lg border border-slate-200 dark:border-slate-700/90 hover:border-emerald-400 dark:hover:border-emerald-500/45 transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 text-xs whitespace-nowrap"
           title="Optimize dislocation contrast q and apply the highest-R² physically valid Size–Strain model"
         >
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>Auto-Optimize Best Model &amp; q</span>
         </button>
 
         {recomputeFeedback && (
-          <div className="p-3 rounded-lg bg-[#0A0F1B] border border-cyan-500/35 font-mono text-[10px] space-y-1.5">
-            <div className="flex items-center justify-between text-cyan-300 font-semibold">
+          <div className="p-3 rounded-lg bg-white dark:bg-[#0A0F1B] border border-sky-200 dark:border-cyan-500/35 font-mono text-[10px] space-y-1.5">
+            <div className="flex items-center justify-between text-sky-700 dark:text-cyan-300 font-semibold">
               <span className="flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Converged · {recomputeFeedback.timestamp}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setRecomputeFeedback(null)}
-                className="text-slate-500 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 ✕
               </button>
             </div>
-            <p className="text-slate-200 leading-relaxed tabular-nums">
+            <p className="text-slate-700 dark:text-slate-200 leading-relaxed tabular-nums">
               {recomputeFeedback.message}
             </p>
             {recomputeFeedback.warnings.length > 0 && (
-              <div className="pt-1.5 border-t border-slate-800 space-y-1 text-amber-300 text-[10px]">
+              <div className="pt-1.5 border-t border-slate-200 dark:border-slate-800 space-y-1 text-amber-700 dark:text-amber-300 text-[10px]">
                 {recomputeFeedback.warnings.map((w, idx) => (
                   <p key={idx}>▲ {w}</p>
                 ))}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useId } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { MathFormula } from './common/MathFormula';
 import { getModuleMath } from './common/moduleMathCatalog';
@@ -800,7 +800,115 @@ export const getCategoryMeta = (groupName: string) => {
 };
 
 /**
- * Interactive Ewald Sphere & Bragg Goniometer Telemetry Graphic Card
+ * Shared Vertical 2θ Goniometer Vernier Scale along the right hairline of the Left Sidebar & Rail.
+ * Optionally highlights the normalized active index position with a precision optical notch.
+ */
+export const VerticalGoniometerScale: React.FC<{
+  activeRatio?: number;
+  accentHex?: string;
+  isCyber?: boolean;
+}> = ({ activeRatio, accentHex = '#6366f1', isCyber = false }) => {
+  const clampedY =
+    typeof activeRatio === 'number' && !isNaN(activeRatio)
+      ? Math.max(40, Math.min(360, 44 + activeRatio * 312))
+      : null;
+
+  return (
+    <svg
+      viewBox="0 0 10 400"
+      fill="none"
+      preserveAspectRatio="none"
+      className="w-2.5 h-full absolute right-0 top-0 pointer-events-none select-none opacity-45 dark:opacity-55"
+      aria-hidden="true"
+    >
+      {Array.from({ length: 49 }).map((_, idx) => {
+        const y = idx * 8.333;
+        const isMajor = idx % 8 === 0;
+        const isMid = idx % 4 === 0 && !isMajor;
+        return (
+          <line
+            key={idx}
+            x1={isMajor ? 2.5 : isMid ? 5 : 7}
+            y1={y}
+            x2="10"
+            y2={y}
+            stroke="currentColor"
+            strokeWidth={isMajor ? '1.1' : '0.65'}
+            className={isCyber ? 'text-cyan-400/50' : 'text-slate-300 dark:text-slate-700'}
+          />
+        );
+      })}
+      {clampedY !== null && (
+        <g>
+          <path
+            d={`M 10 ${clampedY - 9} Q 9.5 ${clampedY - 3} 2 ${clampedY} Q 9.5 ${clampedY + 3} 10 ${clampedY + 9}`}
+            fill={isCyber ? '#00f0ff' : accentHex}
+            fillOpacity="0.32"
+            stroke={isCyber ? '#00f0ff' : accentHex}
+            strokeWidth="1.15"
+          />
+          <circle cx="3.2" cy={clampedY} r="1.1" fill={isCyber ? '#00f0ff' : accentHex} />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+/**
+ * Miniature Wireframe Unit-Cell Glyph that adapts geometry to the active crystal system.
+ */
+const CrystalSystemMiniGlyph: React.FC<{ crystalSystem: string; accentHex: string }> = ({
+  crystalSystem,
+  accentHex
+}) => {
+  const sys = (crystalSystem || 'Cubic').toLowerCase();
+
+  if (sys.includes('hex') || sys.includes('trig')) {
+    return (
+      <g stroke={accentHex} strokeWidth="0.95" fill="none">
+        <polygon points="10,2 16,5 16,13 10,16 4,13 4,5" opacity="0.9" />
+        <line x1="10" y1="2" x2="10" y2="16" strokeDasharray="1.5 1.5" opacity="0.45" />
+        <polyline points="4,5 10,8 16,5" opacity="0.7" />
+        <circle cx="10" cy="9" r="1.2" fill={accentHex} />
+      </g>
+    );
+  }
+  if (sys.includes('tetra') || sys.includes('ortho')) {
+    return (
+      <g stroke={accentHex} strokeWidth="0.95" fill="none">
+        <rect x="4.5" y="2.5" width="9" height="12.5" rx="0.5" opacity="0.9" />
+        <rect x="7" y="4.5" width="9" height="12.5" rx="0.5" strokeDasharray="1.5 1.2" opacity="0.55" />
+        <line x1="4.5" y1="2.5" x2="7" y2="4.5" opacity="0.7" />
+        <line x1="13.5" y1="2.5" x2="16" y2="4.5" opacity="0.7" />
+        <line x1="13.5" y1="15" x2="16" y2="17" opacity="0.7" />
+        <circle cx="10.2" cy="9.7" r="1.2" fill={accentHex} />
+      </g>
+    );
+  }
+  if (sys.includes('mono') || sys.includes('tri')) {
+    return (
+      <g stroke={accentHex} strokeWidth="0.95" fill="none">
+        <polygon points="6,3 15,3 12,15 3,15" opacity="0.9" />
+        <polygon points="8.5,5 17.5,5 14.5,17 5.5,17" strokeDasharray="1.5 1.2" opacity="0.55" />
+        <line x1="6" y1="3" x2="8.5" y2="5" opacity="0.7" />
+        <line x1="15" y1="3" x2="17.5" y2="5" opacity="0.7" />
+        <circle cx="10.2" cy="10" r="1.2" fill={accentHex} />
+      </g>
+    );
+  }
+  // Cubic default
+  return (
+    <g stroke={accentHex} strokeWidth="0.95" fill="none">
+      <polygon points="10,2.2 16.5,5.8 16.5,13.2 10,16.8 3.5,13.2 3.5,5.8" opacity="0.9" />
+      <polyline points="3.5,5.8 10,9.5 16.5,5.8" opacity="0.75" />
+      <line x1="10" y1="9.5" x2="10" y2="16.8" opacity="0.75" />
+      <circle cx="10" cy="9.5" r="1.25" fill={accentHex} />
+    </g>
+  );
+};
+
+/**
+ * Interactive Physics-Driven Ewald Sphere & Bragg Goniometer Graphic Card
  * Displayed at the top of the expanded left sidebar.
  */
 interface SidebarGoniometerTelemetryProps {
@@ -824,43 +932,131 @@ export const SidebarGoniometerTelemetryCard: React.FC<SidebarGoniometerTelemetry
   onOpenWelcome,
   onOpenWhyXrd
 }) => {
+  const uid = useId().replace(/:/g, '');
   const [isCompact, setIsCompact] = useState(false);
   const meta = getModuleScientificMeta(activeModule);
   const isCyber = theme === 'cyberpunk';
+  const accent = isCyber ? '#00f0ff' : meta.accentHex;
+
+  // Compute physical Si(111) Bragg angle (d = 3.1355 Å) so geometry visibly responds to wavelength
+  const { si111TwoTheta, wavePath, xOut, yOut, arcEndX, arcEndY, tracePath, traceFill } = useMemo(() => {
+    const sinT = Math.min(0.985, Math.max(0.05, wavelength / (2 * 3.1355)));
+    const twoTheta = (2 * Math.asin(sinT) * 180) / Math.PI;
+    const visualDeg = Math.min(48, Math.max(18, 12 + (twoTheta / 2) * 1.65));
+    const rad = (visualDeg * Math.PI) / 180;
+
+    const cx = 68;
+    const cy = 46;
+    const len = 50;
+    const dx = Math.cos(rad) * len;
+    const dy = Math.sin(rad) * len;
+
+    const xIn = cx - dx;
+    const yIn = cy - dy;
+    const ox = cx + dx;
+    const oy = cy - dy;
+
+    // Harmonic incident X-ray wave whose cycle count scales inversely with λ
+    const cycles = Math.round(Math.min(7, Math.max(3, 6.2 / Math.max(0.55, wavelength))));
+    const steps = cycles * 6;
+    const ux = (cx - xIn) / len;
+    const uy = (cy - yIn) / len;
+    const nx = -uy;
+    const ny = ux;
+    let wPath = `M ${xIn.toFixed(1)} ${yIn.toFixed(1)}`;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const env = Math.sin(Math.PI * t);
+      const amp = 1.6 * env * Math.sin(t * cycles * Math.PI * 2);
+      const px = xIn + (cx - xIn) * t + nx * amp;
+      const py = yIn + (cy - yIn) * t + ny * amp;
+      wPath += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+
+    const arcR = 20;
+    const aex = cx + Math.cos(rad) * arcR;
+    const aey = cy - Math.sin(rad) * arcR;
+
+    // Analytical Pseudo-Voigt mini diffractogram trace on the right (x ∈ [146, 228], baseY = 50)
+    const activePeaks = Math.max(3, Math.min(6, peaksCount || 4));
+    const peakDefs = [
+      { pos: 0.17, h: 19 },
+      { pos: 0.42, h: 25 },
+      { pos: 0.63, h: 14 },
+      { pos: 0.78, h: 17 },
+      { pos: 0.90, h: 11 },
+      { pos: 0.29, h: 10 },
+    ].slice(0, activePeaks);
+
+    const pts: string[] = [];
+    const baseY = 50;
+    for (let i = 0; i <= 64; i++) {
+      const u = i / 64;
+      const x = 146 + u * 82;
+      let val = 0.6;
+      for (const p of peakDefs) {
+        const d = (u - p.pos) * 32;
+        const lor = 1 / (1 + d * d * 0.9);
+        const gau = Math.exp(-d * d * 0.75);
+        val += p.h * (0.5 * lor + 0.5 * gau);
+      }
+      const y = Math.max(23, baseY - Math.min(26, val));
+      pts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    const tPath = pts.join(' ');
+    const tFill = `${tPath} L 228 ${baseY} L 146 ${baseY} Z`;
+
+    return {
+      si111TwoTheta: twoTheta,
+      wavePath: wPath,
+      xOut: ox,
+      yOut: oy,
+      arcEndX: aex,
+      arcEndY: aey,
+      tracePath: tPath,
+      traceFill: tFill
+    };
+  }, [wavelength, peaksCount]);
 
   return (
-    <div className="px-3.5 pt-3 pb-1 shrink-0 space-y-2">
-      {/* Ewald Diffraction & Bragg Plane Telemetry Schematic */}
+    <div className="px-3 pt-2.5 pb-1.5 shrink-0 space-y-2 z-10">
+      {/* Ewald Diffraction & Bragg Plane Optical Schematic Card */}
       <div
-        className={`rounded-xl border overflow-hidden transition-all ${
+        className={`rounded-xl border overflow-hidden transition-colors ${
           isCyber
-            ? 'bg-slate-950/90 border-cyber-accent/35 shadow-[0_0_15px_rgba(0,255,159,0.08)]'
-            : 'bg-slate-900 dark:bg-slate-950/90 border-slate-800 dark:border-white/10 shadow-md'
+            ? 'bg-black/95 border-cyber-accent/40'
+            : 'bg-slate-950 border-slate-800/95'
         }`}
       >
-        {/* Top Instrument Header Bar */}
-        <div className="px-2.5 py-1.5 bg-slate-950/80 border-b border-slate-800/80 flex items-center justify-between">
+        {/* Top Instrument Header Strip */}
+        <div className="px-2.5 py-1.5 bg-slate-900/90 border-b border-slate-800/90 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse"
-              style={{ backgroundColor: isCyber ? '#00ff9f' : meta.accentHex }}
+              className="w-1.5 h-1.5 rounded-[2px] shrink-0"
+              style={{ backgroundColor: accent }}
+              aria-hidden="true"
             />
-            <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-300 truncate">
-              {meta.categoryCode} <span className="text-slate-600">·</span>{' '}
-              <span className="text-indigo-400">{meta.symbol}</span>
+            <span className="text-[9.5px] font-mono font-semibold uppercase tracking-wider text-slate-300 truncate">
+              {meta.categoryCode}
+            </span>
+            <span className="text-slate-600 text-[9px]">·</span>
+            <span className="text-[10px] font-mono font-bold text-cyan-300 truncate">
+              {meta.symbol}
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[9px] font-mono tabular-nums text-slate-400">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[9.5px] font-mono tabular-nums text-slate-400">
               λ={wavelength.toFixed(4)}Å
             </span>
             <button
+              type="button"
               onClick={() => setIsCompact(!isCompact)}
-              className="text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
+              className="p-0.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
               title={isCompact ? 'Expand Ewald Schematic' : 'Collapse Ewald Schematic'}
+              aria-label={isCompact ? 'Expand Ewald Schematic' : 'Collapse Ewald Schematic'}
             >
               <ChevronDown
-                className={`w-3 h-3 transition-transform duration-200 ${
+                className={`w-3 h-3 transition-transform duration-150 ${
                   isCompact ? '-rotate-90' : 'rotate-0'
                 }`}
               />
@@ -868,202 +1064,209 @@ export const SidebarGoniometerTelemetryCard: React.FC<SidebarGoniometerTelemetry
           </div>
         </div>
 
-        {/* Interactive SVG Ewald Sphere & Bragg Lattice Schematic */}
+        {/* Interactive Physics SVG: Ewald Sphere + Bragg Optics + Unit Cell + Pseudo-Voigt Trace */}
         {!isCompact && (
-          <div className="px-2.5 pt-2 pb-1.5 relative">
+          <div className="px-2.5 pt-2 pb-2 relative">
             <svg
-              viewBox="0 0 232 58"
+              viewBox="0 0 232 60"
               fill="none"
-              className="w-full h-[54px] select-none overflow-visible"
+              className="w-full h-[58px] select-none overflow-visible"
               aria-label="Ewald Sphere and Bragg Diffraction Geometry"
             >
               <defs>
-                <linearGradient id="sidebarBeamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.9" />
-                  <stop offset="50%" stopColor={meta.accentHex} stopOpacity="1" />
+                <linearGradient id={`sbBeam-${uid}`} x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#22d3ee" stopOpacity="1" />
+                  <stop offset="55%" stopColor={accent} stopOpacity="1" />
                   <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.95" />
                 </linearGradient>
-                <radialGradient id="ewaldGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor={meta.accentHex} stopOpacity="0.28" />
-                  <stop offset="100%" stopColor={meta.accentHex} stopOpacity="0" />
+                <radialGradient id={`sbGlow-${uid}`} cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor={accent} stopOpacity="0.34" />
+                  <stop offset="100%" stopColor={accent} stopOpacity="0" />
                 </radialGradient>
+                <linearGradient id={`sbTrace-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor={accent} stopOpacity="0.35" />
+                  <stop offset="100%" stopColor={accent} stopOpacity="0.02" />
+                </linearGradient>
               </defs>
 
-              {/* Subtle Reciprocal Grid Lines */}
-              <line x1="6" y1="44" x2="138" y2="44" stroke="#334155" strokeWidth="1" />
-              <line x1="12" y1="51" x2="132" y2="51" stroke="#1e293b" strokeWidth="1" strokeDasharray="3 2" />
-
-              {/* Ewald Sphere Arc (1/λ) */}
+              {/* Corner Fiducials */}
               <path
-                d="M 18 44 A 54 54 0 0 1 126 44"
+                d="M 2 6 L 2 2 L 6 2 M 132 2 L 136 2 L 136 6"
                 stroke="#334155"
-                strokeWidth="1"
-                strokeDasharray="2.5 2"
+                strokeWidth="0.7"
               />
-              {/* Active 2θ Goniometer Arc */}
+
+              {/* Ewald Sphere Reciprocal Arc */}
               <path
-                d="M 96 44 A 24 24 0 0 0 88 26"
-                stroke="#f59e0b"
-                strokeWidth="1.2"
-              />
-              <text x="101" y="36" fill="#fbbf24" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
-                2θ
-              </text>
-
-              {/* Ewald Center Glow */}
-              <circle cx="72" cy="44" r="16" fill="url(#ewaldGlow)" />
-
-              {/* Incident X-Ray Beam k_0 */}
-              <line
-                x1="14"
-                y1="14"
-                x2="72"
-                y2="44"
-                stroke="#38bdf8"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-              {/* Incident Wavevector Arrowhead */}
-              <polygon points="46,27 40,26.5 43,31.5" fill="#38bdf8" />
-              <text x="16" y="11" fill="#7dd3fc" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
-                k₀(λ)
-              </text>
-
-              {/* Transmitted Direct Beam Reference (dashed) */}
-              <line
-                x1="72"
-                y1="44"
-                x2="118"
-                y2="44"
-                stroke="#475569"
-                strokeWidth="1"
+                d="M 16 46 A 52 52 0 0 1 120 46"
+                stroke="#334155"
+                strokeWidth="0.9"
                 strokeDasharray="2 2"
               />
 
-              {/* Diffracted Bragg Beam k_hkl */}
-              <line
-                x1="72"
-                y1="44"
-                x2="124"
-                y2="11"
-                stroke="url(#sidebarBeamGrad)"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-              <polygon points="103,24.3 97,25 100.5,29.5" fill="#f59e0b" />
+              {/* (hkl) Crystal Lattice Planes */}
+              <line x1="8" y1="46" x2="132" y2="46" stroke="#475569" strokeWidth="1" />
+              <line x1="16" y1="53" x2="124" y2="53" stroke="#1e293b" strokeWidth="0.9" strokeDasharray="2.5 2" />
 
-              {/* Scattering Vector Q = k - k_0 (vertical normal to planes) */}
+              {/* Scattering Vector Q (surface normal) */}
               <line
-                x1="72"
-                y1="44"
-                x2="72"
-                y2="12"
-                stroke="#a855f7"
-                strokeWidth="1.2"
+                x1="68"
+                y1="46"
+                x2="68"
+                y2="11"
+                stroke="#a78bfa"
+                strokeWidth="1"
                 strokeDasharray="1.5 1.5"
               />
-              <polygon points="72,10 69.5,14.5 74.5,14.5" fill="#a855f7" />
-              <text x="61" y="10" fill="#c084fc" fontSize="7" fontFamily="monospace" fontWeight="bold">
-                q_hkl
+              <polygon points="68,8.5 65.8,12.5 70.2,12.5" fill="#a78bfa" />
+              <text x="68" y="6.5" textAnchor="middle" fill="#c4b5fd" fontSize="6.6" fontFamily="monospace" fontWeight="bold">
+                Q
               </text>
 
-              {/* Crystal Lattice Atomic Nodes on Plane */}
-              {[32, 52, 72, 92, 112].map((cx, idx) => (
+              {/* Bragg θ Sector Arc */}
+              <path
+                d={`M 88 46 A 20 20 0 0 0 ${arcEndX.toFixed(1)} ${arcEndY.toFixed(1)}`}
+                stroke="#f59e0b"
+                strokeWidth="1.15"
+              />
+              <text x="92" y="39" fill="#fbbf24" fontSize="6.8" fontFamily="monospace" fontWeight="bold">
+                {si111TwoTheta.toFixed(1)}°
+              </text>
+
+              {/* Vertex Radiance */}
+              <circle cx="68" cy="46" r="14" fill={`url(#sbGlow-${uid})`} />
+
+              {/* Harmonic Incident Beam k0 */}
+              <path d={wavePath} stroke="#38bdf8" strokeWidth="1.35" strokeLinecap="round" />
+
+              {/* Diffracted Bragg Beam k_hkl */}
+              <line
+                x1="68"
+                y1="46"
+                x2={xOut.toFixed(1)}
+                y2={yOut.toFixed(1)}
+                stroke={`url(#sbBeam-${uid})`}
+                strokeWidth="1.65"
+                strokeLinecap="round"
+              />
+              {/* Detector Receiving Slit */}
+              <circle cx={xOut} cy={yOut} r="2.2" fill="none" stroke="#f59e0b" strokeWidth="1" />
+
+              {/* Periodic Lattice Sites */}
+              {[28, 48, 68, 88, 108].map((cx, idx) => (
                 <circle
                   key={cx}
                   cx={cx}
-                  cy={44}
-                  r={idx === 2 ? '2.6' : '1.7'}
-                  fill={idx === 2 ? '#f59e0b' : '#94a3b8'}
+                  cy={46}
+                  r={idx === 2 ? '2.2' : '1.45'}
+                  fill={idx === 2 ? '#ffffff' : '#94a3b8'}
                 />
               ))}
-              {[42, 62, 82, 102].map((cx) => (
-                <circle key={cx} cx={cx} cy={51} r="1.2" fill="#475569" />
+              {[38, 58, 78, 98].map((cx) => (
+                <circle key={cx} cx={cx} cy={53} r="1.1" fill="#475569" />
               ))}
 
-              {/* Right-Side Live Mini Diffractogram & Telemetry Readout */}
-              <line x1="144" y1="6" x2="144" y2="52" stroke="#1e293b" strokeWidth="1" />
+              {/* Vertical Panel Divider */}
+              <line x1="140" y1="4" x2="140" y2="56" stroke="#1e293b" strokeWidth="1" />
 
-              <text x="150" y="14" fill="#94a3b8" fontSize="7" fontFamily="monospace" fontWeight="bold">
-                SYS:{crystalSystem} · R:{goniometerRadius}
+              {/* Right Panel: Crystal System Unit-Cell Glyph + Telemetry */}
+              <g transform="translate(145, 2) scale(0.95)">
+                <CrystalSystemMiniGlyph crystalSystem={crystalSystem} accentHex={accent} />
+              </g>
+              <text x="166" y="10" fill="#cbd5e1" fontSize="7.2" fontFamily="monospace" fontWeight="bold">
+                {crystalSystem.slice(0, 7).toUpperCase()}
               </text>
-              <text x="150" y="25" fill="#e2e8f0" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
-                {peaksCount} REFL ACTIVE
+              <text x="166" y="19" fill="#94a3b8" fontSize="6.7" fontFamily="monospace">
+                R={goniometerRadius}mm · {peaksCount} pk
               </text>
 
-              {/* Mini Profile Trace */}
+              {/* Analytical Pseudo-Voigt Diffractogram Trace */}
+              <line x1="146" y1="50" x2="228" y2="50" stroke="#334155" strokeWidth="0.75" />
+              <path d={traceFill} fill={`url(#sbTrace-${uid})`} />
               <path
-                d="M 150 49 L 160 49 L 164 33 L 168 49 L 178 49 L 183 29 L 188 49 L 198 49 L 202 38 L 206 49 L 216 49 L 220 41 L 224 49 L 228 49"
-                stroke={isCyber ? '#00ff9f' : '#818cf8'}
-                strokeWidth="1.3"
-                strokeLinecap="round"
+                d={tracePath}
+                stroke={isCyber ? '#00f0ff' : '#38bdf8'}
+                strokeWidth="1.25"
                 strokeLinejoin="round"
               />
+              {/* Mini Bragg reflection ticks */}
+              {[160, 180, 198, 210].slice(0, Math.max(2, Math.min(4, peaksCount || 3))).map((tx) => (
+                <line key={tx} x1={tx} y1="52" x2={tx} y2="55" stroke={accent} strokeWidth="1" />
+              ))}
             </svg>
 
-            {/* Bottom Formula Strip */}
-            <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10.5px]">
+            {/* Bottom Formula Readout Strip */}
+            <div className="mt-1.5 pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-2 text-[10.5px]">
               <span className="text-amber-300/95 overflow-hidden whitespace-nowrap text-ellipsis" title={meta.formula}>
                 <MathFormula tex={getModuleMath(activeModule).compactTex} />
+              </span>
+              <span className="text-[9px] font-mono text-slate-500 shrink-0 uppercase">
+                {meta.shortTag}
               </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Dual Scientific Navigation Portals (Replaces Sparkles & Pills) */}
+      {/* Dual Scientific Navigation Portals */}
       <div className="grid grid-cols-2 gap-1.5">
         <button
+          type="button"
           onClick={onOpenWelcome}
-          className="px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 hover:border-indigo-500/50 dark:hover:border-indigo-500/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-all flex items-center gap-2 cursor-pointer group text-left"
+          className="h-10 px-2.5 rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 hover:border-indigo-500/45 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-colors flex items-center gap-2 cursor-pointer group text-left"
           title="Return to 3D Interactive Welcome Showcase & Guided Tour"
         >
           <svg
             viewBox="0 0 18 18"
             fill="none"
-            className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0 group-hover:scale-110 transition-transform"
+            className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 transition-transform duration-150 group-hover:scale-105"
+            aria-hidden="true"
           >
             <polygon
               points="9,1.5 15.5,5.2 15.5,12.8 9,16.5 2.5,12.8 2.5,5.2"
+              fill="currentColor"
+              fillOpacity="0.08"
               stroke="currentColor"
-              strokeWidth="1.4"
+              strokeWidth="1.35"
               strokeLinejoin="round"
             />
             <polyline points="2.5,5.2 9,9 15.5,5.2" stroke="currentColor" strokeWidth="1.1" />
             <line x1="9" y1="9" x2="9" y2="16.5" stroke="currentColor" strokeWidth="1.1" />
-            <circle cx="9" cy="9" r="1.5" fill="currentColor" />
+            <circle cx="9" cy="9" r="1.4" fill="currentColor" />
           </svg>
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-slate-700 dark:text-slate-200 truncate leading-tight">
+            <span className="block text-[10.5px] font-bold text-slate-800 dark:text-slate-100 truncate leading-tight">
               3D Lab Tour
             </span>
-            <span className="block text-[8.5px] font-mono text-slate-400 dark:text-slate-500 truncate">
-              Showcase · Home
+            <span className="block text-[8.5px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              Showcase
             </span>
           </div>
         </button>
 
         <button
+          type="button"
           onClick={onOpenWhyXrd}
-          className="px-2.5 py-1.5 rounded-lg border border-amber-500/25 dark:border-amber-500/20 bg-amber-500/[0.04] hover:bg-amber-500/10 hover:border-amber-500/45 transition-all flex items-center gap-2 cursor-pointer group text-left"
+          className="h-10 px-2.5 rounded-lg border border-amber-500/30 dark:border-amber-500/25 bg-amber-500/[0.05] hover:bg-amber-500/12 hover:border-amber-500/50 transition-colors flex items-center gap-2 cursor-pointer group text-left"
           title="Explore How X-Ray Diffraction Solves Problems Across 8+ Scientific Disciplines"
         >
           <svg
             viewBox="0 0 18 18"
             fill="none"
-            className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 group-hover:scale-110 transition-transform"
+            className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 transition-transform duration-150 group-hover:scale-105"
+            aria-hidden="true"
           >
             <circle cx="9" cy="9" r="2" fill="currentColor" />
             <ellipse cx="9" cy="9" rx="7" ry="2.8" transform="rotate(30 9 9)" stroke="currentColor" strokeWidth="1.2" />
             <ellipse cx="9" cy="9" rx="7" ry="2.8" transform="rotate(-30 9 9)" stroke="currentColor" strokeWidth="1.2" />
-            <line x1="9" y1="1.5" x2="9" y2="16.5" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" opacity="0.7" />
+            <line x1="9" y1="1.5" x2="9" y2="16.5" stroke="currentColor" strokeWidth="0.9" strokeDasharray="1.5 1.5" opacity="0.65" />
           </svg>
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate leading-tight">
+            <span className="block text-[10.5px] font-bold text-amber-800 dark:text-amber-300 truncate leading-tight">
               Why XRD?
             </span>
-            <span className="block text-[8.5px] font-mono text-amber-600/70 dark:text-amber-400/70 truncate">
-              8+ Disciplines
+            <span className="block text-[8.5px] font-mono text-amber-700/75 dark:text-amber-400/75 truncate mt-0.5">
+              8+ Fields
             </span>
           </div>
         </button>
@@ -1071,3 +1274,51 @@ export const SidebarGoniometerTelemetryCard: React.FC<SidebarGoniometerTelemetry
     </div>
   );
 };
+
+/**
+ * Compact Optical Status Strip for Guided 5-Step Mode in the Left Sidebar.
+ */
+export const SidebarGuidedInstrumentStrip: React.FC<{
+  wavelength: number;
+  peaksCount: number;
+  onOpenWhyXrd: () => void;
+  onOpenWelcome: () => void;
+}> = ({ wavelength, peaksCount, onOpenWhyXrd, onOpenWelcome }) => {
+  return (
+    <div className="px-3 py-2 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-900/60 shrink-0 z-10">
+      <div className="flex items-center gap-2 min-w-0">
+        {/* Micro Bragg Optics Icon */}
+        <svg viewBox="0 0 22 14" fill="none" className="w-[22px] h-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" aria-hidden="true">
+          <line x1="2" y1="11.5" x2="20" y2="11.5" stroke="currentColor" strokeWidth="1.1" opacity="0.55" />
+          <path d="M 3 3 L 11 11.5 L 19 3" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="11" cy="11.5" r="1.5" fill="currentColor" />
+        </svg>
+        <div className="flex items-center gap-1.5 text-[10.5px] font-mono tabular-nums text-slate-700 dark:text-slate-200 truncate">
+          <span className="font-semibold">λ {wavelength.toFixed(4)}Å</span>
+          <span className="text-slate-300 dark:text-slate-700">·</span>
+          <span className="text-slate-500 dark:text-slate-400">{peaksCount} pk</span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenWhyXrd}
+          className="h-6 px-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] hover:bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold text-[10px] cursor-pointer transition-colors whitespace-nowrap"
+          title="Explore real-world applications of X-Ray Diffraction"
+        >
+          Why XRD?
+        </button>
+        <button
+          type="button"
+          onClick={onOpenWelcome}
+          className="h-6 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[10px] cursor-pointer transition-colors whitespace-nowrap"
+          title="Open Welcome Tour"
+        >
+          Home
+        </button>
+      </div>
+    </div>
+  );
+};
+

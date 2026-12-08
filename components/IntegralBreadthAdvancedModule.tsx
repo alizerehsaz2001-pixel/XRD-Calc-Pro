@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
 import { useCustomMaterialApply } from './CustomMaterialContext';
 import { useSettings, convertLength, convertToAngstrom } from './SettingsContext';
+import { isDarkTheme } from '../utils/themeSystem';
 import {
   parseIBAdvancedInput,
   calculateIBAdvanced,
@@ -23,6 +24,17 @@ import Markdown from 'react-markdown';
 import 'katex/dist/katex.min.css';
 import { IBCadSchematic } from './integral_breadth/IBCadSchematic';
 import {
+  IBWorkstationEmblem,
+  IBHeaderVoigtStrip,
+  KpiIBDomainPolydispersityBar,
+  KpiIBVoigtStrainGauge,
+  KpiIBStressEnergyMeter,
+  KpiIBDislocationField,
+  KpiIBFitQualityDial,
+  IBModelMatrixCompareStrip,
+  IBContinuumTensorGraphic,
+} from './integral_breadth/IBStudioGraphics';
+import {
   ComposedChart,
   Line,
   XAxis,
@@ -35,7 +47,8 @@ import {
   Area,
   BarChart,
   Bar,
-  Cell
+  Cell,
+  ReferenceLine
 } from 'recharts';
 import { 
   RefreshCw, 
@@ -146,7 +159,20 @@ export interface IntegralBreadthAdvancedModuleProps {
 export const IntegralBreadthAdvancedModule: React.FC<IntegralBreadthAdvancedModuleProps> = ({
   initialViewMode = 'fit'
 }) => {
-  const { lengthUnit = 'Å' } = useSettings();
+  const uid = useId().replace(/:/g, '');
+  const { lengthUnit = 'Å', theme } = useSettings();
+  const dark = isDarkTheme(theme);
+  const chartGridColor = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const chartTickColor = dark ? '#94a3b8' : '#475569';
+  const chartLabelColor = dark ? '#cbd5e1' : '#334155';
+  const chartTooltipStyle: React.CSSProperties = {
+    backgroundColor: dark ? '#060A13' : '#FFFFFF',
+    borderColor: dark ? 'rgba(236,72,153,0.4)' : '#CBD5E1',
+    color: dark ? '#F8FAFC' : '#0F172A',
+    borderRadius: '10px',
+    fontSize: '11px',
+    fontFamily: 'monospace',
+  };
   const [wavelength, setWavelength] = useState<number>(1.5406);
   const [constantK, setConstantK] = useState<number>(1.0);
   const [instBetaIB, setInstBetaIB] = useState<number>(0.05);
@@ -635,31 +661,62 @@ Goodness of Fit & Regression Statistics:
       }
 
       return (
-        <div className="bg-[#0A101C] text-white p-4 rounded-xl shadow-[0_0_30px_rgba(244,114,182,0.15)] border border-pink-500/30 text-xs font-mono">
-          <p className="font-black mb-3 text-pink-400 border-b border-white/5 pb-2 uppercase tracking-widest flex justify-between items-center gap-4">
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-mono tabular-nums shadow-lg ${
+            dark
+              ? 'bg-[#060A13] text-slate-100 border-pink-500/35'
+              : 'bg-white text-slate-900 border-slate-200'
+          }`}
+        >
+          <p
+            className={`font-bold mb-2.5 pb-2 border-b flex justify-between items-center gap-4 ${
+              dark ? 'text-pink-400 border-slate-800' : 'text-pink-700 border-slate-200'
+            }`}
+          >
             <span>Reflection {d.twoTheta?.toFixed(2)}° 2θ {d.hklStr}</span>
             {d.isExcluded && (
-              <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30">
-                EXCLUDED
+              <span className={`text-[10px] font-bold ${dark ? 'text-rose-400' : 'text-rose-600'}`}>
+                Excluded
               </span>
             )}
           </p>
-          <div className="space-y-2 text-[10px]">
-            <p className="flex justify-between gap-6"><span className="text-slate-500 uppercase">β_sample</span> <span className="text-pink-300 font-bold">{d.betaSample?.toFixed(4)}°</span></p>
-            <p className="flex justify-between gap-6"><span className="text-slate-500 uppercase">{xLabel}</span> <span className="text-cyan-300 font-bold">{d.x?.toExponential(3)}</span></p>
-            <p className="flex justify-between gap-6"><span className="text-slate-500 uppercase">{yLabel}</span> <span className="text-cyan-300 font-bold">{d.y?.toExponential(3)}</span></p>
-            <p className="flex justify-between gap-6"><span className="text-slate-500 uppercase">Apparent Size</span> <span className="text-emerald-300 font-bold">{d.singleSize > 0 ? `${d.singleSize.toFixed(1)} nm` : 'Bulk'}</span></p>
+          <div className="space-y-1.5 text-[11px]">
+            <p className="flex justify-between gap-6">
+              <span className={dark ? 'text-slate-400' : 'text-slate-500'}>β_sample</span>
+              <span className={dark ? 'text-pink-300 font-bold' : 'text-pink-700 font-bold'}>{d.betaSample?.toFixed(4)}°</span>
+            </p>
+            <p className="flex justify-between gap-6">
+              <span className={dark ? 'text-slate-400' : 'text-slate-500'}>{xLabel}</span>
+              <span className={dark ? 'text-cyan-300 font-bold' : 'text-sky-700 font-bold'}>{d.x?.toExponential(3)}</span>
+            </p>
+            <p className="flex justify-between gap-6">
+              <span className={dark ? 'text-slate-400' : 'text-slate-500'}>{yLabel}</span>
+              <span className={dark ? 'text-cyan-300 font-bold' : 'text-sky-700 font-bold'}>{d.y?.toExponential(3)}</span>
+            </p>
+            <p className="flex justify-between gap-6">
+              <span className={dark ? 'text-slate-400' : 'text-slate-500'}>Apparent Size</span>
+              <span className={dark ? 'text-emerald-300 font-bold' : 'text-emerald-700 font-bold'}>
+                {d.singleSize > 0 ? `${d.singleSize.toFixed(1)} nm` : 'Bulk'}
+              </span>
+            </p>
             {(regressionMethod === 'wls_jacobian' || regressionMethod === 'robust_huber') && !d.isExcluded && (
-              <p className="flex justify-between gap-6"><span className="text-slate-500 uppercase">Solver Weight (w_i)</span> <span className="text-purple-300 font-bold">{Number(d.regressionWeight ?? 1).toFixed(3)}×</span></p>
+              <p className="flex justify-between gap-6">
+                <span className={dark ? 'text-slate-400' : 'text-slate-500'}>Solver Weight (w_i)</span>
+                <span className={dark ? 'text-purple-300 font-bold' : 'text-purple-700 font-bold'}>
+                  {Number(d.regressionWeight ?? 1).toFixed(3)}×
+                </span>
+              </p>
             )}
-            <p className="flex justify-between gap-6 border-t border-white/5 pt-2 mt-2">
-              <span className="text-slate-500 uppercase">Residual (ΔY)</span>
-              <span className={`font-bold ${d.residual > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+            <p className={`flex justify-between gap-6 border-t pt-1.5 mt-1.5 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
+              <span className={dark ? 'text-slate-400' : 'text-slate-500'}>Residual (ΔY)</span>
+              <span className={`font-bold ${d.residual > 0 ? (dark ? 'text-amber-400' : 'text-amber-700') : (dark ? 'text-emerald-400' : 'text-emerald-700')}`}>
                 {d.residual > 0 ? '+' : ''}{d.residual?.toExponential(2)}
               </span>
             </p>
           </div>
-          <p className="text-[9px] text-slate-500 mt-2 italic text-center">Click point to toggle outlier exclusion</p>
+          <p className={`text-[10px] mt-2 text-center ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+            Click point to toggle outlier exclusion
+          </p>
         </div>
       );
     }
@@ -843,63 +900,98 @@ plt.show()
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-500">
-      {/* Executive Integral Breadth Metrology Telemetry Ribbon */}
-      <div className="lg:col-span-12 bg-[#0B0F19] border border-slate-800 rounded-lg p-4 shadow-xl flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded bg-[#070A12] border border-pink-500/40 text-pink-400">
-            <Layers className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-xs sm:text-sm font-black text-white uppercase tracking-wider">
-                Stokes–Wilson Integral Breadth (β = Area / I_max) &amp; Voigt Deconvolution Workstation
-              </h3>
-              <span className="px-2 py-0.5 rounded bg-pink-500/15 border border-pink-500/30 text-[9px] font-mono font-bold text-pink-300 uppercase">
-                7-Model Multi-Reflection + Exact Faddeeva–Voigt
-              </span>
-              {result && (
-                <span
-                  className={`px-2 py-0.5 rounded border text-[9px] font-mono font-bold tabular-nums ${
-                    result.regression.rSquared >= 0.95
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : result.regression.rSquared >= 0.85
-                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  }`}
-                  title={`Adjusted R² = ${result.regression.adjustedRSquared?.toFixed(5) ?? 'N/A'} | RMSE = ${result.regression.rmse?.toExponential(3) ?? 'N/A'}`}
-                >
-                  R² = {result.regression.rSquared.toFixed(4)}
-                  {result.regression.adjustedRSquared !== undefined ? ` (Adj ${result.regression.adjustedRSquared.toFixed(4)})` : ''}
-                </span>
-              )}
+      {/* Executive Integral Breadth Metrology Workstation Header */}
+      <div
+        className={`lg:col-span-12 rounded-xl border p-4 flex flex-col gap-4 ${
+          dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+        }`}
+      >
+        <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <IBWorkstationEmblem dark={dark} />
+            <div className="min-w-0">
+              <h2
+                className={`text-sm sm:text-base font-bold tracking-tight ${
+                  dark ? 'text-slate-100' : 'text-slate-900'
+                }`}
+              >
+                Integral Breadth (Voigt &amp; W–H) Deconvolution Studio
+              </h2>
+              <div
+                className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums mt-0.5 ${
+                  dark ? 'text-slate-400' : 'text-slate-600'
+                }`}
+              >
+                <span>β = Area / I_max</span>
+                <span aria-hidden="true">·</span>
+                <span>7-Model Multi-Reflection &amp; Exact Faddeeva–Voigt</span>
+                {result && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`font-semibold ${
+                        result.regression.rSquared >= 0.95
+                          ? dark
+                            ? 'text-emerald-400'
+                            : 'text-emerald-700'
+                          : result.regression.rSquared >= 0.85
+                          ? dark
+                            ? 'text-purple-300'
+                            : 'text-purple-700'
+                          : dark
+                          ? 'text-amber-400'
+                          : 'text-amber-700'
+                      }`}
+                      title={`Adjusted R² = ${result.regression.adjustedRSquared?.toFixed(5) ?? 'N/A'} | RMSE = ${result.regression.rmse?.toExponential(3) ?? 'N/A'}`}
+                    >
+                      R² = {result.regression.rSquared.toFixed(4)}
+                      {result.regression.adjustedRSquared !== undefined
+                        ? ` (Adj ${result.regression.adjustedRSquared.toFixed(4)})`
+                        : ''}
+                    </span>
+                  </>
+                )}
+              </div>
+              <p className={`text-xs mt-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Simultaneous UDM, USDM, UDEDM, SSP, Halder–Wagner, Ungár mWH, and Gaussian–WH separation with Langford–Voigt deconvolution.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-              Simultaneous UDM, USDM, UDEDM, SSP, Halder–Wagner, Ungár mWH &amp; Gaussian-WH separation with exact Langford–Voigt deconvolution.
-            </p>
           </div>
+
+          <IBHeaderVoigtStrip
+            result={result}
+            voigtShapePhi={voigtShapePhi}
+            wavelength={wavelength}
+            separationMethod={separationMethod}
+          />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full xl:w-auto">
+        {/* 3-Mode Quick Workspace Switcher */}
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t ${
+            dark ? 'border-slate-800/80' : 'border-slate-200/80'
+          }`}
+        >
           {[
             {
               id: 'fit',
               title: 'Multi-Reflection IB Regression',
               sub: 'UDM · USDM · UDEDM · SSP · H-W · mWH · GWH',
-              badge: `${separationMethod.toUpperCase()}${result ? ` · R²=${result.regression.rSquared.toFixed(3)}` : ''}`,
+              meta: `${separationMethod.toUpperCase()}${result ? ` · R² ${result.regression.rSquared.toFixed(3)}` : ''}`,
               activeTabs: ['fit', 'residuals', 'apparentSizes', 'elasticState', 'advisor']
             },
             {
               id: 'voigtProfile',
               title: 'Single-Line Voigt & Shape φ',
               sub: 'Exact H(k,u) · Langford φ · β_C / β_G',
-              badge: `φ = ${voigtShapePhi.toFixed(2)}`,
+              meta: `φ = ${voigtShapePhi.toFixed(2)}`,
               activeTabs: ['voigtProfile']
             },
             {
               id: 'modelMatrix',
               title: '7-Model Comparative Matrix',
               sub: 'Side-by-Side D_v, ε, σ, R², RMSE',
-              badge: 'All 7 Models',
+              meta: 'Exact LM + 7 Models',
               activeTabs: ['modelMatrix']
             }
           ].map(mode => {
@@ -909,23 +1001,35 @@ plt.show()
                 key={mode.id}
                 type="button"
                 onClick={() => setActiveChartTab(mode.id as any)}
-                className={`p-2.5 rounded border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                   isSelected
-                    ? 'bg-pink-500/15 border-pink-500/50 text-white'
-                    : 'bg-[#070A12] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    ? dark
+                      ? 'bg-pink-500/15 border-pink-500/50 text-slate-100'
+                      : 'bg-pink-50 border-pink-400 text-slate-900'
+                    : dark
+                    ? 'bg-[#070B14] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[10px] font-black uppercase tracking-wider truncate">
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <span className="text-xs font-semibold truncate whitespace-nowrap">
                     {mode.title}
                   </span>
-                  <span className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-bold shrink-0 ${
-                    isSelected ? 'bg-[#070A12] text-pink-300 border border-pink-500/30' : 'bg-slate-900 text-slate-500'
-                  }`}>
-                    {mode.badge}
+                  <span
+                    className={`text-[10px] font-mono tabular-nums font-semibold shrink-0 whitespace-nowrap ${
+                      isSelected
+                        ? dark
+                          ? 'text-pink-300'
+                          : 'text-pink-700'
+                        : dark
+                        ? 'text-slate-500'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {mode.meta}
                   </span>
                 </div>
-                <span className="text-[9px] font-mono text-slate-400 truncate">
+                <span className={`text-[10px] font-mono truncate ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
                   {mode.sub}
                 </span>
               </button>
@@ -958,28 +1062,51 @@ plt.show()
 
       {/* Configuration Column — IB Adv Config Scientific Instrumentation Console */}
       <div className="lg:col-span-4 space-y-5">
-        <div className="bg-[#0B0F19] p-5 rounded-lg border border-slate-800 relative overflow-hidden">
-          <div className="h-0.5 w-full bg-pink-500/70 absolute top-0 left-0 right-0" />
+        <div
+          className={`p-5 rounded-xl border relative overflow-hidden ${
+            dark
+              ? 'bg-[#0B0F19] border-slate-800'
+              : 'bg-white border-slate-200 shadow-sm'
+          }`}
+        >
           {/* Console Header */}
-          <div className="flex justify-between items-start gap-3 mb-4 relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-[#070A12] rounded border border-pink-500/30 text-pink-400">
-                <Settings2 className="w-5 h-5" />
+          <div className="flex justify-between items-start gap-2.5 mb-4 relative z-10">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`p-2 rounded-lg border shrink-0 ${
+                  dark
+                    ? 'bg-[#070A12] border-pink-500/30 text-pink-400'
+                    : 'bg-pink-50 border-pink-200 text-pink-600'
+                }`}
+              >
+                <Settings2 className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-lg font-black text-white tracking-wider uppercase">
+              <div className="min-w-0">
+                <h2
+                  className={`text-base font-black tracking-wider uppercase truncate ${
+                    dark ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
                   IB Adv Config
                 </h2>
-                <p className="text-[10px] text-slate-400 font-mono mt-0.5">
-                  Integral Breadth Calibration &amp; 7-Model Solver
+                <p
+                  className={`text-[10px] font-mono mt-0.5 truncate ${
+                    dark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Calibration &amp; 7-Model Solver
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleImportFromScherrerOrWH}
-                className="text-[9px] font-mono font-bold uppercase tracking-wider text-cyan-300 hover:text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 px-2.5 py-1.5 rounded-lg border border-cyan-500/30 transition-colors cursor-pointer"
+                className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                  dark
+                    ? 'text-cyan-300 hover:text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30'
+                    : 'text-cyan-700 hover:text-cyan-800 bg-cyan-50 hover:bg-cyan-100 border-cyan-200'
+                }`}
                 title="Import active peak list from Scherrer Studio or Williamson-Hall using β_IB = FWHM / φ"
               >
                 Sync Peaks
@@ -987,7 +1114,11 @@ plt.show()
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-300 hover:text-pink-300 bg-white/5 hover:bg-pink-500/10 px-2.5 py-1.5 rounded-lg border border-white/10 hover:border-pink-500/30 transition-colors flex items-center gap-1 cursor-pointer"
+                className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg border transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  dark
+                    ? 'text-slate-300 hover:text-pink-300 bg-white/5 hover:bg-pink-500/10 border-white/10 hover:border-pink-500/30'
+                    : 'text-slate-600 hover:text-pink-700 bg-slate-50 hover:bg-pink-50 border-slate-200 hover:border-pink-200'
+                }`}
                 title="Reset all settings to default"
               >
                 <RefreshCw className="w-3 h-3" /> Reset
@@ -997,19 +1128,27 @@ plt.show()
 
           {/* Transfer / Auto-Prune Status Banner */}
           {transferNotice && (
-            <div className="mb-4 px-3 py-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300 flex items-center justify-between relative z-10">
-              <span>● {transferNotice}</span>
+            <div
+              className={`mb-4 px-3 py-2 rounded-lg border text-[10px] font-mono flex items-center justify-between relative z-10 ${
+                dark
+                  ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+                  : 'bg-cyan-50 border-cyan-200 text-cyan-800'
+              }`}
+            >
+              <span className="truncate">{transferNotice}</span>
               <button
                 type="button"
                 onClick={() => setTransferNotice(null)}
-                className="text-slate-400 hover:text-white ml-2"
+                className={`ml-2 cursor-pointer ${
+                  dark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                }`}
               >
                 ×
               </button>
             </div>
           )}
 
-          {/* Live Calibration Diagnostics Telemetry Strip (Following 8_science_space_biotech.md) */}
+          {/* Live Calibration Diagnostics Strip */}
           {(() => {
             const pts = result?.pointsExtended || [];
             const activePts = pts.filter(p => !p.isExcluded);
@@ -1019,35 +1158,66 @@ plt.show()
                 : 0;
             const bestModel = (result?.modelComparisons || []).find(m => m.isBestFit);
             const highResOutliers = activePts.filter(p => Math.abs(p.studentizedResidual || 0) > 1.8).length;
-
             const activeR2 = result?.regression.rSquared ?? 0;
 
             return (
-              <div className="mb-4 p-3 rounded-2xl bg-[#070D18] border border-slate-800/90 grid grid-cols-2 gap-2.5 font-mono tabular-nums relative z-10">
+              <div
+                className={`mb-4 p-3 rounded-xl border grid grid-cols-2 gap-2.5 font-mono tabular-nums relative z-10 ${
+                  dark
+                    ? 'bg-[#070D18] border-slate-800/90'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <div>
-                  <span className="text-[8px] text-slate-500 uppercase block">Active Peaks</span>
-                  <span className="text-xs font-bold text-white">
+                  <span className={`text-[8px] uppercase block ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+                    Active Peaks
+                  </span>
+                  <span className={`text-xs font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
                     {activePts.length} / {pts.length}
                   </span>
-                  <span className="text-[8px] text-slate-400 block truncate">
-                    {excludedIndices.length > 0 ? `${excludedIndices.length} excluded` : '● All included'}
+                  <span className={`text-[8px] block truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {excludedIndices.length > 0 ? `${excludedIndices.length} excluded` : 'All included'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[8px] text-slate-500 uppercase block">β_obs / β_inst</span>
-                  <span className={`text-xs font-bold ${meanRatio >= 2.0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  <span className={`text-[8px] uppercase block ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+                    β_obs / β_inst
+                  </span>
+                  <span
+                    className={`text-xs font-bold ${
+                      meanRatio >= 2.0
+                        ? dark ? 'text-emerald-400' : 'text-emerald-600'
+                        : dark ? 'text-amber-400' : 'text-amber-600'
+                    }`}
+                  >
                     {meanRatio > 0 ? `${meanRatio.toFixed(1)}×` : '—'}
                   </span>
-                  <span className={`text-[8px] block truncate ${meanRatio >= 2.0 ? 'text-emerald-400/90' : 'text-amber-400/90'}`}>
-                    {meanRatio >= 2.0 ? '● Nominal Signal' : '▲ Near Inst Floor'}
+                  <span
+                    className={`text-[8px] block truncate ${
+                      meanRatio >= 2.0
+                        ? dark ? 'text-emerald-400/90' : 'text-emerald-600'
+                        : dark ? 'text-amber-400/90' : 'text-amber-600'
+                    }`}
+                  >
+                    {meanRatio >= 2.0 ? 'Nominal Signal' : 'Near Inst Floor'}
                   </span>
                 </div>
-                <div className="pt-2 border-t border-white/5">
-                  <span className="text-[8px] text-purple-400 uppercase block font-bold">Active Fit R²</span>
-                  <span className={`text-xs font-bold ${activeR2 >= 0.95 ? 'text-emerald-400' : activeR2 >= 0.85 ? 'text-purple-300' : 'text-amber-400'}`}>
+                <div className={`pt-2 border-t ${dark ? 'border-white/5' : 'border-slate-200'}`}>
+                  <span className={`text-[8px] uppercase block font-bold ${dark ? 'text-purple-400' : 'text-purple-600'}`}>
+                    Active Fit R²
+                  </span>
+                  <span
+                    className={`text-xs font-bold ${
+                      activeR2 >= 0.95
+                        ? dark ? 'text-emerald-400' : 'text-emerald-600'
+                        : activeR2 >= 0.85
+                        ? dark ? 'text-purple-300' : 'text-purple-600'
+                        : dark ? 'text-amber-400' : 'text-amber-600'
+                    }`}
+                  >
                     {result ? activeR2.toFixed(4) : '—'}
                   </span>
-                  <span className="text-[8px] text-slate-400 block truncate">
+                  <span className={`text-[8px] block truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {result?.regression.adjustedRSquared !== undefined
                       ? `Adj R² = ${result.regression.adjustedRSquared.toFixed(4)}`
                       : highResOutliers > 0
@@ -1055,12 +1225,14 @@ plt.show()
                       : 'Ready'}
                   </span>
                 </div>
-                <div className="pt-2 border-t border-white/5">
-                  <span className="text-[8px] text-slate-500 uppercase block">Best Model Fit</span>
-                  <span className="text-xs font-bold text-pink-300">
+                <div className={`pt-2 border-t ${dark ? 'border-white/5' : 'border-slate-200'}`}>
+                  <span className={`text-[8px] uppercase block ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+                    Best Model Fit
+                  </span>
+                  <span className={`text-xs font-bold ${dark ? 'text-pink-300' : 'text-pink-600'}`}>
                     {bestModel ? bestModel.modelName : separationMethod.toUpperCase()}
                   </span>
-                  <span className="text-[8px] text-slate-400 block truncate">
+                  <span className={`text-[8px] block truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {bestModel ? `R² = ${bestModel.rSquared.toFixed(4)}` : highResOutliers > 0 ? `${highResOutliers} outlier(s)` : 'Ready'}
                   </span>
                 </div>
@@ -1069,7 +1241,13 @@ plt.show()
           })()}
 
           {/* 4-Stage Configuration Section Filter Bar */}
-          <div className="mb-5 grid grid-cols-5 gap-1 p-1 bg-[#070D18] rounded-xl border border-slate-800/90 relative z-10">
+          <div
+            className={`mb-5 grid grid-cols-5 gap-1 p-1 rounded-xl border relative z-10 ${
+              dark
+                ? 'bg-[#070D18] border-slate-800/90'
+                : 'bg-slate-100 border-slate-200'
+            }`}
+          >
             {[
               { id: 'all', label: 'All' },
               { id: 'source', label: '1. Source' },
@@ -1081,10 +1259,14 @@ plt.show()
                 key={tab.id}
                 type="button"
                 onClick={() => setConfigSection(tab.id as any)}
-                className={`py-1.5 px-1 rounded-lg text-[9px] font-mono font-bold uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap truncate ${
+                className={`py-1.5 px-1 rounded-lg text-[9px] font-mono font-bold uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap truncate border ${
                   configSection === tab.id
-                    ? 'bg-pink-500/20 text-pink-300 border border-pink-500/40'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? dark
+                      ? 'bg-pink-500/20 text-pink-300 border-pink-500/40'
+                      : 'bg-white text-pink-700 border-pink-200 shadow-xs'
+                    : dark
+                      ? 'border-transparent text-slate-400 hover:text-slate-200'
+                      : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {tab.label}
@@ -1092,16 +1274,30 @@ plt.show()
             ))}
           </div>
 
-          <div className="space-y-5 relative z-10">
+          <div className="space-y-4 relative z-10">
             {/* STAGE 1: Reference Standard Preset & X-Ray Source */}
             {(configSection === 'all' || configSection === 'source') && (
-              <div className="bg-[#070D18] p-4 rounded-2xl border border-slate-800/90 space-y-4">
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                  <span className="text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <Database className="w-3.5 h-3.5 text-pink-400" />
+              <div
+                className={`p-4 rounded-xl border space-y-4 ${
+                  dark
+                    ? 'bg-[#070D18] border-slate-800/90'
+                    : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between border-b pb-2.5 ${
+                    dark ? 'border-white/5' : 'border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-2 ${
+                      dark ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    <Database className={`w-3.5 h-3.5 ${dark ? 'text-pink-400' : 'text-pink-600'}`} />
                     01. Reference Standard &amp; X-Ray Source
                   </span>
-                  <span className="text-[9px] font-mono text-slate-400 tabular-nums">
+                  <span className={`text-[9px] font-mono tabular-nums ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {(12.3984 / Math.max(0.1, wavelength)).toFixed(2)} keV
                   </span>
                 </div>
@@ -1109,25 +1305,39 @@ plt.show()
                 {/* Calibrated Reference Material Selector */}
                 <div ref={matMenuRef} className="relative">
                   <div className="flex justify-between items-center mb-1.5">
-                    <label className="text-[10px] font-bold text-slate-300">
+                    <label className={`text-[10px] font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Calibrated Reference Material
                     </label>
-                    <span className="text-[9px] font-mono text-emerald-400 tabular-nums">
+                    <span
+                      className={`text-[9px] font-mono tabular-nums ${
+                        dark ? 'text-emerald-400' : 'text-emerald-600'
+                      }`}
+                    >
                       E={youngsModulusGPa} GPa · ρ={materialDensityGcm3} g/cm³
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsMaterialMenuOpen(!isMaterialMenuOpen)}
-                    className="w-full px-3.5 py-2.5 bg-[#0A101C] hover:bg-[#0D1525] border border-slate-700/80 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer"
+                    className={`w-full px-3.5 py-2.5 border rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      dark
+                        ? 'bg-[#0A101C] hover:bg-[#0D1525] border-slate-700/80'
+                        : 'bg-white hover:bg-slate-50 border-slate-200'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">{selectedMaterial}</div>
-                      <div className="text-[9px] font-mono text-slate-400 truncate">
+                      <div className={`text-xs font-bold truncate ${dark ? 'text-white' : 'text-slate-900'}`}>
+                        {selectedMaterial}
+                      </div>
+                      <div className={`text-[9px] font-mono truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                         {MATERIAL_PRESETS.find(m => m.label === selectedMaterial)?.desc || 'Custom reflection dataset'}
                       </div>
                     </div>
-                    <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isMaterialMenuOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform ${
+                        dark ? 'text-slate-400' : 'text-slate-500'
+                      } ${isMaterialMenuOpen ? 'rotate-180' : ''}`}
+                    />
                   </button>
 
                   <AnimatePresence>
@@ -1136,7 +1346,11 @@ plt.show()
                         initial={{ opacity: 0, y: -4 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -4 }}
-                        className="absolute top-full mt-1.5 left-0 right-0 bg-[#070D18] border border-slate-700 rounded-xl shadow-2xl overflow-hidden z-50 py-1 max-h-64 overflow-y-auto custom-scrollbar"
+                        className={`absolute top-full mt-1.5 left-0 right-0 border rounded-xl shadow-2xl overflow-hidden z-50 py-1 max-h-64 overflow-y-auto custom-scrollbar ${
+                          dark
+                            ? 'bg-[#070D18] border-slate-700'
+                            : 'bg-white border-slate-200'
+                        }`}
                       >
                         {MATERIAL_PRESETS.map(preset => (
                           <button
@@ -1152,15 +1366,25 @@ plt.show()
                               setAdvisorReport(null);
                               setIsMaterialMenuOpen(false);
                             }}
-                            className={`w-full text-left px-3.5 py-2.5 hover:bg-pink-500/10 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                              selectedMaterial === preset.label ? 'bg-pink-500/15' : ''
+                            className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              selectedMaterial === preset.label
+                                ? dark ? 'bg-pink-500/15' : 'bg-pink-50'
+                                : dark ? 'hover:bg-pink-500/10' : 'hover:bg-slate-50'
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">{preset.label}</div>
-                              <div className="text-[9px] font-mono text-slate-400 truncate">{preset.desc}</div>
+                              <div className={`text-xs font-bold truncate ${dark ? 'text-white' : 'text-slate-900'}`}>
+                                {preset.label}
+                              </div>
+                              <div className={`text-[9px] font-mono truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                {preset.desc}
+                              </div>
                             </div>
-                            <span className="text-[9px] font-mono text-pink-300 shrink-0 tabular-nums">
+                            <span
+                              className={`text-[9px] font-mono shrink-0 tabular-nums ${
+                                dark ? 'text-pink-300' : 'text-pink-600'
+                              }`}
+                            >
                               {preset.youngsModulus} GPa
                             </span>
                           </button>
@@ -1170,9 +1394,9 @@ plt.show()
                   </AnimatePresence>
                 </div>
 
-                {/* AI Smart Synthesis Input (Clean, Zero Pseudo-Terminal Prefix) */}
+                {/* Phase Profile Synthesis Input */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-300 mb-1.5">
+                  <label className={`block text-[10px] font-bold mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                     Synthesize Phase Profile by Formula or Mineral Name
                   </label>
                   <div className="flex gap-2">
@@ -1181,14 +1405,22 @@ plt.show()
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="e.g. CeO2 Fluorite, BaTiO3, Fe3O4 Spinel"
-                      className="flex-1 px-3 py-2 bg-[#0A101C] text-white border border-slate-700/80 focus:border-pink-500/60 rounded-xl outline-none text-xs font-mono placeholder:text-slate-600"
+                      className={`flex-1 px-3 py-2 border rounded-xl outline-none text-xs font-mono ${
+                        dark
+                          ? 'bg-[#0A101C] text-white border-slate-700/80 focus:border-pink-500/60 placeholder:text-slate-600'
+                          : 'bg-white text-slate-900 border-slate-200 focus:border-pink-400 placeholder:text-slate-400'
+                      }`}
                       onKeyDown={(e) => e.key === 'Enter' && handleSmartLoad()}
                     />
                     <button
                       type="button"
                       onClick={handleSmartLoad}
                       disabled={isThinking || !searchQuery.trim()}
-                      className="px-3.5 py-2 bg-pink-500/15 hover:bg-pink-500/25 disabled:opacity-40 text-pink-300 font-mono text-xs font-bold rounded-lg border border-pink-500/30 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                      className={`px-3.5 py-2 disabled:opacity-40 font-mono text-xs font-bold rounded-lg border transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                        dark
+                          ? 'bg-pink-500/15 hover:bg-pink-500/25 text-pink-300 border-pink-500/30'
+                          : 'bg-pink-50 hover:bg-pink-100 text-pink-700 border-pink-200'
+                      }`}
                     >
                       {isThinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
                       <span>Synthesize</span>
@@ -1199,10 +1431,14 @@ plt.show()
                 {/* Source Wavelength & Anode Selector */}
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
-                    <label className="text-[10px] font-bold text-slate-300">
+                    <label className={`text-[10px] font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Source Wavelength ({lengthUnit})
                     </label>
-                    <span className="text-[10px] font-mono text-pink-400 font-bold tabular-nums">
+                    <span
+                      className={`text-[10px] font-mono font-bold tabular-nums ${
+                        dark ? 'text-pink-400' : 'text-pink-600'
+                      }`}
+                    >
                       λ = {wavelength.toFixed(4)} Å
                     </span>
                   </div>
@@ -1213,9 +1449,13 @@ plt.show()
                         step="0.0001"
                         value={String(wavelength) === 'NaN' ? '' : convertLength(wavelength, lengthUnit)}
                         onChange={(e) => setWavelength(convertToAngstrom(Number(e.target.value), lengthUnit))}
-                        className="w-full px-3.5 py-2 bg-[#0A101C] text-pink-300 border border-slate-700/80 focus:border-pink-500/60 rounded-xl outline-none font-mono tabular-nums text-xs font-bold"
+                        className={`w-full px-3.5 py-2 border rounded-xl outline-none font-mono tabular-nums text-xs font-bold ${
+                          dark
+                            ? 'bg-[#0A101C] text-pink-300 border-slate-700/80 focus:border-pink-500/60'
+                            : 'bg-white text-pink-700 border-slate-200 focus:border-pink-400'
+                        }`}
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500">
+                      <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono ${dark ? 'text-slate-500' : 'text-slate-400'}`}>
                         {lengthUnit}
                       </span>
                     </div>
@@ -1228,8 +1468,12 @@ plt.show()
                         onClick={() => setWavelength(val)}
                         className={`py-1.5 px-1 rounded-lg border text-[9px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap truncate ${
                           Math.abs(wavelength - val) < 1e-4
-                            ? 'bg-pink-500/20 border-pink-500/50 text-pink-300'
-                            : 'bg-[#0A101C] border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? dark
+                              ? 'bg-pink-500/20 border-pink-500/50 text-pink-300'
+                              : 'bg-pink-50 border-pink-300 text-pink-700'
+                            : dark
+                              ? 'bg-[#0A101C] border-slate-800 text-slate-400 hover:text-slate-200'
+                              : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {name.replace(' Kα', '').replace(' (avg)', '')}
@@ -1241,10 +1485,14 @@ plt.show()
                 {/* Stokes-Wilson Shape Constant K */}
                 <div ref={kMenuRef} className="relative">
                   <div className="flex justify-between items-center mb-1.5">
-                    <label className="text-[10px] font-bold text-slate-300">
+                    <label className={`text-[10px] font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Stokes-Wilson Shape Constant (K_β)
                     </label>
-                    <span className="text-[10px] font-mono text-pink-400 font-bold tabular-nums">
+                    <span
+                      className={`text-[10px] font-mono font-bold tabular-nums ${
+                        dark ? 'text-pink-400' : 'text-pink-600'
+                      }`}
+                    >
                       K = {constantK.toFixed(3)}
                     </span>
                   </div>
@@ -1252,10 +1500,18 @@ plt.show()
                     <button
                       type="button"
                       onClick={() => setIsKTypeMenuOpen(!isKTypeMenuOpen)}
-                      className="flex-1 px-3.5 py-2 bg-[#0A101C] text-pink-300 border border-slate-700/80 hover:border-pink-500/40 rounded-xl flex items-center justify-between text-xs font-mono cursor-pointer"
+                      className={`flex-1 px-3.5 py-2 border rounded-xl flex items-center justify-between text-xs font-mono cursor-pointer transition-colors ${
+                        dark
+                          ? 'bg-[#0A101C] text-pink-300 border-slate-700/80 hover:border-pink-500/40'
+                          : 'bg-white text-pink-700 border-slate-200 hover:border-pink-300'
+                      }`}
                     >
                       <span className="truncate">{selectedKType}</span>
-                      <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isKTypeMenuOpen ? 'rotate-180' : ''}`} />
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          dark ? 'text-slate-400' : 'text-slate-500'
+                        } ${isKTypeMenuOpen ? 'rotate-180' : ''}`}
+                      />
                     </button>
                     <input
                       type="number"
@@ -1265,7 +1521,11 @@ plt.show()
                         setConstantK(parseFloat(e.target.value) || 1.0);
                         setSelectedKType('Custom');
                       }}
-                      className="w-20 px-2.5 py-2 bg-[#0A101C] text-pink-300 border border-slate-700/80 rounded-xl font-mono tabular-nums text-xs font-bold text-center outline-none"
+                      className={`w-20 px-2.5 py-2 border rounded-xl font-mono tabular-nums text-xs font-bold text-center outline-none ${
+                        dark
+                          ? 'bg-[#0A101C] text-pink-300 border-slate-700/80'
+                          : 'bg-white text-pink-700 border-slate-200'
+                      }`}
                     />
                   </div>
                   <AnimatePresence>
@@ -1274,7 +1534,11 @@ plt.show()
                         initial={{ opacity: 0, y: -4 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -4 }}
-                        className="absolute top-full mt-1.5 left-0 right-0 bg-[#070D18] border border-slate-700 rounded-xl shadow-2xl overflow-hidden z-50 py-1 max-h-56 overflow-y-auto custom-scrollbar"
+                        className={`absolute top-full mt-1.5 left-0 right-0 border rounded-xl shadow-2xl overflow-hidden z-50 py-1 max-h-56 overflow-y-auto custom-scrollbar ${
+                          dark
+                            ? 'bg-[#070D18] border-slate-700'
+                            : 'bg-white border-slate-200'
+                        }`}
                       >
                         {K_FACTORS.map((k) => (
                           <button
@@ -1285,17 +1549,23 @@ plt.show()
                               setSelectedKType(k.label);
                               setIsKTypeMenuOpen(false);
                             }}
-                            className={`w-full text-left px-3 py-2 flex items-center justify-between hover:bg-pink-500/10 transition-colors cursor-pointer ${
-                              selectedKType === k.label ? 'bg-pink-500/15' : ''
+                            className={`w-full text-left px-3 py-2 flex items-center justify-between transition-colors cursor-pointer ${
+                              selectedKType === k.label
+                                ? dark ? 'bg-pink-500/15' : 'bg-pink-50'
+                                : dark ? 'hover:bg-pink-500/10' : 'hover:bg-slate-50'
                             }`}
                           >
                             <div className="min-w-0 pr-2">
-                              <div className="text-xs font-bold text-white truncate">
+                              <div className={`text-xs font-bold truncate ${dark ? 'text-white' : 'text-slate-900'}`}>
                                 {k.label} {k.value !== 0 && `(${k.value})`}
                               </div>
-                              <div className="text-[9px] font-mono text-slate-400 truncate">{k.desc}</div>
+                              <div className={`text-[9px] font-mono truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                {k.desc}
+                              </div>
                             </div>
-                            <span className="text-xs font-mono text-pink-300 shrink-0">{k.icon}</span>
+                            <span className={`text-xs font-mono shrink-0 ${dark ? 'text-pink-300' : 'text-pink-600'}`}>
+                              {k.icon}
+                            </span>
                           </button>
                         ))}
                       </motion.div>
@@ -1307,26 +1577,54 @@ plt.show()
 
             {/* STAGE 2: Instrumental Resolution Function & Live Caglioti Curve */}
             {(configSection === 'all' || configSection === 'optics') && (
-              <div className="bg-[#070D18] p-4 rounded-2xl border border-slate-800/90 space-y-3.5">
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                  <span className="text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-amber-400" />
+              <div
+                className={`p-4 rounded-xl border space-y-3.5 ${
+                  dark
+                    ? 'bg-[#070D18] border-slate-800/90'
+                    : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between border-b pb-2.5 ${
+                    dark ? 'border-white/5' : 'border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-2 ${
+                      dark ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    <Activity className={`w-3.5 h-3.5 ${dark ? 'text-amber-400' : 'text-amber-600'}`} />
                     02. Instrumental Resolution β_inst(2θ)
                   </span>
-                  <span className="text-[9px] font-mono text-amber-300 tabular-nums">
+                  <span
+                    className={`text-[9px] font-mono tabular-nums ${
+                      dark ? 'text-amber-300' : 'text-amber-700'
+                    }`}
+                  >
                     {instrumentalMode === 'constant' ? `β_inst = ${instBetaIB.toFixed(3)}°` : 'Caglioti(U,V,W)'}
                   </span>
                 </div>
 
                 {/* Mode Switcher */}
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#0A101C] rounded-xl border border-slate-800">
+                <div
+                  className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border ${
+                    dark
+                      ? 'bg-[#0A101C] border-slate-800'
+                      : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setInstrumentalMode('constant')}
-                    className={`py-1.5 px-2 rounded-lg text-[10px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`py-1.5 px-2 rounded-lg text-[10px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap border ${
                       instrumentalMode === 'constant'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? dark
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-white text-amber-700 border-amber-300 shadow-xs'
+                        : dark
+                          ? 'border-transparent text-slate-400 hover:text-slate-200'
+                          : 'border-transparent text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Constant β_inst
@@ -1334,10 +1632,14 @@ plt.show()
                   <button
                     type="button"
                     onClick={() => setInstrumentalMode('caglioti')}
-                    className={`py-1.5 px-2 rounded-lg text-[10px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`py-1.5 px-2 rounded-lg text-[10px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap border ${
                       instrumentalMode === 'caglioti'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? dark
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-white text-amber-700 border-amber-300 shadow-xs'
+                        : dark
+                          ? 'border-transparent text-slate-400 hover:text-slate-200'
+                          : 'border-transparent text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Caglioti Polynomial
@@ -1347,8 +1649,12 @@ plt.show()
                 {instrumentalMode === 'constant' ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[10px] font-mono">
-                      <span className="text-slate-400">Constant Instrumental Breadth</span>
-                      <span className="text-amber-300 font-bold tabular-nums">{instBetaIB.toFixed(3)}° 2θ</span>
+                      <span className={dark ? 'text-slate-400' : 'text-slate-600'}>
+                        Constant Instrumental Breadth
+                      </span>
+                      <span className={`font-bold tabular-nums ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                        {instBetaIB.toFixed(3)}° 2θ
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -1357,7 +1663,9 @@ plt.show()
                       step="0.005"
                       value={instBetaIB}
                       onChange={(e) => setInstBetaIB(parseFloat(e.target.value) || 0)}
-                      className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-amber-500 ${
+                        dark ? 'bg-slate-800' : 'bg-slate-200'
+                      }`}
                     />
                     <div className="grid grid-cols-5 gap-1.5">
                       {[
@@ -1373,8 +1681,12 @@ plt.show()
                           onClick={() => setInstBetaIB(p.val)}
                           className={`py-1 px-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap truncate ${
                             Math.abs(instBetaIB - p.val) < 1e-4
-                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                              : 'bg-[#0A101C] border-slate-800 text-slate-400 hover:text-slate-200'
+                              ? dark
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                : 'bg-amber-50 border-amber-300 text-amber-700'
+                              : dark
+                                ? 'bg-[#0A101C] border-slate-800 text-slate-400 hover:text-slate-200'
+                                : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           {p.label}
@@ -1383,8 +1695,14 @@ plt.show()
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-2.5 bg-[#0A101C] p-3 rounded-xl border border-slate-800">
-                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-400">
+                  <div
+                    className={`space-y-2.5 p-3 rounded-xl border ${
+                      dark
+                        ? 'bg-[#0A101C] border-slate-800'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className={`flex items-center justify-between text-[9px] font-mono ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                       <span>β_inst²(θ) = U·tan²θ + V·tanθ + W</span>
                     </div>
                     {/* 4 Calibrated Diffractometer Optics Presets */}
@@ -1410,8 +1728,12 @@ plt.show()
                             }}
                             className={`py-1 px-2 rounded-lg border text-[9px] font-mono font-bold text-left transition-colors cursor-pointer truncate ${
                               isMatch
-                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                                : 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                                ? dark
+                                  ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                  : 'bg-amber-50 border-amber-300 text-amber-700'
+                                : dark
+                                  ? 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             {opt.name}
@@ -1421,46 +1743,70 @@ plt.show()
                     </div>
                     <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
                       <div>
-                        <span className="text-[8.5px] text-slate-400 block mb-1">U (tan²θ)</span>
+                        <span className={`text-[8.5px] block mb-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          U (tan²θ)
+                        </span>
                         <input
                           type="number"
                           step="0.0005"
                           value={String(cagliotiU) === 'NaN' ? '' : cagliotiU}
                           onChange={(e) => setCagliotiU(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070D18] text-amber-300 text-xs border border-slate-700/80 rounded-lg text-center outline-none"
+                          className={`w-full px-2 py-1.5 text-xs border rounded-lg text-center outline-none ${
+                            dark
+                              ? 'bg-[#070D18] text-amber-300 border-slate-700/80'
+                              : 'bg-slate-50 text-amber-700 border-slate-200'
+                          }`}
                         />
                       </div>
                       <div>
-                        <span className="text-[8.5px] text-slate-400 block mb-1">V (tanθ)</span>
+                        <span className={`text-[8.5px] block mb-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          V (tanθ)
+                        </span>
                         <input
                           type="number"
                           step="0.0005"
                           value={String(cagliotiV) === 'NaN' ? '' : cagliotiV}
                           onChange={(e) => setCagliotiV(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070D18] text-amber-300 text-xs border border-slate-700/80 rounded-lg text-center outline-none"
+                          className={`w-full px-2 py-1.5 text-xs border rounded-lg text-center outline-none ${
+                            dark
+                              ? 'bg-[#070D18] text-amber-300 border-slate-700/80'
+                              : 'bg-slate-50 text-amber-700 border-slate-200'
+                          }`}
                         />
                       </div>
                       <div>
-                        <span className="text-[8.5px] text-slate-400 block mb-1">W (const)</span>
+                        <span className={`text-[8.5px] block mb-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          W (const)
+                        </span>
                         <input
                           type="number"
                           step="0.0005"
                           value={String(cagliotiW) === 'NaN' ? '' : cagliotiW}
                           onChange={(e) => setCagliotiW(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2 py-1.5 bg-[#070D18] text-amber-300 text-xs border border-slate-700/80 rounded-lg text-center outline-none"
+                          className={`w-full px-2 py-1.5 text-xs border rounded-lg text-center outline-none ${
+                            dark
+                              ? 'bg-[#070D18] text-amber-300 border-slate-700/80'
+                              : 'bg-slate-50 text-amber-700 border-slate-200'
+                          }`}
                         />
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Instrumental Voigt Shape Factor phi_inst Control (for Exact Component Deconvolution) */}
-                <div className="bg-[#0A101C] p-3 rounded-xl border border-slate-800 space-y-2 font-mono tabular-nums">
+                {/* Instrumental Voigt Shape Factor phi_inst Control */}
+                <div
+                  className={`p-3 rounded-xl border space-y-2 font-mono tabular-nums ${
+                    dark
+                      ? 'bg-[#0A101C] border-slate-800'
+                      : 'bg-white border-slate-200'
+                  }`}
+                >
                   <div className="flex items-center justify-between text-[9px]">
-                    <span className="text-slate-300 font-sans font-bold">
+                    <span className={`font-sans font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Instrumental Voigt Shape (φ_inst)
                     </span>
-                    <span className="text-amber-300 font-bold">
+                    <span className={`font-bold ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
                       φ_i = {instVoigtPhi.toFixed(3)}
                     </span>
                   </div>
@@ -1471,7 +1817,9 @@ plt.show()
                     step={0.005}
                     value={instVoigtPhi}
                     onChange={(e) => setInstVoigtPhi(parseFloat(e.target.value) || 0.8226)}
-                    className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                    className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-amber-500 ${
+                      dark ? 'bg-slate-800' : 'bg-slate-200'
+                    }`}
                   />
                   <div className="grid grid-cols-4 gap-1">
                     {[
@@ -1486,8 +1834,12 @@ plt.show()
                         onClick={() => setInstVoigtPhi(opt.val)}
                         className={`py-1 px-1 rounded border text-[8px] font-bold transition-colors cursor-pointer truncate ${
                           Math.abs(instVoigtPhi - opt.val) < 0.015
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                            : 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? dark
+                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                              : 'bg-amber-50 border-amber-300 text-amber-700'
+                            : dark
+                              ? 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {opt.label}
@@ -1496,7 +1848,7 @@ plt.show()
                   </div>
                 </div>
 
-                {/* Live SVG Instrumental Resolution vs Sample Breadth Sparkline */}
+                {/* Live SVG Instrumental Resolution vs Sample Breadth Optical Scope */}
                 {(() => {
                   const pts = result?.pointsExtended || [];
                   const maxBeta = Math.max(
@@ -1505,11 +1857,11 @@ plt.show()
                     instrumentalMode === 'constant' ? instBetaIB * 1.6 : 0.25
                   );
                   const w = 320;
-                  const h = 76;
-                  const padL = 28;
+                  const h = 80;
+                  const padL = 30;
                   const padR = 10;
                   const padT = 10;
-                  const padB = 16;
+                  const padB = 18;
                   const pw = w - padL - padR;
                   const ph = h - padT - padB;
                   const xOf = (tt: number) => padL + ((tt - 15) / 95) * pw;
@@ -1525,23 +1877,43 @@ plt.show()
                         : Math.sqrt(Math.max(0, cagliotiU * t * t + cagliotiV * t + cagliotiW));
                     instCurvePts.push(`${xOf(tt).toFixed(1)},${yOf(bInst).toFixed(1)}`);
                   }
+                  const instAreaPath = `M ${xOf(15).toFixed(1)} ${(padT + ph).toFixed(1)} L ${instCurvePts.join(' L ')} L ${xOf(110).toFixed(1)} ${(padT + ph).toFixed(1)} Z`;
 
                   return (
-                    <div className="bg-[#0A101C] rounded-xl border border-slate-800/90 p-2">
-                      <div className="flex items-center justify-between text-[8.5px] font-mono text-slate-400 mb-1 px-1">
+                    <div className="bg-[#060A13] rounded-xl border border-slate-800 p-2.5">
+                      <div className="flex items-center justify-between text-[8.5px] font-mono text-slate-400 mb-1 px-0.5">
                         <span>Resolution Curve vs Reflections (15°–110° 2θ)</span>
                         <span className="text-amber-300">-- β_inst(2θ)</span>
                       </div>
-                      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-18 overflow-visible">
-                        <line x1={padL} y1={padT + ph} x2={padL + pw} y2={padT + ph} stroke="rgba(255,255,255,0.12)" />
-                        <line x1={padL} y1={padT} x2={padL} y2={padT + ph} stroke="rgba(255,255,255,0.12)" />
-                        <text x={padL - 4} y={padT + 6} textAnchor="end" className="fill-slate-500 font-mono text-[7px]">
+                      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[78px] overflow-visible">
+                        <defs>
+                          <linearGradient id={`ibInstFloor-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.22" />
+                            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.02" />
+                          </linearGradient>
+                        </defs>
+                        {/* Horizontal reference gridlines */}
+                        {[0.25, 0.5, 0.75].map(frac => (
+                          <line
+                            key={frac}
+                            x1={padL}
+                            y1={padT + ph * frac}
+                            x2={padL + pw}
+                            y2={padT + ph * frac}
+                            stroke="rgba(148,163,184,0.12)"
+                            strokeDasharray="2 3"
+                          />
+                        ))}
+                        <line x1={padL} y1={padT + ph} x2={padL + pw} y2={padT + ph} stroke="rgba(148,163,184,0.28)" />
+                        <line x1={padL} y1={padT} x2={padL} y2={padT + ph} stroke="rgba(148,163,184,0.28)" />
+                        <text x={padL - 4} y={padT + 5} textAnchor="end" className="fill-slate-400 font-mono text-[7px]">
                           {maxBeta.toFixed(2)}°
                         </text>
                         <text x={padL - 4} y={padT + ph} textAnchor="end" className="fill-slate-500 font-mono text-[7px]">
                           0°
                         </text>
-                        {/* Instrumental resolution curve */}
+                        {/* Instrumental resolution shaded floor & curve */}
+                        <path d={instAreaPath} fill={`url(#ibInstFloor-${uid})`} />
                         <polyline
                           fill="none"
                           stroke="#f59e0b"
@@ -1557,15 +1929,15 @@ plt.show()
                           const cySamp = yOf(p.betaSampleDeg);
                           return (
                             <g key={idx} opacity={p.isExcluded ? 0.3 : 1}>
-                              <line x1={cx} y1={cyObs} x2={cx} y2={cySamp} stroke="rgba(34,211,238,0.4)" strokeWidth="1" />
-                              <circle cx={cx} cy={cyObs} r="2.6" fill="#f472b6" />
-                              <rect x={cx - 2} y={cySamp - 2} width="4" height="4" fill="#22d3ee" />
+                              <line x1={cx} y1={cyObs} x2={cx} y2={cySamp} stroke="rgba(34,211,238,0.45)" strokeWidth="1" />
+                              <circle cx={cx} cy={cyObs} r="2.7" fill="#f472b6" />
+                              <rect x={cx - 2} y={cySamp - 2} width="4" height="4" rx="0.8" fill="#22d3ee" />
                             </g>
                           );
                         })}
-                        <text x={padL} y={h - 2} className="fill-slate-500 font-mono text-[7px]">15°</text>
-                        <text x={padL + pw / 2} y={h - 2} textAnchor="middle" className="fill-slate-500 font-mono text-[7px]">60° 2θ</text>
-                        <text x={padL + pw} y={h - 2} textAnchor="end" className="fill-slate-500 font-mono text-[7px]">110°</text>
+                        <text x={padL} y={h - 3} className="fill-slate-400 font-mono text-[7px]">15°</text>
+                        <text x={padL + pw / 2} y={h - 3} textAnchor="middle" className="fill-slate-400 font-mono text-[7px]">60° 2θ</text>
+                        <text x={padL + pw} y={h - 3} textAnchor="end" className="fill-slate-400 font-mono text-[7px]">110°</text>
                       </svg>
                     </div>
                   );
@@ -1575,23 +1947,41 @@ plt.show()
 
             {/* STAGE 3: Deconvolution Law & 7-Model Separation Solver with Live Telemetry */}
             {(configSection === 'all' || configSection === 'models') && (
-              <div className="bg-[#070D18] p-4 rounded-2xl border border-slate-800/90 space-y-5">
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                  <span className="text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <Layers className="w-3.5 h-3.5 text-pink-400" />
+              <div
+                className={`p-4 rounded-xl border space-y-5 ${
+                  dark
+                    ? 'bg-[#070D18] border-slate-800/90'
+                    : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between border-b pb-2.5 ${
+                    dark ? 'border-white/5' : 'border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-2 ${
+                      dark ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    <Layers className={`w-3.5 h-3.5 ${dark ? 'text-pink-400' : 'text-pink-600'}`} />
                     03. Deconvolution &amp; 7-Model Solver
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     {result?.pointsExtended && result.pointsExtended.some(p => Math.abs(p.studentizedResidual || 0) > 1.8 && !p.isExcluded) && (
                       <button
                         type="button"
                         onClick={handleAutoPruneOutliers}
-                        className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[8.5px] font-mono font-bold text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                        className={`px-2 py-0.5 rounded border text-[8.5px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          dark
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                            : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100'
+                        }`}
                       >
                         Prune Outliers
                       </button>
                     )}
-                    <span className="text-[8.5px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-black/40 border border-white/5">
+                    <span className={`text-[8.5px] font-mono tabular-nums ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                       {decouplingMethod.toUpperCase()} · {separationMethod.toUpperCase()}
                     </span>
                   </div>
@@ -1693,24 +2083,32 @@ plt.show()
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <label className="block text-[10px] font-black text-slate-200 uppercase tracking-wider">
+                          <label
+                            className={`block text-[10px] font-black uppercase tracking-wider ${
+                              dark ? 'text-slate-200' : 'text-slate-800'
+                            }`}
+                          >
                             1. Instrumental Broadening Subtraction Law
                           </label>
-                          <span className="text-[9px] font-mono text-slate-400">
+                          <span className={`text-[9px] font-mono ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                             Deconvolves diffractometer optics β_inst(2θ) from observed Area/I_max
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => setDecouplingMethod(recommendedLaw)}
-                          className={`px-2 py-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer shrink-0 ${
+                          className={`px-2 py-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                             decouplingMethod === recommendedLaw
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30 text-cyan-300'
+                              ? dark
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                              : dark
+                                ? 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30 text-cyan-300'
+                                : 'bg-cyan-50 hover:bg-cyan-100 border-cyan-200 text-cyan-700'
                           }`}
                           title={`Select optimal subtraction law for current Voigt shape factor φ = ${voigtShapePhi.toFixed(2)}`}
                         >
-                          {decouplingMethod === recommendedLaw ? `● Matched φ=${voigtShapePhi.toFixed(2)}` : `Auto-Match φ=${voigtShapePhi.toFixed(2)}`}
+                          {decouplingMethod === recommendedLaw ? `Matched φ=${voigtShapePhi.toFixed(2)}` : `Auto-Match φ=${voigtShapePhi.toFixed(2)}`}
                         </button>
                       </div>
 
@@ -1728,59 +2126,77 @@ plt.show()
                               onClick={() => setDecouplingMethod(law.id)}
                               className={`p-3 rounded-xl text-left transition-all border cursor-pointer flex flex-col justify-between font-mono tabular-nums ${
                                 isSelected
-                                  ? 'bg-pink-500/15 border-pink-500/60 text-white shadow-[0_0_20px_rgba(244,114,182,0.12)]'
-                                  : 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                  ? dark
+                                    ? 'bg-pink-500/15 border-pink-500/60 text-white'
+                                    : 'bg-pink-50/90 border-pink-400 text-slate-900'
+                                  : dark
+                                    ? 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                               }`}
                             >
                               <div>
-                                {/* Card Top Row: Badge + Profile Tag */}
+                                {/* Card Top Row: Code + Profile Tag (unboxed metadata) */}
                                 <div className="flex items-center justify-between gap-1.5 mb-1">
-                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                                    isSelected
-                                      ? 'bg-pink-500/25 border-pink-400/50 text-pink-200'
-                                      : 'bg-black/40 border-white/5 text-slate-400'
-                                  }`}>
+                                  <span
+                                    className={`text-[9px] font-bold tracking-wider ${
+                                      isSelected
+                                        ? dark ? 'text-pink-300' : 'text-pink-700'
+                                        : dark ? 'text-slate-400' : 'text-slate-500'
+                                    }`}
+                                  >
                                     {law.code}
-                                  </span>
-                                  <div className="flex items-center gap-1">
                                     {isRec && (
-                                      <span className="text-[7.5px] px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
-                                        OPT φ
+                                      <span className={`ml-1.5 ${dark ? 'text-emerald-400' : 'text-emerald-600'}`}>
+                                        · OPT φ
                                       </span>
                                     )}
-                                    <span className="text-[8px] text-slate-400">{law.profileTag}</span>
-                                  </div>
+                                  </span>
+                                  <span className={`text-[8px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                    {law.profileTag}
+                                  </span>
                                 </div>
 
                                 {/* Title + Explicit Formula */}
-                                <div className="text-[10.5px] font-sans font-bold text-white leading-tight mt-1">
+                                <div
+                                  className={`text-[10.5px] font-sans font-bold leading-tight mt-0.5 ${
+                                    dark ? 'text-white' : 'text-slate-900'
+                                  }`}
+                                >
                                   {law.label}
                                 </div>
-                                <div className={`text-[9px] font-mono mt-1 px-2 py-1 rounded bg-black/40 border ${
-                                  isSelected ? 'border-pink-500/30 text-pink-300' : 'border-white/5 text-slate-300'
-                                }`}>
+                                <div
+                                  className={`text-[9px] font-mono mt-1.5 px-2 py-1 rounded border ${
+                                    isSelected
+                                      ? dark
+                                        ? 'bg-black/40 border-pink-500/30 text-pink-300'
+                                        : 'bg-white border-pink-200 text-pink-700'
+                                      : dark
+                                        ? 'bg-black/40 border-white/5 text-slate-300'
+                                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                                  }`}
+                                >
                                   {law.eq}
                                 </div>
                               </div>
 
                               {/* Live Sample vs Instrumental Broadening Split Bar */}
-                              <div className="mt-2.5 pt-2 border-t border-white/5">
+                              <div className={`mt-2.5 pt-2 border-t ${dark ? 'border-white/5' : 'border-slate-200/80'}`}>
                                 <div className="flex items-center justify-between text-[8px] mb-1">
-                                  <span className="text-cyan-300 font-bold">
+                                  <span className={`font-bold ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
                                     ⟨β_s⟩ = {preview.meanSampleDeg > 0 ? `${preview.meanSampleDeg.toFixed(3)}°` : '—'}
                                   </span>
-                                  <span className="text-slate-400">
-                                    {preview.retentionPct.toFixed(0)}% sample / {instPct.toFixed(0)}% inst
+                                  <span className={dark ? 'text-slate-400' : 'text-slate-500'}>
+                                    {preview.retentionPct.toFixed(0)}% / {instPct.toFixed(0)}%
                                   </span>
                                 </div>
-                                <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden flex">
+                                <div className={`w-full h-1.5 rounded-full overflow-hidden flex ${dark ? 'bg-slate-900' : 'bg-slate-200'}`}>
                                   <div
-                                    className="h-full bg-cyan-400 transition-all duration-300"
+                                    className="h-full bg-cyan-500 transition-all duration-300"
                                     style={{ width: `${preview.retentionPct}%` }}
                                     title={`Sample broadening fraction: ${preview.retentionPct.toFixed(1)}%`}
                                   />
                                   <div
-                                    className="h-full bg-amber-400/80 transition-all duration-300"
+                                    className="h-full bg-amber-400/90 transition-all duration-300"
                                     style={{ width: `${instPct}%` }}
                                     title={`Subtracted instrumental fraction: ${instPct.toFixed(1)}%`}
                                   />
@@ -1792,9 +2208,15 @@ plt.show()
                       </div>
 
                       {/* Active Subtraction Law Diagnostic Note */}
-                      <div className="px-3 py-2 rounded-xl bg-[#0A101C] border border-slate-800/80 flex items-center justify-between gap-2 text-[9px] font-mono text-slate-400">
+                      <div
+                        className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[9px] font-mono ${
+                          dark
+                            ? 'bg-[#0A101C] border-slate-800/80 text-slate-400'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
                         <span className="leading-relaxed">
-                          <strong className="text-pink-300">{activeLawObj.code}:</strong> {activeLawObj.regimeDesc}
+                          <strong className={dark ? 'text-pink-300' : 'text-pink-700'}>{activeLawObj.code}:</strong> {activeLawObj.regimeDesc}
                         </span>
                       </div>
                     </div>
@@ -1915,13 +2337,17 @@ plt.show()
                   const activeFormalism = formalisms.find(f => f.id === separationMethod) || formalisms[0];
 
                   return (
-                    <div className="space-y-2.5 pt-2 border-t border-white/5">
+                    <div className={`space-y-2.5 pt-2 border-t ${dark ? 'border-white/5' : 'border-slate-200'}`}>
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <label className="block text-[10px] font-black text-slate-200 uppercase tracking-wider">
+                          <label
+                            className={`block text-[10px] font-black uppercase tracking-wider ${
+                              dark ? 'text-slate-200' : 'text-slate-800'
+                            }`}
+                          >
                             2. Multi-Reflection Separation Formalism
                           </label>
-                          <span className="text-[9px] font-mono text-slate-400">
+                          <span className={`text-[9px] font-mono ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                             Simultaneous 7-model KKT-NNLS regression with live D_v, ε, and R² ranking
                           </span>
                         </div>
@@ -1930,10 +2356,10 @@ plt.show()
                             <button
                               type="button"
                               onClick={() => setSeparationMethod(bestMethodKey)}
-                              className={`px-2 py-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer ${
-                                separationMethod === bestMethodKey
-                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
+                              className={`px-2 py-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                dark
+                                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-700'
                               }`}
                               title="Select formalism with highest statistical goodness-of-fit R²"
                             >
@@ -1943,14 +2369,18 @@ plt.show()
                           <button
                             type="button"
                             onClick={() => setActiveChartTab('modelMatrix')}
-                            className="px-2 py-1 rounded-lg bg-white/5 hover:bg-pink-500/15 border border-white/10 hover:border-pink-500/30 text-[8.5px] font-mono font-bold text-pink-300 transition-colors cursor-pointer"
+                            className={`px-2 py-1 rounded-lg border text-[8.5px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                              dark
+                                ? 'bg-white/5 hover:bg-pink-500/15 border-white/10 hover:border-pink-500/30 text-pink-300'
+                                : 'bg-white hover:bg-pink-50 border-slate-200 hover:border-pink-300 text-pink-700'
+                            }`}
                           >
                             Matrix →
                           </button>
                         </div>
                       </div>
 
-                      {/* 6 Formalism Cards Grid */}
+                      {/* 7 Formalism Cards Grid */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {formalisms.map(f => {
                           const comp = (result?.modelComparisons || []).find(
@@ -1967,31 +2397,37 @@ plt.show()
                               onClick={() => setSeparationMethod(f.id)}
                               className={`p-3 rounded-xl text-left transition-all border cursor-pointer flex flex-col justify-between font-mono tabular-nums ${
                                 isSelected
-                                  ? 'bg-pink-500/15 border-pink-500/60 text-white shadow-[0_0_20px_rgba(244,114,182,0.12)]'
-                                  : 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                  ? dark
+                                    ? 'bg-pink-500/15 border-pink-500/60 text-white'
+                                    : 'bg-pink-50/90 border-pink-400 text-slate-900'
+                                  : dark
+                                    ? 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                               }`}
                             >
                               <div>
-                                {/* Header Row: Code + Best Fit / R² Badge */}
+                                {/* Header Row: Code + Domain + R² (unboxed metadata) */}
                                 <div className="flex items-center justify-between gap-1 mb-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                                      isSelected
-                                        ? 'bg-pink-500/25 border-pink-400/50 text-pink-200'
-                                        : 'bg-black/40 border-white/5 text-slate-300'
-                                    }`}>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`text-[9px] font-bold tracking-wider ${
+                                        isSelected
+                                          ? dark ? 'text-pink-300' : 'text-pink-700'
+                                          : dark ? 'text-slate-300' : 'text-slate-700'
+                                      }`}
+                                    >
                                       {f.code}
                                     </span>
-                                    <span className="text-[8px] text-slate-400 truncate">
-                                      {f.domainTag}
+                                    <span className={`text-[8px] truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                      · {f.domainTag}
                                     </span>
                                   </div>
                                   {comp && (
                                     <span
-                                      className={`text-[8.5px] font-bold shrink-0 px-1.5 py-0.5 rounded ${
+                                      className={`text-[8.5px] font-bold shrink-0 ${
                                         comp.isBestFit
-                                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                          : 'text-slate-400'
+                                          ? dark ? 'text-emerald-400' : 'text-emerald-600'
+                                          : dark ? 'text-slate-400' : 'text-slate-500'
                                       }`}
                                     >
                                       {comp.isBestFit ? '★ ' : ''}R²={comp.rSquared.toFixed(3)}
@@ -2000,28 +2436,38 @@ plt.show()
                                 </div>
 
                                 {/* Model Title & Linear Coordinates */}
-                                <div className="text-[10.5px] font-sans font-bold text-white leading-tight mt-0.5">
+                                <div
+                                  className={`text-[10.5px] font-sans font-bold leading-tight mt-0.5 ${
+                                    dark ? 'text-white' : 'text-slate-900'
+                                  }`}
+                                >
                                   {f.title}
                                 </div>
-                                <div className="text-[8px] text-slate-400 mt-1 px-1.5 py-0.5 rounded bg-black/40 border border-white/5 truncate">
+                                <div
+                                  className={`text-[8px] mt-1 px-1.5 py-0.5 rounded border truncate ${
+                                    dark
+                                      ? 'bg-black/40 border-white/5 text-slate-400'
+                                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                                  }`}
+                                >
                                   Y: {f.yAxis} · X: {f.xAxis}
                                 </div>
                               </div>
 
-                              {/* Live Extracted D_v & Strain Telemetry + R² Bar */}
-                              <div className="mt-2.5 pt-2 border-t border-white/5 space-y-1.5">
+                              {/* Live Extracted D_v & Strain + R² Bar */}
+                              <div className={`mt-2.5 pt-2 border-t space-y-1.5 ${dark ? 'border-white/5' : 'border-slate-200/80'}`}>
                                 <div className="flex items-center justify-between text-[8.5px]">
-                                  <span className="text-emerald-300 font-bold">
+                                  <span className={`font-bold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                                     Dv = {comp && comp.sizeNm > 0 ? `${comp.sizeNm < 100 ? comp.sizeNm.toFixed(1) : comp.sizeNm.toFixed(0)} nm` : '—'}
                                   </span>
-                                  <span className="text-cyan-300 font-bold">
+                                  <span className={`font-bold ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
                                     ε = {comp ? `${(comp.strainPercent / 100 * 1000).toFixed(2)}×10⁻³` : '—'}
                                   </span>
                                 </div>
-                                <div className="w-full h-1 rounded-full bg-slate-900 overflow-hidden">
+                                <div className={`w-full h-1 rounded-full overflow-hidden ${dark ? 'bg-slate-900' : 'bg-slate-200'}`}>
                                   <div
                                     className={`h-full transition-all duration-300 ${
-                                      comp?.isBestFit ? 'bg-emerald-400' : isSelected ? 'bg-pink-400' : 'bg-slate-600'
+                                      comp?.isBestFit ? 'bg-emerald-500' : isSelected ? 'bg-pink-500' : dark ? 'bg-slate-600' : 'bg-slate-400'
                                     }`}
                                     style={{ width: `${r2Pct}%` }}
                                   />
@@ -2033,44 +2479,71 @@ plt.show()
                       </div>
 
                       {/* Active Formalism Linear Operator Mapping Inspector */}
-                      <div className="p-3 rounded-xl bg-[#0A101C] border border-slate-800/90 space-y-2 font-mono tabular-nums">
-                        <div className="flex items-center justify-between text-[9px] border-b border-white/5 pb-1.5">
-                          <span className="text-white font-bold uppercase">
-                            Active Solver Mapping: <span className="text-pink-300">{activeFormalism.title}</span>
+                      <div
+                        className={`p-3 rounded-xl border space-y-2 font-mono tabular-nums ${
+                          dark
+                            ? 'bg-[#0A101C] border-slate-800/90'
+                            : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div
+                          className={`flex items-center justify-between text-[9px] border-b pb-1.5 ${
+                            dark ? 'border-white/5' : 'border-slate-200'
+                          }`}
+                        >
+                          <span className={`font-bold uppercase ${dark ? 'text-white' : 'text-slate-900'}`}>
+                            Active Mapping:{' '}
+                            <span className={dark ? 'text-pink-300' : 'text-pink-600'}>{activeFormalism.title}</span>
                           </span>
-                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold border ${
-                            activeFormalism.sizeFrom === 'SLOPE'
-                              ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                          }`}>
+                          <span
+                            className={`text-[8.5px] font-bold ${
+                              activeFormalism.sizeFrom === 'SLOPE'
+                                ? dark ? 'text-cyan-400' : 'text-cyan-700'
+                                : dark ? 'text-emerald-400' : 'text-emerald-700'
+                            }`}
+                          >
                             D_v from {activeFormalism.sizeFrom}
                           </span>
                         </div>
                         <div className="grid grid-cols-3 gap-1.5 text-[8.5px]">
-                          <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              dark ? 'bg-black/40 border-white/5' : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
                             <span className="text-slate-500 block uppercase text-[7.5px]">Slope (m)</span>
-                            <span className="text-cyan-300 font-bold block truncate mt-0.5">
+                            <span className={`font-bold block truncate mt-0.5 ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
                               {activeFormalism.slopeMeaning}
                             </span>
-                            <span className="text-slate-400 block mt-0.5 truncate">
+                            <span className={`block mt-0.5 truncate ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                               {result ? result.regression.slope.toExponential(2) : '—'}
                             </span>
                           </div>
-                          <div className="p-2 rounded-lg bg-black/40 border border-white/5">
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              dark ? 'bg-black/40 border-white/5' : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
                             <span className="text-slate-500 block uppercase text-[7.5px]">Intercept (c)</span>
-                            <span className="text-emerald-300 font-bold block truncate mt-0.5">
+                            <span className={`font-bold block truncate mt-0.5 ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                               {activeFormalism.interceptMeaning}
                             </span>
-                            <span className="text-slate-400 block mt-0.5 truncate">
+                            <span className={`block mt-0.5 truncate ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                               {result ? result.regression.intercept.toExponential(2) : '—'}
                             </span>
                           </div>
-                          <div className="p-2 rounded-lg bg-black/40 border border-purple-500/25">
-                            <span className="text-purple-400 block uppercase text-[7.5px] font-bold">Fit R²</span>
-                            <span className="text-white font-bold block truncate mt-0.5">
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              dark ? 'bg-black/40 border-purple-500/25' : 'bg-purple-50/70 border-purple-200'
+                            }`}
+                          >
+                            <span className={`block uppercase text-[7.5px] font-bold ${dark ? 'text-purple-400' : 'text-purple-700'}`}>
+                              Fit R²
+                            </span>
+                            <span className={`font-bold block truncate mt-0.5 ${dark ? 'text-white' : 'text-slate-900'}`}>
                               {result ? result.regression.rSquared.toFixed(4) : '—'}
                             </span>
-                            <span className="text-slate-400 block mt-0.5 truncate">
+                            <span className={`block mt-0.5 truncate ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                               Adj {result?.regression.adjustedRSquared !== undefined ? result.regression.adjustedRSquared.toFixed(3) : '—'}
                             </span>
                           </div>
@@ -2124,27 +2597,35 @@ plt.show()
                         const hwComp = (result?.modelComparisons || []).find(m => m.modelName === 'Halder-Wagner');
 
                         return (
-                          <div className="space-y-2.5 pt-3 border-t border-white/5 font-mono tabular-nums">
+                          <div className={`space-y-2.5 pt-3 border-t font-mono tabular-nums ${dark ? 'border-white/5' : 'border-slate-200'}`}>
                             <div className="flex items-center justify-between gap-2">
                               <div>
-                                <label className="block text-[10px] font-sans font-black text-slate-200 uppercase tracking-wider">
+                                <label
+                                  className={`block text-[10px] font-sans font-black uppercase tracking-wider ${
+                                    dark ? 'text-slate-200' : 'text-slate-800'
+                                  }`}
+                                >
                                   3. Regression Estimator &amp; Weighting
                                 </label>
-                                <span className="text-[9px] text-slate-400">
+                                <span className={`text-[9px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                                   Controls how reflection variance and Voigt curvature are solved
                                 </span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => setRegressionMethod('exact_voigt_nls')}
-                                className={`px-2 py-1 rounded-lg border text-[8.5px] font-bold transition-colors cursor-pointer shrink-0 ${
+                                className={`px-2 py-1 rounded-lg border text-[8.5px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                                   regressionMethod === 'exact_voigt_nls'
-                                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                                    : 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30 text-cyan-300'
+                                    ? dark
+                                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                      : 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                                    : dark
+                                      ? 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30 text-cyan-300'
+                                      : 'bg-cyan-50 hover:bg-cyan-100 border-cyan-200 text-cyan-700'
                                 }`}
                                 title="Switch to direct Exact Langford–Faddeeva Voigt Nonlinear Least Squares"
                               >
-                                {regressionMethod === 'exact_voigt_nls' ? '● Exact Voigt Active' : 'Use Exact Voigt'}
+                                {regressionMethod === 'exact_voigt_nls' ? 'Exact Voigt Active' : 'Use Exact Voigt'}
                               </button>
                             </div>
 
@@ -2158,27 +2639,39 @@ plt.show()
                                     onClick={() => setRegressionMethod(est.id)}
                                     className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
                                       isSel
-                                        ? 'bg-pink-500/15 border-pink-500/60 text-white'
-                                        : 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                        ? dark
+                                          ? 'bg-pink-500/15 border-pink-500/60 text-white'
+                                          : 'bg-pink-50/90 border-pink-400 text-slate-900'
+                                        : dark
+                                          ? 'bg-[#0A101C] border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                          : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                                     }`}
                                   >
                                     <div className="flex items-center justify-between gap-1 mb-1">
-                                      <span className={`text-[8.5px] font-bold px-1.5 py-0.5 rounded border ${
-                                        isSel
-                                          ? 'bg-pink-500/25 border-pink-400/50 text-pink-200'
-                                          : 'bg-black/40 border-white/5 text-slate-300'
-                                      }`}>
+                                      <span
+                                        className={`text-[8.5px] font-bold tracking-wider ${
+                                          isSel
+                                            ? dark ? 'text-pink-300' : 'text-pink-700'
+                                            : dark ? 'text-slate-300' : 'text-slate-700'
+                                        }`}
+                                      >
                                         {est.code}
                                       </span>
-                                      <span className={`text-[7.5px] font-bold px-1 py-0.5 rounded ${
-                                        est.id === 'exact_voigt_nls'
-                                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                          : 'text-slate-500'
-                                      }`}>
+                                      <span
+                                        className={`text-[7.5px] font-bold ${
+                                          est.id === 'exact_voigt_nls'
+                                            ? dark ? 'text-emerald-400' : 'text-emerald-600'
+                                            : dark ? 'text-slate-500' : 'text-slate-500'
+                                        }`}
+                                      >
                                         {est.tag}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] font-sans font-bold text-white leading-tight">
+                                    <div
+                                      className={`text-[10px] font-sans font-bold leading-tight ${
+                                        dark ? 'text-white' : 'text-slate-900'
+                                      }`}
+                                    >
                                       {est.label}
                                     </div>
                                   </button>
@@ -2187,32 +2680,50 @@ plt.show()
                             </div>
 
                             {/* Active Estimator Explanation + Live Exact Voigt Parity & Convention Breakdown */}
-                            <div className="p-3 rounded-xl bg-[#0A101C] border border-slate-800/90 space-y-2.5 text-[8.5px]">
-                              <p className="text-slate-400 leading-relaxed">
-                                <strong className="text-pink-300">{activeEst.code}:</strong> {activeEst.desc}
+                            <div
+                              className={`p-3 rounded-xl border space-y-2.5 text-[8.5px] ${
+                                dark
+                                  ? 'bg-[#0A101C] border-slate-800/90'
+                                  : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              <p className={`leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                                <strong className={dark ? 'text-pink-300' : 'text-pink-700'}>{activeEst.code}:</strong> {activeEst.desc}
                               </p>
 
                               {voigtBm && result && (
-                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
-                                  <div className="p-2 rounded-lg bg-black/40 border border-emerald-500/25">
-                                    <span className="text-[7.5px] text-emerald-400 uppercase font-bold block">
+                                <div className={`grid grid-cols-2 gap-2 pt-2 border-t ${dark ? 'border-white/5' : 'border-slate-200'}`}>
+                                  <div
+                                    className={`p-2 rounded-lg border ${
+                                      dark
+                                        ? 'bg-black/40 border-emerald-500/25'
+                                        : 'bg-emerald-50/70 border-emerald-200'
+                                    }`}
+                                  >
+                                    <span className={`text-[7.5px] uppercase font-bold block ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                                       Exact Voigt NLS Truth
                                     </span>
-                                    <div className="text-[10px] font-bold text-white mt-0.5">
+                                    <div className={`text-[10px] font-bold mt-0.5 ${dark ? 'text-white' : 'text-slate-900'}`}>
                                       Dv = {voigtBm.sizeNm.toFixed(1)} nm · ε = {(voigtBm.strainPercent * 10).toFixed(2)}×10⁻³
                                     </div>
-                                    <div className="text-[7.5px] text-slate-400 mt-0.5">
+                                    <div className={`text-[7.5px] mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                                       R²(β) = {voigtBm.rSquaredBeta.toFixed(4)} · LM {voigtBm.iterations} it
                                     </div>
                                   </div>
-                                  <div className="p-2 rounded-lg bg-black/40 border border-cyan-500/25">
-                                    <span className="text-[7.5px] text-cyan-400 uppercase font-bold block">
+                                  <div
+                                    className={`p-2 rounded-lg border ${
+                                      dark
+                                        ? 'bg-black/40 border-cyan-500/25'
+                                        : 'bg-cyan-50/70 border-cyan-200'
+                                    }`}
+                                  >
+                                    <span className={`text-[7.5px] uppercase font-bold block ${dark ? 'text-cyan-400' : 'text-cyan-700'}`}>
                                       Size &amp; Strain Conventions
                                     </span>
-                                    <div className="text-[9.5px] font-bold text-white mt-0.5">
+                                    <div className={`text-[9.5px] font-bold mt-0.5 ${dark ? 'text-white' : 'text-slate-900'}`}>
                                       D_sph = {result.meanSphericalDiameterNm?.toFixed(1)} nm (4/3·Dv)
                                     </div>
-                                    <div className="text-[7.5px] text-slate-400 mt-0.5">
+                                    <div className={`text-[7.5px] mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
                                       RMS={((result.rmsStrainPercent || 0) * 10).toFixed(2)} · 2ε={((result.halderWagnerStrain2EpsPercent || 0) * 10).toFixed(2)}×10⁻³
                                     </div>
                                   </div>
@@ -2220,34 +2731,58 @@ plt.show()
                               )}
 
                               {udmComp && hwComp && voigtBm && (
-                                <div className="pt-2 border-t border-white/5 text-[8px] text-slate-400 space-y-1">
-                                  <div className="flex items-center justify-between text-slate-300 font-bold">
+                                <div className={`pt-2 border-t text-[8px] space-y-1 ${dark ? 'border-white/5 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                                  <div className={`flex items-center justify-between font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                                     <span>Physics Parity (Cauchy vs Voigt vs Parabolic)</span>
                                     {result?.regression.weightedEffectiveN !== undefined && (
-                                      <span className="text-purple-300">
+                                      <span className={dark ? 'text-purple-300' : 'text-purple-700'}>
                                         N_eff={result.regression.weightedEffectiveN.toFixed(1)}
                                         {result.regression.downweightedOutlierCount ? ` · ${result.regression.downweightedOutlierCount} Huber↓` : ''}
                                       </span>
                                     )}
                                   </div>
                                   <div className="grid grid-cols-3 gap-1.5 text-[7.5px]">
-                                    <div className="px-1.5 py-1 rounded bg-black/30 border border-white/5">
+                                    <div
+                                      className={`px-1.5 py-1 rounded border ${
+                                        dark ? 'bg-black/30 border-white/5' : 'bg-slate-50 border-slate-200'
+                                      }`}
+                                    >
                                       <span className="text-slate-500 block">UDM (Cauchy)</span>
-                                      <span className="text-slate-200 block">{udmComp.sizeNm.toFixed(1)} nm / {(udmComp.strainPercent * 10).toFixed(2)}</span>
-                                      <span className="text-purple-300/90 block">R²={udmComp.rSquared.toFixed(4)}</span>
+                                      <span className={`block ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                                        {udmComp.sizeNm.toFixed(1)} nm / {(udmComp.strainPercent * 10).toFixed(2)}
+                                      </span>
+                                      <span className={`block ${dark ? 'text-purple-300/90' : 'text-purple-700'}`}>
+                                        R²={udmComp.rSquared.toFixed(4)}
+                                      </span>
                                     </div>
-                                    <div className="px-1.5 py-1 rounded bg-black/30 border border-emerald-500/20">
-                                      <span className="text-emerald-400 block">Exact Voigt</span>
-                                      <span className="text-white font-bold block">{voigtBm.sizeNm.toFixed(1)} nm / {(voigtBm.strainPercent * 10).toFixed(2)}</span>
-                                      <span className="text-emerald-300 block">R²={voigtBm.rSquaredBeta.toFixed(4)}</span>
+                                    <div
+                                      className={`px-1.5 py-1 rounded border ${
+                                        dark ? 'bg-black/30 border-emerald-500/25' : 'bg-emerald-50/70 border-emerald-200'
+                                      }`}
+                                    >
+                                      <span className={`block ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>Exact Voigt</span>
+                                      <span className={`font-bold block ${dark ? 'text-white' : 'text-slate-900'}`}>
+                                        {voigtBm.sizeNm.toFixed(1)} nm / {(voigtBm.strainPercent * 10).toFixed(2)}
+                                      </span>
+                                      <span className={`block ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                                        R²={voigtBm.rSquaredBeta.toFixed(4)}
+                                      </span>
                                     </div>
-                                    <div className="px-1.5 py-1 rounded bg-black/30 border border-white/5">
+                                    <div
+                                      className={`px-1.5 py-1 rounded border ${
+                                        dark ? 'bg-black/30 border-white/5' : 'bg-slate-50 border-slate-200'
+                                      }`}
+                                    >
                                       <span className="text-slate-500 block">H–W (Parabolic)</span>
-                                      <span className="text-slate-200 block">{hwComp.sizeNm.toFixed(1)} nm / {(hwComp.strainPercent * 10).toFixed(2)}</span>
-                                      <span className="text-purple-300/90 block">R²={hwComp.rSquared.toFixed(4)}</span>
+                                      <span className={`block ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                                        {hwComp.sizeNm.toFixed(1)} nm / {(hwComp.strainPercent * 10).toFixed(2)}
+                                      </span>
+                                      <span className={`block ${dark ? 'text-purple-300/90' : 'text-purple-700'}`}>
+                                        R²={hwComp.rSquared.toFixed(4)}
+                                      </span>
                                     </div>
                                   </div>
-                                  <p className="text-[7.5px] text-slate-500 leading-snug pt-0.5">
+                                  <p className={`text-[7.5px] leading-snug pt-0.5 ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
                                     Note: Linear UDM assumes Cauchy–Cauchy additivity (underestimates ε on Voigt peaks), Halder–Wagner approximates β²≈β_Cβ+β_G², and Exact Voigt NLS solves β_s=β_G/erfcx(k) directly without linearization bias.
                                   </p>
                                 </div>
@@ -2264,21 +2799,41 @@ plt.show()
 
             {/* STAGE 4: Continuum Elasticity, Density & Dislocation Physics */}
             {(configSection === 'all' || configSection === 'continuum') && (
-              <div className="bg-[#070D18] p-4 rounded-2xl border border-slate-800/90 space-y-3.5 font-mono tabular-nums">
-                <div className="flex items-center justify-between border-b border-white/5 pb-2.5 font-sans">
-                  <span className="text-[10px] font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+              <div
+                className={`p-4 rounded-xl border space-y-3.5 font-mono tabular-nums ${
+                  dark
+                    ? 'bg-[#070D18] border-slate-800/90'
+                    : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between border-b pb-2.5 font-sans ${
+                    dark ? 'border-white/5' : 'border-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-2 ${
+                      dark ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    <Cpu className={`w-3.5 h-3.5 ${dark ? 'text-cyan-400' : 'text-cyan-600'}`} />
                     04. Continuum &amp; Dislocation Constants
                   </span>
-                  <span className="text-[9px] font-mono text-cyan-300">
+                  <span className={`text-[9px] font-mono ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
                     Anisotropic E_hkl
                   </span>
                 </div>
 
                 {/* Young's Modulus E_0 */}
-                <div className="bg-[#0A101C] rounded-xl border border-slate-800 p-3 space-y-2">
+                <div
+                  className={`rounded-xl border p-3 space-y-2 ${
+                    dark ? 'bg-[#0A101C] border-slate-800' : 'bg-white border-slate-200'
+                  }`}
+                >
                   <div className="flex justify-between items-center text-[10px]">
-                    <span className="text-slate-300 font-sans font-bold">Young&apos;s Modulus (E₀)</span>
+                    <span className={`font-sans font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Young&apos;s Modulus (E₀)
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <input
                         type="number"
@@ -2286,9 +2841,13 @@ plt.show()
                         max="1000"
                         value={String(youngsModulusGPa) === 'NaN' ? '' : youngsModulusGPa}
                         onChange={(e) => setYoungsModulusGPa(parseFloat(e.target.value) || 130)}
-                        className="w-16 px-2 py-0.5 bg-[#070D18] text-pink-300 border border-slate-700 rounded text-right text-xs font-bold outline-none"
+                        className={`w-16 px-2 py-0.5 border rounded text-right text-xs font-bold outline-none ${
+                          dark
+                            ? 'bg-[#070D18] text-pink-300 border-slate-700'
+                            : 'bg-slate-50 text-pink-700 border-slate-200'
+                        }`}
                       />
-                      <span className="text-slate-400 text-[9px]">GPa</span>
+                      <span className={`text-[9px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>GPa</span>
                     </div>
                   </div>
                   <input
@@ -2298,7 +2857,9 @@ plt.show()
                     step="1"
                     value={String(youngsModulusGPa) === 'NaN' ? 130 : youngsModulusGPa}
                     onChange={(e) => setYoungsModulusGPa(parseInt(e.target.value, 10) || 130)}
-                    className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500"
+                    className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-pink-500 ${
+                      dark ? 'bg-slate-800' : 'bg-slate-200'
+                    }`}
                   />
                   <div className="grid grid-cols-5 gap-1">
                     {[
@@ -2314,8 +2875,12 @@ plt.show()
                         onClick={() => setYoungsModulusGPa(preset.val)}
                         className={`py-1 rounded border text-[8.5px] font-bold transition-colors cursor-pointer ${
                           youngsModulusGPa === preset.val
-                            ? 'bg-pink-500/20 border-pink-500/50 text-pink-300'
-                            : 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? dark
+                              ? 'bg-pink-500/20 border-pink-500/50 text-pink-300'
+                              : 'bg-pink-50 border-pink-300 text-pink-700'
+                            : dark
+                              ? 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {preset.name} ({preset.val})
@@ -2326,10 +2891,18 @@ plt.show()
 
                 {/* Material Density & Burgers Vector b */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="bg-[#0A101C] rounded-xl border border-slate-800 p-3 space-y-1.5">
+                  <div
+                    className={`rounded-xl border p-3 space-y-1.5 ${
+                      dark ? 'bg-[#0A101C] border-slate-800' : 'bg-white border-slate-200'
+                    }`}
+                  >
                     <div className="flex justify-between items-center text-[9px]">
-                      <span className="text-slate-300 font-sans font-bold">Density (ρ)</span>
-                      <span className="text-emerald-400 font-bold">{materialDensityGcm3.toFixed(2)} g/cm³</span>
+                      <span className={`font-sans font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                        Density (ρ)
+                      </span>
+                      <span className={`font-bold ${dark ? 'text-emerald-400' : 'text-emerald-600'}`}>
+                        {materialDensityGcm3.toFixed(2)} g/cm³
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -2338,17 +2911,27 @@ plt.show()
                       step="0.05"
                       value={String(materialDensityGcm3) === 'NaN' ? 2.33 : materialDensityGcm3}
                       onChange={(e) => setMaterialDensityGcm3(parseFloat(e.target.value) || 2.33)}
-                      className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-emerald-500 ${
+                        dark ? 'bg-slate-800' : 'bg-slate-200'
+                      }`}
                     />
                     <div className="text-[8px] text-slate-500 truncate">
                       SSA = {result?.specificSurfaceAreaM2g ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g` : '6000/(ρ·D)'}
                     </div>
                   </div>
 
-                  <div className="bg-[#0A101C] rounded-xl border border-slate-800 p-3 space-y-1.5">
+                  <div
+                    className={`rounded-xl border p-3 space-y-1.5 ${
+                      dark ? 'bg-[#0A101C] border-slate-800' : 'bg-white border-slate-200'
+                    }`}
+                  >
                     <div className="flex justify-between items-center text-[9px]">
-                      <span className="text-slate-300 font-sans font-bold">Burgers (b)</span>
-                      <span className="text-amber-300 font-bold">{burgersVectorNm.toFixed(3)} nm</span>
+                      <span className={`font-sans font-bold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                        Burgers (b)
+                      </span>
+                      <span className={`font-bold ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                        {burgersVectorNm.toFixed(3)} nm
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -2357,7 +2940,9 @@ plt.show()
                       step="0.002"
                       value={burgersVectorNm}
                       onChange={(e) => setBurgersVectorNm(parseFloat(e.target.value) || 0.25)}
-                      className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+                      className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-amber-500 ${
+                        dark ? 'bg-slate-800' : 'bg-slate-200'
+                      }`}
                     />
                     <div className="flex gap-1">
                       {[
@@ -2369,10 +2954,14 @@ plt.show()
                           key={item.label}
                           type="button"
                           onClick={() => setBurgersVectorNm(item.b)}
-                          className={`flex-1 py-0.5 rounded border text-[8px] cursor-pointer ${
+                          className={`flex-1 py-0.5 rounded border text-[8px] font-bold transition-colors cursor-pointer ${
                             Math.abs(burgersVectorNm - item.b) < 0.003
-                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                              : 'bg-[#070D18] border-slate-800 text-slate-500'
+                              ? dark
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                : 'bg-amber-50 border-amber-300 text-amber-700'
+                              : dark
+                                ? 'bg-[#070D18] border-slate-800 text-slate-400 hover:text-slate-200'
+                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           {item.label}
@@ -2415,7 +3004,7 @@ plt.show()
               result={result}
             />
 
-            {/* Primary Execution Button (Clean, Zero Shimmer Slop) */}
+            {/* Primary Execution Button */}
             {!isSimulationRunning ? (
               <button
                 type="button"
@@ -2423,17 +3012,29 @@ plt.show()
                 disabled={parseIBAdvancedInput(inputData).length < 2}
                 className={`w-full py-3.5 px-4 font-bold uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center gap-2.5 text-xs ${
                   parseIBAdvancedInput(inputData).length >= 2
-                    ? 'bg-pink-600 hover:bg-pink-500 text-white cursor-pointer shadow-lg'
-                    : 'bg-[#070D18] text-slate-600 cursor-not-allowed border border-slate-800'
+                    ? 'bg-pink-600 hover:bg-pink-500 text-white cursor-pointer shadow-sm'
+                    : dark
+                      ? 'bg-[#070D18] text-slate-600 cursor-not-allowed border border-slate-800'
+                      : 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
                 }`}
               >
                 <TrendingUp className="w-4 h-4" />
                 <span>Run {separationMethod.toUpperCase()} Regression &amp; Voigt Solver</span>
               </button>
             ) : (
-              <div className="bg-[#070D18] p-4 rounded-2xl border border-pink-500/30">
-                <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 text-pink-400 animate-spin" /> Running Regression Pipeline
+              <div
+                className={`p-4 rounded-xl border ${
+                  dark
+                    ? 'bg-[#070D18] border-pink-500/30'
+                    : 'bg-pink-50/60 border-pink-200'
+                }`}
+              >
+                <h4
+                  className={`text-[10px] font-black uppercase tracking-wider mb-3 flex items-center gap-2 ${
+                    dark ? 'text-slate-200' : 'text-slate-800'
+                  }`}
+                >
+                  <Loader2 className={`w-4 h-4 animate-spin ${dark ? 'text-pink-400' : 'text-pink-600'}`} /> Running Regression Pipeline
                 </h4>
                 <div className="space-y-2 w-full flex flex-col">
                   {[
@@ -2447,11 +3048,27 @@ plt.show()
                     const isActive = simulationStep === s.step;
                     const isDone = simulationStep > s.step;
                     return (
-                      <div key={s.step} className={`flex items-center gap-2.5 w-full transition-opacity ${isActive ? 'opacity-100' : isDone ? 'opacity-60' : 'opacity-25'}`}>
-                        <div className={`p-1.5 rounded-lg border shrink-0 ${isActive ? 'bg-pink-500/20 border-pink-500/50 text-pink-400' : isDone ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-slate-800 border-white/5 text-slate-500'}`}>
+                      <div key={s.step} className={`flex items-center gap-2.5 w-full transition-opacity ${isActive ? 'opacity-100' : isDone ? 'opacity-65' : 'opacity-30'}`}>
+                        <div
+                          className={`p-1.5 rounded-lg border shrink-0 ${
+                            isActive
+                              ? dark ? 'bg-pink-500/20 border-pink-500/50 text-pink-400' : 'bg-pink-100 border-pink-300 text-pink-700'
+                              : isDone
+                              ? dark ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-emerald-100 border-emerald-300 text-emerald-700'
+                              : dark ? 'bg-slate-800 border-white/5 text-slate-500' : 'bg-white border-slate-200 text-slate-400'
+                          }`}
+                        >
                           <Icon className="w-3 h-3" />
                         </div>
-                        <span className={`text-[9px] font-mono font-bold uppercase ${isActive ? 'text-pink-300' : isDone ? 'text-emerald-300' : 'text-slate-500'}`}>
+                        <span
+                          className={`text-[9px] font-mono font-bold uppercase ${
+                            isActive
+                              ? dark ? 'text-pink-300' : 'text-pink-700'
+                              : isDone
+                              ? dark ? 'text-emerald-300' : 'text-emerald-700'
+                              : 'text-slate-500'
+                          }`}
+                        >
                           {s.label}
                         </span>
                       </div>
@@ -2499,25 +3116,29 @@ plt.show()
           />
         )}
 
-        {/* 5-Card Multi-Metric Summary (CAD Metrology Readouts) */}
+        {/* 5-Card Executive KPI Strip with Live Physics Micro-Visualizations */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* Crystallite Size */}
-          <div className="bg-[#0B0F19] p-4 rounded-lg border border-slate-800 relative overflow-hidden flex flex-col justify-between font-mono tabular-nums">
-            <div className="h-0.5 w-full bg-emerald-500 absolute top-0 left-0 right-0" />
+          {/* KPI 1: Volume-Weighted Crystallite Size */}
+          <div
+            className={`p-4 rounded-xl border flex flex-col justify-between font-mono tabular-nums ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between gap-1.5 mb-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="p-1 rounded bg-[#070A12] border border-emerald-500/30 text-emerald-400">
-                    <Box className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-[9px] font-black text-emerald-400 uppercase tracking-widest font-sans">Volume Size (Dv)</span>
-                </div>
+                <span className={`text-[10px] font-sans font-semibold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  Volume Size (D_v)
+                </span>
                 {result?.fitRegime && result.fitRegime !== 'standard_ols' && (
                   <span
-                    className={`text-[7px] px-1.5 py-0.5 rounded uppercase font-bold border ${
+                    className={`text-[9px] font-semibold ${
                       result.fitRegime === 'exact_voigt_nls'
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                        : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        ? dark
+                          ? 'text-emerald-300'
+                          : 'text-emerald-700'
+                        : dark
+                        ? 'text-amber-300'
+                        : 'text-amber-700'
                     }`}
                     title={
                       result.fitRegime === 'exact_voigt_nls'
@@ -2528,175 +3149,228 @@ plt.show()
                     }
                   >
                     {result.fitRegime === 'exact_voigt_nls'
-                      ? 'Voigt-NLS'
+                      ? 'Voigt-LM'
                       : result.fitRegime === 'voigt_regularized'
                       ? 'Voigt-Reg'
                       : 'NNLS ε=0'}
                   </span>
                 )}
               </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-white font-mono">
+              <div className="flex items-baseline gap-1.5 mb-2">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {result && result.sizeInterceptNm > 0
                     ? result.sizeInterceptNm < 100
                       ? result.sizeInterceptNm.toFixed(2)
                       : result.sizeInterceptNm.toFixed(1)
                     : '—'}
                 </span>
-                <span className="text-xs font-black text-emerald-400 uppercase">nm</span>
+                <span className={`text-xs font-semibold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>nm</span>
                 {result?.sizeErrorNm && result.sizeErrorNm > 0 ? (
-                  <span className="text-[10px] text-slate-400 font-mono">±{result.sizeErrorNm.toFixed(1)}</span>
+                  <span className="text-[10px] text-slate-500">±{result.sizeErrorNm.toFixed(1)}</span>
                 ) : null}
               </div>
+              <KpiIBDomainPolydispersityBar
+                dVolNm={result?.sizeInterceptNm ?? 0}
+                dAreaNm={result?.areaWeightedSizeNm}
+                dSphNm={result?.meanSphericalDiameterNm}
+                dark={dark}
+              />
             </div>
-            <div className="mt-3 pt-2 border-t border-slate-800/80 text-[8px] text-slate-400 uppercase tracking-wider font-mono flex items-center justify-between gap-1">
+            <div
+              className={`mt-2.5 pt-2 border-t text-[9px] flex items-center justify-between gap-1 ${
+                dark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/80 text-slate-600'
+              }`}
+            >
               <span title="Langford-Voigt Area-Weighted Column Length Da">
-                Da = {result?.areaWeightedSizeNm ? result.areaWeightedSizeNm.toFixed(1) : '-'} nm
+                D_a {result?.areaWeightedSizeNm ? result.areaWeightedSizeNm.toFixed(1) : '—'} nm
               </span>
-              <span className="text-emerald-400/90" title="Stokes-Wilson Spherical Grain Diameter D_sph = (4/3) Dv and Log-Normal Polydispersity σ_g">
-                D_sph={result?.meanSphericalDiameterNm ? result.meanSphericalDiameterNm.toFixed(1) : '-'} · σg={result?.logNormalSigmaG ? result.logNormalSigmaG.toFixed(2) : '-'}
+              <span
+                className={dark ? 'text-emerald-400/90' : 'text-emerald-700'}
+                title="Stokes-Wilson Spherical Grain Diameter D_sph = (4/3) Dv and Log-Normal Polydispersity σ_g"
+              >
+                σ_g {result?.logNormalSigmaG ? result.logNormalSigmaG.toFixed(2) : '—'}
               </span>
             </div>
           </div>
 
-          {/* Microstrain */}
-          <div className="bg-[#0B0F19] p-4 rounded-lg border border-slate-800 relative overflow-hidden flex flex-col justify-between font-mono tabular-nums">
-            <div className="h-0.5 w-full bg-cyan-400 absolute top-0 left-0 right-0" />
+          {/* KPI 2: Lattice Microstrain */}
+          <div
+            className={`p-4 rounded-xl border flex flex-col justify-between font-mono tabular-nums ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
             <div>
-              <div className="flex items-center gap-1.5 mb-2">
-                <div className="p-1 rounded bg-[#070A12] border border-cyan-500/30 text-cyan-400">
-                  <Activity className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest font-sans">Microstrain (ε)</span>
-              </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-white font-mono">
-                  {result ? (result.strainPercent / 100 * 1000).toFixed(2) : '-'}
+              <div className="flex items-center justify-between gap-1.5 mb-2">
+                <span className={`text-[10px] font-sans font-semibold ${dark ? 'text-cyan-400' : 'text-sky-700'}`}>
+                  Microstrain (ε)
                 </span>
-                <span className="text-[10px] font-bold text-cyan-400">×10⁻³</span>
+                <span className="text-[9px] text-slate-500">Stokes–Wilson</span>
               </div>
+              <div className="flex items-baseline gap-1.5 mb-2">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  {result ? ((result.strainPercent / 100) * 1000).toFixed(2) : '—'}
+                </span>
+                <span className={`text-[10px] font-semibold ${dark ? 'text-cyan-400' : 'text-sky-700'}`}>×10⁻³</span>
+              </div>
+              <KpiIBVoigtStrainGauge
+                strainPercent={result?.strainPercent ?? 0}
+                rmsStrainPercent={result?.rmsStrainPercent}
+                dark={dark}
+              />
             </div>
             <div
-              className="mt-3 pt-2 border-t border-slate-800/80 text-[8px] text-slate-400 uppercase tracking-wider font-mono truncate"
+              className={`mt-2.5 pt-2 border-t text-[9px] truncate ${
+                dark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/80 text-slate-600'
+              }`}
               title="ε = β_S / (4 tanθ) upper-bound strain; RMS = √(2/π)·ε; 2ε = Halder-Wagner factor-of-2 convention"
             >
               {result
-                ? `RMS=${((result.rmsStrainPercent || 0) * 10).toFixed(2)} · 2ε=${((result.halderWagnerStrain2EpsPercent || 0) * 10).toFixed(2)}×10⁻³`
-                : '-'}
+                ? `RMS ${((result.rmsStrainPercent || 0) * 10).toFixed(2)} · 2ε ${((result.halderWagnerStrain2EpsPercent || 0) * 10).toFixed(2)}×10⁻³`
+                : '—'}
             </div>
           </div>
 
-          {/* Stress & Energy */}
-          <div className="bg-[#0B0F19] p-4 rounded-lg border border-slate-800 relative overflow-hidden flex flex-col justify-between font-mono tabular-nums">
-            <div className="h-0.5 w-full bg-pink-500 absolute top-0 left-0 right-0" />
-            <div>
-              <div className="flex items-center gap-1.5 mb-2">
-                <div className="p-1 rounded bg-[#070A12] border border-pink-500/30 text-pink-400">
-                  <Cpu className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-[9px] font-black text-pink-400 uppercase tracking-widest font-sans">Lattice Stress (σ)</span>
-              </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-white font-mono">
-                  {result && result.stressMPa !== undefined ? result.stressMPa.toFixed(1) : '-'}
-                </span>
-                <span className="text-[10px] font-bold text-pink-400">MPa</span>
-              </div>
-            </div>
-            <div className="mt-3 pt-2 border-t border-slate-800/80 text-[8px] text-slate-400 uppercase tracking-wider font-mono truncate">
-              {result?.stressErrorMPa ? `±${result.stressErrorMPa.toFixed(1)} MPa • ` : ''}u = {result?.energyDensityKjM3?.toFixed(2) || '-'} kJ/m³
-            </div>
-          </div>
-
-          {/* Dislocation Density & Specific Surface Area */}
-          <div className="bg-[#0B0F19] p-4 rounded-lg border border-slate-800 relative overflow-hidden flex flex-col justify-between font-mono tabular-nums">
-            <div className="h-0.5 w-full bg-amber-400 absolute top-0 left-0 right-0" />
+          {/* KPI 3: Lattice Stress & Elastic Energy */}
+          <div
+            className={`p-4 rounded-xl border flex flex-col justify-between font-mono tabular-nums ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between gap-1.5 mb-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="p-1 rounded bg-[#070A12] border border-amber-500/30 text-amber-400">
-                    <Atom className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-[9px] font-black text-amber-400 uppercase tracking-widest font-sans">Dislocation (ρ_WS)</span>
-                </div>
-                <span className="text-[8px] text-slate-500">b={burgersVectorNm}nm</span>
+                <span className={`text-[10px] font-sans font-semibold ${dark ? 'text-pink-400' : 'text-pink-700'}`}>
+                  Lattice Stress (σ)
+                </span>
+                <span className="text-[9px] text-slate-500">Hooke E_hkl</span>
               </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-white font-mono">
+              <div className="flex items-baseline gap-1.5 mb-2">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  {result && result.stressMPa !== undefined ? result.stressMPa.toFixed(1) : '—'}
+                </span>
+                <span className={`text-[10px] font-semibold ${dark ? 'text-pink-400' : 'text-pink-700'}`}>MPa</span>
+              </div>
+              <KpiIBStressEnergyMeter
+                stressMPa={result?.stressMPa}
+                energyKjM3={result?.energyDensityKjM3}
+                youngsModulusGPa={youngsModulusGPa}
+                dark={dark}
+              />
+            </div>
+            <div
+              className={`mt-2.5 pt-2 border-t text-[9px] truncate ${
+                dark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/80 text-slate-600'
+              }`}
+            >
+              {result?.stressErrorMPa ? `±${result.stressErrorMPa.toFixed(1)} MPa · ` : ''}u = {result?.energyDensityKjM3?.toFixed(2) || '—'} kJ/m³
+            </div>
+          </div>
+
+          {/* KPI 4: Dislocation Density & SSA */}
+          <div
+            className={`p-4 rounded-xl border flex flex-col justify-between font-mono tabular-nums ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-1.5 mb-2">
+                <span className={`text-[10px] font-sans font-semibold ${dark ? 'text-amber-400' : 'text-amber-700'}`}>
+                  Dislocation (ρ_WS)
+                </span>
+                <span className="text-[9px] text-slate-500">b={burgersVectorNm}nm</span>
+              </div>
+              <div className="flex items-baseline gap-1.5 mb-2">
+                <span className={`text-2xl font-bold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {result?.dislocationDensity10_14 !== undefined && result.dislocationDensity10_14 > 0
                     ? result.dislocationDensity10_14.toFixed(2)
                     : result?.williamsonDollarDislocation10_14 !== undefined
                     ? result.williamsonDollarDislocation10_14.toFixed(2)
-                    : '-'}
+                    : '—'}
                 </span>
-                <span className="text-[9px] font-bold text-amber-400">×10¹⁴ m⁻²</span>
+                <span className={`text-[10px] font-semibold ${dark ? 'text-amber-400' : 'text-amber-700'}`}>×10¹⁴ m⁻²</span>
               </div>
+              <KpiIBDislocationField
+                dislocation10_14={result?.dislocationDensity10_14 ?? result?.williamsonDollarDislocation10_14 ?? 0}
+                dark={dark}
+              />
             </div>
-            <div className="mt-3 pt-2 border-t border-slate-800/80 text-[8px] text-slate-400 uppercase tracking-wider font-mono flex items-center justify-between gap-1">
-              <span>1/D²={result?.williamsonDollarDislocation10_14?.toFixed(2) || '-'}</span>
-              <span>SSA={result?.specificSurfaceAreaM2g !== undefined ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g` : '-'}</span>
+            <div
+              className={`mt-2.5 pt-2 border-t text-[9px] flex items-center justify-between gap-1 ${
+                dark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/80 text-slate-600'
+              }`}
+            >
+              <span>1/D² {result?.williamsonDollarDislocation10_14?.toFixed(2) || '—'}</span>
+              <span>SSA {result?.specificSurfaceAreaM2g !== undefined ? `${result.specificSurfaceAreaM2g.toFixed(1)}` : '—'}</span>
             </div>
           </div>
 
-          {/* Fit Quality R² */}
-          <div className="bg-[#0B0F19] p-4 rounded-lg border border-purple-500/35 relative overflow-hidden flex flex-col justify-between font-mono tabular-nums">
-            <div className="h-0.5 w-full bg-purple-400 absolute top-0 left-0 right-0" />
+          {/* KPI 5: Fit Quality R² */}
+          <div
+            className={`p-4 rounded-xl border flex flex-col justify-between font-mono tabular-nums ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between gap-1.5 mb-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="p-1 rounded bg-[#070A12] border border-purple-500/30 text-purple-400">
-                    <Sliders className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-[9px] font-black text-purple-400 uppercase tracking-widest font-sans">Fit Quality (R²)</span>
-                </div>
-                {result && (
-                  <span className={`text-[7px] px-1.5 py-0.5 rounded uppercase font-bold border ${
-                    result.regression.rSquared >= 0.95
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                      : result.regression.rSquared >= 0.85
-                      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
-                      : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                  }`}>
-                    {result.regression.rSquared >= 0.95 ? 'Excellent' : result.regression.rSquared >= 0.85 ? 'Good' : 'Moderate'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-white font-mono">
-                  {result ? result.regression.rSquared.toFixed(4) : '-'}
+                <span className={`text-[10px] font-sans font-semibold ${dark ? 'text-purple-400' : 'text-purple-700'}`}>
+                  Fit Quality (R²)
                 </span>
                 {result && (
-                  <span className="text-[9px] text-purple-300/90 font-bold">
-                    ({(result.regression.rSquared * 100).toFixed(1)}%)
+                  <span
+                    className={`text-[9px] font-semibold ${
+                      result.regression.rSquared >= 0.95
+                        ? dark
+                          ? 'text-emerald-400'
+                          : 'text-emerald-700'
+                        : result.regression.rSquared >= 0.85
+                        ? dark
+                          ? 'text-purple-300'
+                          : 'text-purple-700'
+                        : dark
+                        ? 'text-amber-400'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {result.regression.rSquared >= 0.95 ? 'Excellent' : result.regression.rSquared >= 0.85 ? 'Nominal' : 'Moderate'}
                   </span>
                 )}
               </div>
-              {result && (
-                <div className="mt-2 h-1 w-full bg-slate-800/90 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      result.regression.rSquared >= 0.95
-                        ? 'bg-emerald-400'
-                        : result.regression.rSquared >= 0.85
-                        ? 'bg-purple-400'
-                        : 'bg-amber-400'
-                    }`}
-                    style={{ width: `${Math.max(4, Math.min(100, result.regression.rSquared * 100))}%` }}
-                  />
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div>
+                  <span className={`text-2xl font-bold block leading-none ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                    {result ? result.regression.rSquared.toFixed(4) : '—'}
+                  </span>
+                  {result && (
+                    <span className={`text-[10px] ${dark ? 'text-purple-300/90' : 'text-purple-700'}`}>
+                      {(result.regression.rSquared * 100).toFixed(1)}% variance
+                    </span>
+                  )}
                 </div>
-              )}
+                <KpiIBFitQualityDial rSquared={result?.regression.rSquared ?? 0} dark={dark} />
+              </div>
             </div>
-            <div className="mt-3 pt-2 border-t border-slate-800/80 text-[8px] text-slate-400 uppercase tracking-wider font-mono flex items-center justify-between gap-1">
-              <span>Adj R²={result?.regression.adjustedRSquared !== undefined ? result.regression.adjustedRSquared.toFixed(3) : '-'}</span>
-              <span>r={result?.regression.pearsonR !== undefined ? result.regression.pearsonR.toFixed(3) : '-'} · F={result?.regression.fStatistic ? result.regression.fStatistic.toFixed(1) : '-'}</span>
+            <div
+              className={`mt-2.5 pt-2 border-t text-[9px] flex items-center justify-between gap-1 ${
+                dark ? 'border-slate-800/80 text-slate-400' : 'border-slate-200/80 text-slate-600'
+              }`}
+            >
+              <span>Adj {result?.regression.adjustedRSquared !== undefined ? result.regression.adjustedRSquared.toFixed(3) : '—'}</span>
+              <span>r {result?.regression.pearsonR !== undefined ? result.regression.pearsonR.toFixed(3) : '—'} · F {result?.regression.fStatistic ? result.regression.fStatistic.toFixed(1) : '—'}</span>
             </div>
           </div>
         </div>
 
-        {/* Visualizer Tabs Header */}
-        <div className="bg-[#0B0F19] border border-slate-800 rounded-lg p-5 shadow-xl relative flex flex-col overflow-hidden">
-          <div className="flex flex-wrap justify-between items-center gap-3 mb-5 pb-3.5 border-b border-slate-800 relative z-10">
-            <div className="flex flex-wrap items-center gap-1.5">
+        {/* 7-Tab Diagnostic Visualizer Workstation */}
+        <div
+          className={`rounded-xl border p-5 flex flex-col overflow-hidden ${
+            dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div
+            className={`flex flex-wrap justify-between items-center gap-3 mb-5 pb-3.5 border-b ${
+              dark ? 'border-slate-800' : 'border-slate-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Integral breadth diagnostic views">
               {[
                 { id: 'fit', label: `${separationMethod.toUpperCase()} Regression`, icon: TrendingUp },
                 { id: 'voigtProfile', label: 'Voigt & Shape φ', icon: Layers },
@@ -2711,40 +3385,64 @@ plt.show()
                 return (
                   <button
                     key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => setActiveChartTab(tab.id as any)}
-                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                       isActive
-                        ? 'bg-pink-500/20 text-pink-300 border border-pink-500/40 shadow-inner'
-                        : 'bg-[#070D18] text-slate-500 hover:text-slate-300 border border-white/5'
+                        ? dark
+                          ? 'bg-pink-500/20 text-pink-200 border-pink-500/45'
+                          : 'bg-pink-50 text-pink-800 border-pink-400'
+                        : dark
+                        ? 'bg-[#070B14] text-slate-400 hover:text-slate-200 border-slate-800'
+                        : 'bg-slate-50 text-slate-600 hover:text-slate-900 border-slate-200'
                     }`}
                   >
-                    <Icon className="w-3 h-3" />
+                    <Icon className="w-3.5 h-3.5" />
                     <span>{tab.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={handleCopyPublicationSummary}
-                className="px-2.5 py-1.5 bg-[#070D18] hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-300 border border-white/5 hover:border-emerald-500/30 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1"
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  dark
+                    ? 'bg-[#070B14] hover:bg-emerald-500/10 text-slate-300 hover:text-emerald-300 border-slate-800 hover:border-emerald-500/35'
+                    : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border-slate-200 hover:border-emerald-300'
+                }`}
                 title="Copy Publication-ready summary"
               >
-                {copiedSummaryNotification ? <Check className="w-3 h-3 text-emerald-400" /> : <FileSpreadsheet className="w-3 h-3" />}
-                {copiedSummaryNotification ? 'Copied!' : 'Summary'}
+                {copiedSummaryNotification ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
+                <span>{copiedSummaryNotification ? 'Copied' : 'Summary'}</span>
               </button>
               <button
+                type="button"
                 onClick={handleDownloadCSV}
-                className="px-2.5 py-1.5 bg-[#070D18] hover:bg-pink-500/10 text-slate-400 hover:text-pink-300 border border-white/5 hover:border-pink-500/30 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1"
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  dark
+                    ? 'bg-[#070B14] hover:bg-pink-500/10 text-slate-300 hover:text-pink-300 border-slate-800 hover:border-pink-500/35'
+                    : 'bg-slate-50 hover:bg-pink-50 text-slate-700 hover:text-pink-800 border-slate-200 hover:border-pink-300'
+                }`}
               >
-                <Download className="w-3 h-3" /> CSV
+                <Download className="w-3.5 h-3.5" />
+                <span>CSV</span>
               </button>
               <button
+                type="button"
                 onClick={handleCopyJSON}
-                className="px-2.5 py-1.5 bg-[#070D18] hover:bg-purple-500/10 text-slate-400 hover:text-purple-300 border border-white/5 hover:border-purple-500/30 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1"
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  dark
+                    ? 'bg-[#070B14] hover:bg-purple-500/10 text-slate-300 hover:text-purple-300 border-slate-800 hover:border-purple-500/35'
+                    : 'bg-slate-50 hover:bg-purple-50 text-slate-700 hover:text-purple-800 border-slate-200 hover:border-purple-300'
+                }`}
               >
-                <Copy className="w-3 h-3" /> {copiedNotification ? 'Copied!' : 'JSON'}
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedNotification ? 'Copied' : 'JSON'}</span>
               </button>
             </div>
           </div>
@@ -2752,50 +3450,91 @@ plt.show()
           {/* Tab 1: Regression Chart */}
           {activeChartTab === 'fit' && (
             <div className="flex flex-col h-[410px]">
-              <div className="flex flex-wrap justify-between items-center gap-2 mb-2 px-2 text-[10px] font-mono text-slate-400 tabular-nums">
+              <div
+                className={`flex flex-wrap justify-between items-center gap-2 mb-2.5 px-1 text-[11px] font-mono tabular-nums ${
+                  dark ? 'text-slate-400' : 'text-slate-600'
+                }`}
+              >
                 <span className="flex items-center gap-2 flex-wrap">
-                  <span>Model: <span className="text-pink-400 font-bold">{separationMethod.toUpperCase()}</span></span>
-                  <span className="text-slate-600">|</span>
-                  <span>Decoupling: <span className="text-amber-400 font-bold">{decouplingMethod.toUpperCase()}</span></span>
-                  <span className="text-slate-600">|</span>
-                  <span>Solver: <span className="text-emerald-400 font-bold">{regressionMethod.toUpperCase()}</span></span>
+                  <span>
+                    Model <strong className={dark ? 'text-pink-400' : 'text-pink-700'}>{separationMethod.toUpperCase()}</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Deconv <strong className={dark ? 'text-amber-400' : 'text-amber-700'}>{decouplingMethod.toUpperCase()}</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Solver <strong className={dark ? 'text-emerald-400' : 'text-emerald-700'}>{regressionMethod.toUpperCase()}</strong>
+                  </span>
                 </span>
                 {result && (
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-cyan-300">
+                    <span className={dark ? 'text-cyan-300' : 'text-sky-700'}>
                       {regressionMethod === 'exact_voigt_nls'
                         ? 'Exact Voigt LM: β_s = β_G / erfcx(k)'
                         : `y = ${result.regression.slope.toExponential(3)}x + ${result.regression.intercept.toExponential(3)}`}
                     </span>
-                    <span className={`px-2 py-0.5 rounded border font-bold ${
-                      result.regression.rSquared >= 0.95
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                        : result.regression.rSquared >= 0.85
-                        ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
-                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    }`}>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`font-semibold ${
+                        result.regression.rSquared >= 0.95
+                          ? dark
+                            ? 'text-emerald-400'
+                            : 'text-emerald-700'
+                          : result.regression.rSquared >= 0.85
+                          ? dark
+                            ? 'text-purple-300'
+                            : 'text-purple-700'
+                          : dark
+                          ? 'text-amber-400'
+                          : 'text-amber-700'
+                      }`}
+                    >
                       R² = {result.regression.rSquared.toFixed(5)}
-                      {result.regression.adjustedRSquared !== undefined ? ` · Adj R² = ${result.regression.adjustedRSquared.toFixed(4)}` : ''}
+                      {result.regression.adjustedRSquared !== undefined ? ` (Adj ${result.regression.adjustedRSquared.toFixed(4)})` : ''}
                     </span>
                   </div>
                 )}
               </div>
-              <div className="flex-1 w-full min-h-0 bg-[#070D18] rounded-2xl p-4 border border-white/5 relative">
+              <div
+                className={`flex-1 w-full min-h-0 rounded-xl p-4 border relative ${
+                  dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 {result && (
-                  <div className="hidden sm:block absolute top-3 right-5 z-10 pointer-events-none bg-[#050A14]/90 backdrop-blur-sm border border-purple-500/35 rounded-xl px-3 py-2 font-mono tabular-nums text-[9.5px] shadow-lg">
-                    <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-1 mb-1">
-                      <span className="text-purple-300 font-bold uppercase tracking-wider">Regression R²</span>
-                      <span className={`font-black text-xs ${
-                        result.regression.rSquared >= 0.95
-                          ? 'text-emerald-400'
-                          : result.regression.rSquared >= 0.85
-                          ? 'text-purple-300'
-                          : 'text-amber-400'
-                      }`}>
+                  <div
+                    className={`hidden sm:block absolute top-3 right-5 z-10 pointer-events-none rounded-lg border px-3 py-2 font-mono tabular-nums text-[10px] ${
+                      dark
+                        ? 'bg-[#060A13]/95 border-slate-700/90 text-slate-300'
+                        : 'bg-white/95 border-slate-200 text-slate-700 shadow-xs'
+                    }`}
+                  >
+                    <div
+                      className={`flex items-center justify-between gap-4 border-b pb-1 mb-1 ${
+                        dark ? 'border-slate-800' : 'border-slate-200'
+                      }`}
+                    >
+                      <span className={dark ? 'text-purple-300 font-semibold' : 'text-purple-700 font-semibold'}>Regression R²</span>
+                      <span
+                        className={`font-bold text-xs ${
+                          result.regression.rSquared >= 0.95
+                            ? dark
+                              ? 'text-emerald-400'
+                              : 'text-emerald-700'
+                            : result.regression.rSquared >= 0.85
+                            ? dark
+                              ? 'text-purple-300'
+                              : 'text-purple-700'
+                            : dark
+                            ? 'text-amber-400'
+                            : 'text-amber-700'
+                        }`}
+                      >
                         {result.regression.rSquared.toFixed(5)}
                       </span>
                     </div>
-                    <div className="space-y-0.5 text-[8.5px] text-slate-300">
+                    <div className="space-y-0.5 text-[9.5px]">
                       <div className="flex justify-between gap-4">
                         <span className="text-slate-500">Adj R²</span>
                         <span>{result.regression.adjustedRSquared !== undefined ? result.regression.adjustedRSquared.toFixed(5) : '—'}</span>
@@ -2806,19 +3545,27 @@ plt.show()
                       </div>
                       <div className="flex justify-between gap-4">
                         <span className="text-slate-500">RMSE</span>
-                        <span className="text-cyan-300">{result.regression.rmse !== undefined ? result.regression.rmse.toExponential(2) : '—'}</span>
+                        <span className={dark ? 'text-cyan-300' : 'text-sky-700'}>
+                          {result.regression.rmse !== undefined ? result.regression.rmse.toExponential(2) : '—'}
+                        </span>
                       </div>
                     </div>
                   </div>
                 )}
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={chartData} margin={{ top: 10, right: 30, left: 20, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                    <XAxis 
-                      dataKey="x" 
-                      type="number" 
+                    <defs>
+                      <linearGradient id={`ibConfGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#ec4899" stopOpacity={dark ? 0.22 : 0.16} />
+                        <stop offset="100%" stopColor="#ec4899" stopOpacity={0.03} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                    <XAxis
+                      dataKey="x"
+                      type="number"
                       domain={['auto', 'auto']}
-                      label={{ 
+                      label={{
                         value:
                           separationMethod === 'hw'
                             ? 'X = β/(tanθ·sinθ)'
@@ -2832,20 +3579,20 @@ plt.show()
                             ? 'X = 4sinθ·√(C_hkl/C₀)'
                             : separationMethod === 'gwh'
                             ? 'X = (4 sinθ)²'
-                            : 'X = 4 sin(θ)', 
-                        position: 'bottom', 
-                        offset: 20, 
-                        fill: '#94a3b8', 
-                        fontSize: 10, 
-                        fontWeight: 900, 
-                        fontFamily: 'monospace' 
+                            : 'X = 4 sin(θ)',
+                        position: 'bottom',
+                        offset: 20,
+                        fill: chartLabelColor,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        fontFamily: 'monospace'
                       }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                       tickFormatter={(val) => val.toExponential(1)}
                     />
-                    <YAxis 
+                    <YAxis
                       domain={['auto', 'auto']}
-                      label={{ 
+                      label={{
                         value:
                           separationMethod === 'hw'
                             ? 'Y = (β/tanθ)²'
@@ -2853,56 +3600,60 @@ plt.show()
                             ? 'Y = (d·βcosθ)²'
                             : separationMethod === 'gwh'
                             ? 'Y = (β_sample cosθ)²'
-                            : 'Y = β_sample cos(θ)', 
-                        angle: -90, 
-                        position: 'insideLeft', 
-                        offset: -10, 
-                        fill: '#94a3b8', 
-                        fontSize: 10, 
-                        fontWeight: 900, 
-                        fontFamily: 'monospace' 
+                            : 'Y = β_sample cos(θ)',
+                        angle: -90,
+                        position: 'insideLeft',
+                        offset: -10,
+                        fill: chartLabelColor,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        fontFamily: 'monospace'
                       }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                       tickFormatter={(val) => val.toExponential(1)}
                     />
                     <Tooltip content={<CustomTooltip />} />
-                    <Legend verticalAlign="top" height={36} iconType="circle" wrapperStyle={{ fontSize: '10px', color: '#94a3b8', fontWeight: 900, textTransform: 'uppercase' }} />
+                    <Legend
+                      verticalAlign="top"
+                      height={36}
+                      iconType="circle"
+                      wrapperStyle={{ fontSize: '10px', color: chartLabelColor, fontWeight: 600 }}
+                    />
                     <Area
                       type="monotone"
                       dataKey="fitRange"
                       stroke="none"
-                      fill="#fb7185"
-                      fillOpacity={0.1}
+                      fill={`url(#ibConfGrad-${uid})`}
                       name="95% Confidence Band"
                     />
-                    <Scatter 
-                      name="Active Reflections" 
+                    <Scatter
+                      name="Active Reflections"
                       data={chartData.filter(d => !d.isExcluded)}
-                      dataKey="y" 
-                      fill="#f472b6" 
+                      dataKey="y"
+                      fill="#ec4899"
                       shape="circle"
-                      r={5}
+                      r={5.5}
                       onClick={(e: any) => e && e.originalIndex !== undefined && toggleExcludePeak(e.originalIndex)}
                       cursor="pointer"
                     />
                     {chartData.some(d => d.isExcluded) && (
-                      <Scatter 
-                        name="Excluded Outliers" 
+                      <Scatter
+                        name="Excluded Outliers"
                         data={chartData.filter(d => d.isExcluded)}
-                        dataKey="y" 
-                        fill="#64748b" 
+                        dataKey="y"
+                        fill="#64748b"
                         shape="cross"
                         r={6}
                         onClick={(e: any) => e && e.originalIndex !== undefined && toggleExcludePeak(e.originalIndex)}
                         cursor="pointer"
                       />
                     )}
-                    <Line 
-                      type="monotone" 
-                      dataKey="fit" 
-                      stroke="#fb7185" 
-                      strokeWidth={2} 
-                      dot={false} 
+                    <Line
+                      type="monotone"
+                      dataKey="fit"
+                      stroke="#fb7185"
+                      strokeWidth={2}
+                      dot={false}
                       name="Fitted Regression Line"
                       activeDot={false}
                       strokeDasharray="5 5"
@@ -2958,9 +3709,13 @@ plt.show()
             return (
               <div className="space-y-4">
                 {/* Top Controls: Reflection Selector + Langford Shape Factor φ Slider */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-[#070D18] p-3.5 rounded-2xl border border-white/5 font-mono tabular-nums">
+                <div
+                  className={`grid grid-cols-1 md:grid-cols-12 gap-3 p-3.5 rounded-xl border font-mono tabular-nums ${
+                    dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
                   <div className="md:col-span-5 flex flex-col justify-between">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold mb-1.5">
+                    <span className={`text-[10px] font-sans font-semibold mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Inspect Bragg Reflection (β_obs = Area / I_max)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -2969,10 +3724,14 @@ plt.show()
                           key={idx}
                           type="button"
                           onClick={() => setSelectedVoigtPeakIdx(idx)}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                             safeIdx === idx
-                              ? 'bg-pink-500/20 border-pink-500/50 text-pink-300'
-                              : 'bg-black/40 border-white/10 text-slate-400 hover:text-slate-200'
+                              ? dark
+                                ? 'bg-pink-500/20 border-pink-500/50 text-pink-200'
+                                : 'bg-pink-50 border-pink-400 text-pink-800'
+                              : dark
+                              ? 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-200'
+                              : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           {pt.hkl ? `(${pt.hkl.join('')})` : `#${idx + 1}`} @ {pt.twoTheta.toFixed(1)}°
@@ -2982,12 +3741,12 @@ plt.show()
                   </div>
 
                   <div className="md:col-span-7 flex flex-col justify-between">
-                    <div className="flex items-center justify-between text-[9px] gap-2">
-                      <span className="text-slate-400 uppercase font-bold">
+                    <div className="flex items-center justify-between text-[10px] gap-2">
+                      <span className={`font-sans font-semibold ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Langford Voigt Shape Factor φ = FWHM / β_IB
                       </span>
-                      <span className="text-pink-300 font-bold">
-                        φ = {voigtShapePhi.toFixed(4)} · k = {voigtKVal < 50 ? voigtKVal.toFixed(3) : '∞'} · η(1/φ) = {(singleLineRes?.pseudoVoigtEta ?? 0.5).toFixed(3)}
+                      <span className={dark ? 'text-pink-300 font-bold' : 'text-pink-700 font-bold'}>
+                        φ = {voigtShapePhi.toFixed(4)} · k = {voigtKVal < 50 ? voigtKVal.toFixed(3) : '∞'} · η = {(singleLineRes?.pseudoVoigtEta ?? 0.5).toFixed(3)}
                       </span>
                     </div>
                     <input
@@ -2997,17 +3756,17 @@ plt.show()
                       step={0.002}
                       value={voigtShapePhi}
                       onChange={e => setVoigtShapePhi(parseFloat(e.target.value))}
-                      className="w-full accent-pink-400 cursor-pointer my-1"
+                      className="w-full accent-pink-500 cursor-pointer my-1.5"
                     />
-                    <div className="flex justify-between text-[8px] text-slate-500">
-                      <span>Cauchy 2/π = 0.6366 (Pure Size)</span>
+                    <div className="flex justify-between text-[9px] text-slate-500">
+                      <span>Cauchy 2/π = 0.6366</span>
                       <span>erfcx(k) = {erfcxVal.toFixed(4)} · Sample φ_s = {(singleLineRes?.sampleShapeFactorPhi ?? effectivePhi).toFixed(4)}</span>
                       <span>Gauss 2√(ln2/π) = 0.9394</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Single-Line Exact Faddeeva-Voigt KPI Strip + Regression R² */}
+                {/* Single-Line Exact Faddeeva-Voigt KPI Strip */}
                 {singleLineRes && (() => {
                   const meanVoigt =
                     profileSim.dataPoints.reduce((s, p) => s + (p.exactVoigtIntensity ?? p.intensity), 0) /
@@ -3022,89 +3781,117 @@ plt.show()
                   );
                   const profileR2 = ssTotProf > 1e-12 ? Math.max(0, Math.min(1, 1 - ssResProf / ssTotProf)) : 1;
 
+                  const subCard = dark
+                    ? 'bg-[#070B14] border-slate-800'
+                    : 'bg-slate-50 border-slate-200';
+
                   return (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 font-mono tabular-nums">
-                      <div className="bg-[#070D18] p-3 rounded-xl border border-pink-500/25">
-                        <span className="text-[8px] text-slate-400 uppercase block">Integral Breadth β_IB</span>
-                        <span className="text-sm font-black text-pink-300">{(singleLineRes.betaObsDeg ?? singleLineRes.integralBreadthDeg).toFixed(4)}°</span>
-                        <span className="text-[9px] text-slate-500 block">Sample β_s = {(singleLineRes.betaSampleDeg ?? 0).toFixed(4)}°</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 font-mono tabular-nums">
+                      <div className={`p-3 rounded-xl border ${subCard}`}>
+                        <span className="text-[9px] font-sans text-slate-500 block">Integral Breadth β_IB</span>
+                        <span className={`text-sm font-bold ${dark ? 'text-pink-300' : 'text-pink-700'}`}>
+                          {(singleLineRes.betaObsDeg ?? singleLineRes.integralBreadthDeg).toFixed(4)}°
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">Sample β_s {(singleLineRes.betaSampleDeg ?? 0).toFixed(4)}°</span>
                       </div>
-                      <div className="bg-[#070D18] p-3 rounded-xl border border-emerald-500/25">
-                        <span className="text-[8px] text-slate-400 uppercase block">Exact Voigt Size D_V</span>
-                        <span className="text-sm font-black text-emerald-300">{(singleLineRes.lorentzianSizeNm ?? singleLineRes.volumeWeightedSizeDvNm ?? singleLineRes.calcSizeNm).toFixed(2)} nm</span>
-                        <span className="text-[9px] text-slate-500 block">Exact f_C = {((singleLineRes.cauchyFractionBcOverB ?? 0.5) * 100).toFixed(1)}% (Poly: {((singleLineRes.deKeijserPolyFc ?? singleLineRes.cauchyFractionBcOverB ?? 0.5) * 100).toFixed(1)}%)</span>
+                      <div className={`p-3 rounded-xl border ${subCard}`}>
+                        <span className="text-[9px] font-sans text-slate-500 block">Exact Voigt Size D_V</span>
+                        <span className={`text-sm font-bold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                          {(singleLineRes.lorentzianSizeNm ?? singleLineRes.volumeWeightedSizeDvNm ?? singleLineRes.calcSizeNm).toFixed(2)} nm
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">
+                          f_C {((singleLineRes.cauchyFractionBcOverB ?? 0.5) * 100).toFixed(1)}%
+                        </span>
                       </div>
-                      <div className="bg-[#070D18] p-3 rounded-xl border border-cyan-500/25">
-                        <span className="text-[8px] text-slate-400 uppercase block">Exact Voigt Strain ε_G</span>
-                        <span className="text-sm font-black text-cyan-300">{((singleLineRes.upperBoundStrain ?? singleLineRes.apparentRmsStrain ?? 0) * 100).toFixed(4)}%</span>
-                        <span className="text-[9px] text-slate-500 block">Exact f_G = {((singleLineRes.gaussFractionBgOverB ?? 0.5) * 100).toFixed(1)}% (Poly: {((singleLineRes.deKeijserPolyFg ?? singleLineRes.gaussFractionBgOverB ?? 0.5) * 100).toFixed(1)}%)</span>
+                      <div className={`p-3 rounded-xl border ${subCard}`}>
+                        <span className="text-[9px] font-sans text-slate-500 block">Exact Voigt Strain ε_G</span>
+                        <span className={`text-sm font-bold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
+                          {((singleLineRes.upperBoundStrain ?? singleLineRes.apparentRmsStrain ?? 0) * 100).toFixed(4)}%
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">
+                          f_G {((singleLineRes.gaussFractionBgOverB ?? 0.5) * 100).toFixed(1)}%
+                        </span>
                       </div>
-                      <div className="bg-[#070D18] p-3 rounded-xl border border-amber-500/25">
-                        <span className="text-[8px] text-slate-400 uppercase block">Area Verification &amp; Planes</span>
-                        <span className="text-sm font-black text-amber-300">{singleLineRes.calcSizeNm.toFixed(2)} nm</span>
-                        <span className="text-[9px] text-slate-500 block">{singleLineRes.coherencePlanesN ?? 0} Planes · ∫H/Area = {((profileSim.numericalVoigtArea / Math.max(1e-6, areaVal)) * 100).toFixed(1)}%</span>
+                      <div className={`p-3 rounded-xl border ${subCard}`}>
+                        <span className="text-[9px] font-sans text-slate-500 block">Area Verification</span>
+                        <span className={`text-sm font-bold ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                          {singleLineRes.calcSizeNm.toFixed(2)} nm
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">
+                          {singleLineRes.coherencePlanesN ?? 0} planes · ∫H {((profileSim.numericalVoigtArea / Math.max(1e-6, areaVal)) * 100).toFixed(1)}%
+                        </span>
                       </div>
-                      <div className="bg-[#070D18] p-3 rounded-xl border border-purple-500/35 col-span-2 sm:col-span-1">
-                        <span className="text-[8px] text-purple-400 uppercase font-bold block">Fit Quality (R²)</span>
-                        <span className="text-sm font-black text-purple-300">
+                      <div className={`p-3 rounded-xl border col-span-2 sm:col-span-1 ${subCard}`}>
+                        <span className={`text-[9px] font-sans font-semibold block ${dark ? 'text-purple-400' : 'text-purple-700'}`}>
+                          Fit Quality (R²)
+                        </span>
+                        <span className={`text-sm font-bold ${dark ? 'text-purple-300' : 'text-purple-700'}`}>
                           {result ? result.regression.rSquared.toFixed(4) : profileR2.toFixed(4)}
                         </span>
-                        <span className="text-[9px] text-slate-400 block truncate">
-                          {result
-                            ? `Adj=${result.regression.adjustedRSquared?.toFixed(3) ?? '-'} · pV R²=${profileR2.toFixed(4)}`
-                            : `Voigt/pV R² = ${profileR2.toFixed(5)}`}
+                        <span className="text-[9px] text-slate-500 block truncate">
+                          pV R² = {profileR2.toFixed(4)}
                         </span>
                       </div>
                     </div>
                   );
                 })()}
 
-                {/* Mathematical Reference Plate for Exact Faddeeva-Voigt Deconvolution */}
-                <div className="bg-[#070D18] px-4 py-2.5 rounded-xl border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                {/* Mathematical Reference Plate */}
+                <div
+                  className={`px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    dark
+                      ? 'bg-[#070B14] border-slate-800 text-slate-300'
+                      : 'bg-slate-50 border-slate-200 text-slate-800'
+                  }`}
+                >
                   <MathFormula tex="\beta_V = \frac{\beta_G}{\operatorname{erfcx}(k)}, \quad k = \frac{\beta_C}{\sqrt{\pi}\,\beta_G}, \quad \phi_{\mathrm{Voigt}}(k) = \frac{2}{\sqrt{\pi}}\,u_{1/2}(k)\,\operatorname{erfcx}(k)" />
-                  <span className="text-[9px] font-mono text-slate-400">
-                    Exact quadrature inversion vs. de Keijser (1982) polynomial
+                  <span className="text-[10px] font-mono text-slate-500">
+                    Exact quadrature inversion vs. de Keijser (1982)
                   </span>
                 </div>
 
                 {/* Synthesized Exact Faddeeva-Voigt + Pseudo-Voigt Peak Profile + Equivalent IB Rectangle */}
-                <div className="h-[260px] w-full bg-[#070D18] rounded-2xl p-4 border border-white/5">
+                <div
+                  className={`h-[260px] w-full rounded-xl p-4 border ${
+                    dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={profileSim.dataPoints} margin={{ top: 10, right: 25, left: 10, bottom: 25 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
                       <XAxis
                         dataKey="twoTheta"
                         type="number"
                         domain={['dataMin', 'dataMax']}
                         tickFormatter={v => `${Number(v).toFixed(2)}°`}
-                        tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
-                        label={{ value: 'Diffraction Angle 2θ (°)', position: 'bottom', offset: 10, fill: '#94a3b8', fontSize: 10, fontFamily: 'monospace' }}
+                        tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
+                        label={{ value: 'Diffraction Angle 2θ (°)', position: 'bottom', offset: 10, fill: chartLabelColor, fontSize: 10, fontFamily: 'monospace' }}
                       />
                       <YAxis
-                        tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
-                        label={{ value: 'Intensity (counts)', angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 10, fontFamily: 'monospace' }}
+                        tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
+                        label={{ value: 'Intensity (counts)', angle: -90, position: 'insideLeft', fill: chartLabelColor, fontSize: 10, fontFamily: 'monospace' }}
                       />
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#050A14', borderColor: 'rgba(244,114,182,0.4)', borderRadius: '12px', fontSize: '10px', fontFamily: 'monospace' }}
+                        contentStyle={chartTooltipStyle}
                         labelFormatter={v => `2θ = ${Number(v).toFixed(3)}°`}
                       />
-                      <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: '10px', fontFamily: 'monospace', textTransform: 'uppercase' }} />
+                      <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: '10px', fontFamily: 'monospace', color: chartLabelColor }} />
                       <Area
                         type="stepAfter"
                         dataKey="ibBoxIntensity"
                         name="Stokes–Wilson Box (I_max · β_IB)"
-                        stroke="#38bdf8"
+                        stroke="#0284c7"
                         strokeDasharray="4 3"
-                        fill="rgba(56, 189, 248, 0.10)"
+                        fill="rgba(56, 189, 248, 0.12)"
                         isAnimationActive={false}
                       />
                       <Area
                         type="monotone"
                         dataKey="exactVoigtIntensity"
                         name="Exact Faddeeva–Voigt H(k, u)"
-                        stroke="#f472b6"
+                        stroke="#ec4899"
                         strokeWidth={2.4}
-                        fill="rgba(244, 114, 182, 0.18)"
+                        fill="rgba(236, 72, 153, 0.16)"
                         isAnimationActive={false}
                       />
                       <Line
@@ -3147,35 +3934,41 @@ plt.show()
           {/* Tab 2: Residuals */}
           {activeChartTab === 'residuals' && (
             <div className="flex flex-col h-[400px]">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
-                <span>
-                  Fit Residuals (Observed Y − Fitted Y) across reflection angles 2θ
-                </span>
+              <div
+                className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                  dark ? 'text-slate-400' : 'text-slate-600'
+                }`}
+              >
+                <span>Fit Residuals (Observed Y − Fitted Y) across diffraction angle 2θ</span>
                 {result && (
-                  <span className="text-purple-300 font-bold">
-                    R² = {result.regression.rSquared.toFixed(5)} · Adj R² = {result.regression.adjustedRSquared?.toFixed(4) ?? '—'} · RMSE = {result.regression.rmse?.toExponential(2) ?? '—'} · DW = {result.regression.durbinWatson?.toFixed(2) ?? '—'}
+                  <span className={dark ? 'text-purple-300 font-semibold' : 'text-purple-700 font-semibold'}>
+                    R² {result.regression.rSquared.toFixed(5)} · Adj {result.regression.adjustedRSquared?.toFixed(4) ?? '—'} · RMSE {result.regression.rmse?.toExponential(2) ?? '—'} · DW {result.regression.durbinWatson?.toFixed(2) ?? '—'}
                   </span>
                 )}
               </div>
-              <div className="flex-1 w-full bg-[#070D18] rounded-2xl p-4 border border-white/5">
+              <div
+                className={`flex-1 w-full rounded-xl p-4 border ${
+                  dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                    <XAxis 
-                      dataKey="twoTheta" 
-                      type="number" 
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                    <XAxis
+                      dataKey="twoTheta"
+                      type="number"
                       domain={['auto', 'auto']}
-                      label={{ value: 'Diffraction Angle 2θ (°)', position: 'bottom', offset: 20, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                      label={{ value: 'Diffraction Angle 2θ (°)', position: 'bottom', offset: 20, fill: chartLabelColor, fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                     />
-                    <YAxis 
-                      label={{ value: 'Residual (ΔY)', angle: -90, position: 'insideLeft', offset: -10, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                    <YAxis
+                      label={{ value: 'Residual (ΔY)', angle: -90, position: 'insideLeft', offset: -10, fill: chartLabelColor, fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                       tickFormatter={(val) => val.toExponential(1)}
                     />
-                    <Tooltip />
-                    <Line type="monotone" dataKey={() => 0} stroke="#64748b" strokeDasharray="3 3" name="Zero Error Baseline" dot={false} />
-                    <Scatter name="Residuals" dataKey="residual" fill="#38bdf8" shape="circle" r={6} />
+                    <Tooltip contentStyle={chartTooltipStyle} formatter={(v: any) => Number(v).toExponential(3)} labelFormatter={(l) => `2θ = ${Number(l).toFixed(2)}°`} />
+                    <ReferenceLine y={0} stroke={dark ? '#64748b' : '#94a3b8'} strokeDasharray="4 3" />
+                    <Scatter name="Residuals" dataKey="residual" fill="#0ea5e9" shape="circle" r={6} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -3185,27 +3978,59 @@ plt.show()
           {/* Tab 3: Reflection Apparent Sizes */}
           {activeChartTab === 'apparentSizes' && (
             <div className="flex flex-col h-[400px]">
-              <div className="mb-2 text-[10px] font-mono text-slate-400">
-                Local Apparent Crystallite Size D_hkl for each reflection compared against Global Separated Size D
+              <div
+                className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                  dark ? 'text-slate-400' : 'text-slate-600'
+                }`}
+              >
+                <span>Local Apparent Crystallite Size D_hkl vs. Global Separated Volume Size D_v</span>
+                {result && result.sizeInterceptNm > 0 && (
+                  <span className={dark ? 'text-pink-300 font-semibold' : 'text-pink-700 font-semibold'}>
+                    Global D_v = {result.sizeInterceptNm.toFixed(1)} nm
+                  </span>
+                )}
               </div>
-              <div className="flex-1 w-full bg-[#070D18] rounded-2xl p-4 border border-white/5">
+              <div
+                className={`flex-1 w-full rounded-xl p-4 border ${
+                  dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                    <XAxis 
-                      dataKey="twoTheta" 
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                    <XAxis
+                      dataKey="twoTheta"
                       tickFormatter={(val) => `${val.toFixed(1)}°`}
-                      label={{ value: 'Reflection 2θ (°)', position: 'bottom', offset: 20, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                      label={{ value: 'Reflection 2θ (°)', position: 'bottom', offset: 20, fill: chartLabelColor, fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                     />
-                    <YAxis 
-                      label={{ value: 'Apparent Size (nm)', angle: -90, position: 'insideLeft', offset: -10, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fontSize: 10, fill: '#64748b', fontFamily: 'monospace' }}
+                    <YAxis
+                      label={{ value: 'Apparent Size (nm)', angle: -90, position: 'insideLeft', offset: -10, fill: chartLabelColor, fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fontSize: 10, fill: chartTickColor, fontFamily: 'monospace' }}
                     />
-                    <Tooltip />
+                    <Tooltip
+                      contentStyle={chartTooltipStyle}
+                      formatter={(v: any) => [`${Number(v).toFixed(2)} nm`, 'Apparent D_hkl']}
+                      labelFormatter={(l) => `2θ = ${Number(l).toFixed(2)}°`}
+                    />
+                    {result && result.sizeInterceptNm > 0 && result.sizeInterceptNm < 1000 && (
+                      <ReferenceLine
+                        y={result.sizeInterceptNm}
+                        stroke="#ec4899"
+                        strokeWidth={1.8}
+                        strokeDasharray="5 3"
+                        label={{
+                          value: `Global D_v ${result.sizeInterceptNm.toFixed(1)} nm`,
+                          position: 'insideTopRight',
+                          fill: '#ec4899',
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                        }}
+                      />
+                    )}
                     <Bar dataKey="singleSize" name="Apparent Size (nm)" fill="#10b981" radius={[4, 4, 0, 0]}>
                       {chartData.map((d, index) => (
-                        <Cell key={`cell-${index}`} fill={d.isExcluded ? '#475569' : index % 2 === 0 ? '#10b981' : '#34d399'} />
+                        <Cell key={`cell-${index}`} fill={d.isExcluded ? '#64748b' : index % 2 === 0 ? '#10b981' : '#34d399'} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -3216,93 +4041,120 @@ plt.show()
 
           {/* Tab 4: Tensors */}
           {activeChartTab === 'elasticState' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-[400px] overflow-y-auto custom-scrollbar">
-              <div className="bg-[#070D18] p-5 rounded-2xl border border-white/5 space-y-3">
-                <h4 className="text-xs font-black text-pink-400 uppercase tracking-widest flex items-center gap-2">
-                  <Cpu className="w-4 h-4" /> Continuum Elastic & Defect Tensors
-                </h4>
-                <div className="space-y-2 text-xs font-mono">
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Reference Young's Modulus (E₀):</span>
-                    <span className="text-white font-bold">{youngsModulusGPa} GPa (Anisotropic E_hkl)</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Apparent Microstrain (ε ± Δε):</span>
-                    <span className="text-cyan-300 font-bold">
-                      {result ? `${(result.strainPercent / 100).toExponential(3)}${result.strainErrorPercent ? ` ± ${(result.strainErrorPercent / 100).toExponential(2)}` : ''}` : '-'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Stokes-Wilson RMS Strain ⟨ε²⟩½:</span>
-                    <span className="text-cyan-400 font-bold">{result?.rmsStrainPercent ? `${(result.rmsStrainPercent / 100).toExponential(3)} (${result.rmsStrainPercent.toFixed(3)}%)` : '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Lattice Stress (σ ± Δσ):</span>
-                    <span className="text-pink-300 font-bold">
-                      {result?.stressMPa !== undefined ? `${result.stressMPa.toFixed(2)}${result.stressErrorMPa ? ` ± ${result.stressErrorMPa.toFixed(2)}` : ''} MPa` : '-'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Strain Energy Density (u ± Δu):</span>
-                    <span className="text-amber-300 font-bold">
-                      {result?.energyDensityKjM3 !== undefined ? `${result.energyDensityKjM3.toFixed(3)}${result.energyErrorKjM3 ? ` ± ${result.energyErrorKjM3.toFixed(3)}` : ''} kJ/m³` : '-'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Williamson-Smallman Dislocation (ρ_WS):</span>
-                    <span className="text-amber-300 font-bold">{result?.dislocationDensity10_14 !== undefined ? result.dislocationDensity10_14.toFixed(3) : '-'} × 10¹⁴ m⁻²</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Geometric Dislocation Density (δ = 1/D_V²):</span>
-                    <span className="text-amber-200 font-bold">{result?.williamsonDollarDislocation10_14 !== undefined ? result.williamsonDollarDislocation10_14.toFixed(3) : '-'} × 10¹⁴ m⁻²</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Krill–Birringer Median Diameter (D₀):</span>
-                    <span className="text-emerald-300 font-bold">
-                      {result?.logNormalMedianD0Nm ? `${result.logNormalMedianD0Nm.toFixed(2)} nm (σ_g = ${result.logNormalSigmaG?.toFixed(3)})` : '-'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Specific Surface Area (SSA):</span>
-                    <span className="text-emerald-300 font-bold">{result?.specificSurfaceAreaM2g?.toFixed(2) || '-'} m²/g</span>
+            <div className="max-h-[440px] overflow-y-auto custom-scrollbar pr-1">
+              <IBContinuumTensorGraphic
+                result={result}
+                youngsModulusGPa={youngsModulusGPa}
+                voigtShapePhi={voigtShapePhi}
+                dark={dark}
+              />
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div
+                  className={`p-4 rounded-xl border space-y-2.5 ${
+                    dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <h4 className={`text-xs font-semibold flex items-center gap-2 ${dark ? 'text-pink-400' : 'text-pink-700'}`}>
+                    <Cpu className="w-4 h-4" /> Continuum Elastic &amp; Defect Tensors
+                  </h4>
+                  <div className="space-y-1.5 text-[11px] font-mono tabular-nums">
+                    {[
+                      { label: "Reference Young's Modulus (E₀)", val: `${youngsModulusGPa} GPa (Anisotropic E_hkl)`, tone: dark ? 'text-slate-100' : 'text-slate-900' },
+                      {
+                        label: 'Apparent Microstrain (ε ± Δε)',
+                        val: result ? `${(result.strainPercent / 100).toExponential(3)}${result.strainErrorPercent ? ` ± ${(result.strainErrorPercent / 100).toExponential(2)}` : ''}` : '—',
+                        tone: dark ? 'text-cyan-300' : 'text-sky-700',
+                      },
+                      {
+                        label: 'Stokes–Wilson RMS Strain ⟨ε²⟩½',
+                        val: result?.rmsStrainPercent ? `${(result.rmsStrainPercent / 100).toExponential(3)} (${result.rmsStrainPercent.toFixed(3)}%)` : '—',
+                        tone: dark ? 'text-cyan-400' : 'text-sky-700',
+                      },
+                      {
+                        label: 'Lattice Stress (σ ± Δσ)',
+                        val: result?.stressMPa !== undefined ? `${result.stressMPa.toFixed(2)}${result.stressErrorMPa ? ` ± ${result.stressErrorMPa.toFixed(2)}` : ''} MPa` : '—',
+                        tone: dark ? 'text-pink-300' : 'text-pink-700',
+                      },
+                      {
+                        label: 'Strain Energy Density (u ± Δu)',
+                        val: result?.energyDensityKjM3 !== undefined ? `${result.energyDensityKjM3.toFixed(3)}${result.energyErrorKjM3 ? ` ± ${result.energyErrorKjM3.toFixed(3)}` : ''} kJ/m³` : '—',
+                        tone: dark ? 'text-amber-300' : 'text-amber-700',
+                      },
+                      {
+                        label: 'Williamson–Smallman ρ_WS',
+                        val: `${result?.dislocationDensity10_14 !== undefined ? result.dislocationDensity10_14.toFixed(3) : '—'} × 10¹⁴ m⁻²`,
+                        tone: dark ? 'text-amber-300' : 'text-amber-700',
+                      },
+                      {
+                        label: 'Geometric Dislocation (1/D_V²)',
+                        val: `${result?.williamsonDollarDislocation10_14 !== undefined ? result.williamsonDollarDislocation10_14.toFixed(3) : '—'} × 10¹⁴ m⁻²`,
+                        tone: dark ? 'text-amber-200' : 'text-amber-700',
+                      },
+                      {
+                        label: 'Krill–Birringer Median D₀',
+                        val: result?.logNormalMedianD0Nm ? `${result.logNormalMedianD0Nm.toFixed(2)} nm (σ_g ${result.logNormalSigmaG?.toFixed(3)})` : '—',
+                        tone: dark ? 'text-emerald-300' : 'text-emerald-700',
+                      },
+                      {
+                        label: 'Specific Surface Area (SSA)',
+                        val: `${result?.specificSurfaceAreaM2g?.toFixed(2) || '—'} m²/g`,
+                        tone: dark ? 'text-emerald-300' : 'text-emerald-700',
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className={`flex justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                          dark ? 'bg-[#0B0F19] border-slate-800/80' : 'bg-white border-slate-200/80'
+                        }`}
+                      >
+                        <span className={dark ? 'text-slate-400' : 'text-slate-600'}>{row.label}</span>
+                        <span className={`font-semibold text-right ${row.tone}`}>{row.val}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              </div>
 
-              <div className="bg-[#070D18] p-5 rounded-2xl border border-white/5 space-y-3">
-                <h4 className="text-xs font-black text-emerald-400 uppercase tracking-widest flex items-center gap-2">
-                  <Sliders className="w-4 h-4" /> Regression Statistical Metrics
-                </h4>
-                <div className="space-y-2 text-xs font-mono">
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Coefficient of Determination (R²):</span>
-                    <span className="text-purple-300 font-bold">{result?.regression.rSquared.toFixed(5) || '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Adjusted R²:</span>
-                    <span className="text-purple-300 font-bold">{result?.regression.adjustedRSquared?.toFixed(5) || '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Fisher F-Statistic (t_0.975):</span>
-                    <span className="text-emerald-300 font-bold">
-                      {result?.regression.fStatistic ? `${result.regression.fStatistic.toFixed(2)} (t=${result.regression.tCritical95?.toFixed(3)})` : '-'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Root Mean Square Error (RMSE):</span>
-                    <span className="text-cyan-300 font-bold">{result?.regression.rmse?.toExponential(3) || '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Durbin-Watson Statistic:</span>
-                    <span className="text-cyan-300 font-bold">{result?.regression.durbinWatson?.toFixed(3) || '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Slope ± Std Error:</span>
-                    <span className="text-slate-300 font-bold">{result ? `${result.regression.slope.toExponential(3)} ± ${result.regression.stdErrorSlope?.toExponential(2) || 0}` : '-'}</span>
-                  </div>
-                  <div className="flex justify-between p-2 rounded bg-black/40 border border-white/5">
-                    <span className="text-slate-400">Intercept ± Std Error:</span>
-                    <span className="text-slate-300 font-bold">{result ? `${result.regression.intercept.toExponential(3)} ± ${result.regression.stdErrorIntercept?.toExponential(2) || 0}` : '-'}</span>
+                <div
+                  className={`p-4 rounded-xl border space-y-2.5 ${
+                    dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <h4 className={`text-xs font-semibold flex items-center gap-2 ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                    <Sliders className="w-4 h-4" /> Regression Statistical Metrics
+                  </h4>
+                  <div className="space-y-1.5 text-[11px] font-mono tabular-nums">
+                    {[
+                      { label: 'Coefficient of Determination (R²)', val: result?.regression.rSquared.toFixed(5) || '—', tone: dark ? 'text-purple-300' : 'text-purple-700' },
+                      { label: 'Adjusted R²', val: result?.regression.adjustedRSquared?.toFixed(5) || '—', tone: dark ? 'text-purple-300' : 'text-purple-700' },
+                      {
+                        label: 'Fisher F-Statistic (t_0.975)',
+                        val: result?.regression.fStatistic ? `${result.regression.fStatistic.toFixed(2)} (t=${result.regression.tCritical95?.toFixed(3)})` : '—',
+                        tone: dark ? 'text-emerald-300' : 'text-emerald-700',
+                      },
+                      { label: 'Root Mean Square Error (RMSE)', val: result?.regression.rmse?.toExponential(3) || '—', tone: dark ? 'text-cyan-300' : 'text-sky-700' },
+                      { label: 'Durbin–Watson Statistic', val: result?.regression.durbinWatson?.toFixed(3) || '—', tone: dark ? 'text-cyan-300' : 'text-sky-700' },
+                      {
+                        label: 'Slope ± Std Error',
+                        val: result ? `${result.regression.slope.toExponential(3)} ± ${result.regression.stdErrorSlope?.toExponential(2) || 0}` : '—',
+                        tone: dark ? 'text-slate-200' : 'text-slate-800',
+                      },
+                      {
+                        label: 'Intercept ± Std Error',
+                        val: result ? `${result.regression.intercept.toExponential(3)} ± ${result.regression.stdErrorIntercept?.toExponential(2) || 0}` : '—',
+                        tone: dark ? 'text-slate-200' : 'text-slate-800',
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className={`flex justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                          dark ? 'bg-[#0B0F19] border-slate-800/80' : 'bg-white border-slate-200/80'
+                        }`}
+                      >
+                        <span className={dark ? 'text-slate-400' : 'text-slate-600'}>{row.label}</span>
+                        <span className={`font-semibold text-right ${row.tone}`}>{row.val}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -3311,66 +4163,105 @@ plt.show()
 
           {/* Tab 5: Model Matrix */}
           {activeChartTab === 'modelMatrix' && (
-            <div className="flex flex-col h-[400px] overflow-y-auto custom-scrollbar">
-              <div className="mb-3 text-[10px] font-mono text-slate-400 flex justify-between items-center">
-                <span>Multi-Model Comparative Matrix across all 7 Size-Strain separation formalisms (KKT-NNLS with propagated 1σ errors)</span>
-                <span className="text-emerald-400 font-bold text-[9px]">★ HIGHEST R² IDENTIFIES BEST-FIT PHYSICAL MODEL</span>
+            <div className="flex flex-col max-h-[460px] overflow-y-auto custom-scrollbar">
+              <IBModelMatrixCompareStrip
+                comparisons={result?.modelComparisons || []}
+                exactVoigt={result?.exactVoigtBenchmark}
+                activeMethod={separationMethod}
+                isExactVoigtActive={regressionMethod === 'exact_voigt_nls'}
+                onSelectMethod={(m) => {
+                  setSeparationMethod(m);
+                  if (regressionMethod === 'exact_voigt_nls') setRegressionMethod('wls_jacobian');
+                }}
+                onSelectExactVoigt={() => setRegressionMethod('exact_voigt_nls')}
+                dark={dark}
+              />
+
+              <div
+                className={`mb-2.5 text-[11px] font-mono flex flex-wrap justify-between items-center gap-2 ${
+                  dark ? 'text-slate-400' : 'text-slate-600'
+                }`}
+              >
+                <span>Multi-Model Comparative Matrix (KKT-NNLS with propagated 1σ errors)</span>
+                <span className={dark ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
+                  ★ Highest R² identifies best-fit physical model
+                </span>
               </div>
-              <div className="overflow-x-auto rounded-xl border border-white/5 bg-[#070D18]">
-                <table className="w-full text-left border-collapse font-mono text-[11px]">
+              <div
+                className={`overflow-x-auto rounded-xl border ${
+                  dark ? 'border-slate-800 bg-[#070B14]' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <table className="w-full text-left border-collapse font-mono tabular-nums text-[11px]">
                   <thead>
-                    <tr className="border-b border-white/5 bg-white/5 text-[9px] text-slate-400 font-sans uppercase tracking-widest font-black">
-                      <th className="px-3 py-3">Model</th>
-                      <th className="px-3 py-3 text-emerald-400">Size D ± ΔD (nm)</th>
-                      <th className="px-3 py-3 text-cyan-400">Strain ± Δε (×10⁻³)</th>
-                      <th className="px-3 py-3 text-pink-400">Stress (MPa)</th>
-                      <th className="px-3 py-3 text-purple-400">R²</th>
-                      <th className="px-3 py-3">RMSE</th>
-                      <th className="px-3 py-3 text-right">Action</th>
+                    <tr
+                      className={`border-b text-[10px] font-sans font-semibold ${
+                        dark
+                          ? 'border-slate-800 bg-slate-900/60 text-slate-400'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      <th className="px-3 py-2.5">Model</th>
+                      <th className={`px-3 py-2.5 ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>Size D ± ΔD (nm)</th>
+                      <th className={`px-3 py-2.5 ${dark ? 'text-cyan-400' : 'text-sky-700'}`}>Strain ± Δε (×10⁻³)</th>
+                      <th className={`px-3 py-2.5 ${dark ? 'text-pink-400' : 'text-pink-700'}`}>Stress (MPa)</th>
+                      <th className={`px-3 py-2.5 ${dark ? 'text-purple-400' : 'text-purple-700'}`}>R²</th>
+                      <th className="px-3 py-2.5">RMSE</th>
+                      <th className="px-3 py-2.5 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/5 text-slate-300">
+                  <tbody className={`divide-y ${dark ? 'divide-slate-800/80 text-slate-300' : 'divide-slate-200 text-slate-700'}`}>
                     {result?.exactVoigtBenchmark && (
-                      <tr className={`transition-colors ${regressionMethod === 'exact_voigt_nls' ? 'bg-emerald-500/15' : 'bg-emerald-500/5 hover:bg-emerald-500/10'}`}>
-                        <td className="px-3 py-3 font-bold flex items-center gap-2">
-                          <span className="text-emerald-300">Exact Faddeeva–Voigt NLS</span>
-                          <span className="text-[8px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
-                            EXACT LM
+                      <tr
+                        className={`transition-colors ${
+                          regressionMethod === 'exact_voigt_nls'
+                            ? dark
+                              ? 'bg-emerald-500/12'
+                              : 'bg-emerald-50'
+                            : dark
+                            ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                            : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                          <span className={dark ? 'text-emerald-300' : 'text-emerald-800'}>Exact Faddeeva–Voigt NLS</span>
+                          <span className="text-[10px] text-slate-500 font-normal ml-2">
+                            · Exact LM{regressionMethod === 'exact_voigt_nls' ? ' · Active' : ''}
                           </span>
-                          {regressionMethod === 'exact_voigt_nls' && (
-                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/30 font-bold">
-                              ACTIVE
-                            </span>
-                          )}
                         </td>
-                        <td className="px-3 py-3 font-bold text-emerald-300">
+                        <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                           {result.exactVoigtBenchmark.sizeNm.toFixed(1)}
                           {result.exactVoigtBenchmark.sizeErrorNm > 0 ? ` ± ${result.exactVoigtBenchmark.sizeErrorNm.toFixed(1)}` : ''} nm
                         </td>
-                        <td className="px-3 py-3 font-bold text-cyan-300">
+                        <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
                           {(result.exactVoigtBenchmark.strainPercent * 10).toFixed(2)}
                           {result.exactVoigtBenchmark.strainErrorPercent > 0 ? ` ± ${(result.exactVoigtBenchmark.strainErrorPercent * 10).toFixed(2)}` : ''}
                         </td>
-                        <td className="px-3 py-3 text-pink-300">
+                        <td className={`px-3 py-2.5 ${dark ? 'text-pink-300' : 'text-pink-700'}`}>
                           {((result.exactVoigtBenchmark.strainPercent / 100) * youngsModulusGPa * 1000).toFixed(1)}
                         </td>
-                        <td className="px-3 py-3 font-bold text-purple-300">
+                        <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-purple-300' : 'text-purple-700'}`}>
                           {result.exactVoigtBenchmark.rSquaredBeta.toFixed(4)}
                         </td>
-                        <td className="px-3 py-3 text-slate-400 font-mono text-[10px]">
+                        <td className="px-3 py-2.5 text-slate-500 text-[10px]">
                           {result.exactVoigtBenchmark.rmseDeg.toFixed(4)}°
                         </td>
-                        <td className="px-3 py-3 text-right">
+                        <td className="px-3 py-2.5 text-right">
                           <button
+                            type="button"
                             onClick={() => {
                               setRegressionMethod('exact_voigt_nls');
                               setActiveChartTab('fit');
                             }}
                             disabled={regressionMethod === 'exact_voigt_nls'}
-                            className={`px-2.5 py-1 rounded text-[9px] font-black uppercase tracking-wider transition-all border ${
+                            className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors border whitespace-nowrap ${
                               regressionMethod === 'exact_voigt_nls'
-                                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 cursor-default'
-                                : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300 cursor-pointer'
+                                ? dark
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 cursor-default'
+                                  : 'bg-emerald-100 border-emerald-400 text-emerald-800 cursor-default'
+                                : dark
+                                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300 cursor-pointer'
+                                : 'bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-700 cursor-pointer'
                             }`}
                           >
                             {regressionMethod === 'exact_voigt_nls' ? 'Active' : 'Apply'}
@@ -3385,53 +4276,72 @@ plt.show()
                           : m.modelName === 'Gaussian-WH'
                           ? 'gwh'
                           : (m.modelName.toLowerCase() as IBSeparationMethodKey);
-                      const isCurrent = separationMethod === mappedKey;
+                      const isCurrent = separationMethod === mappedKey && regressionMethod !== 'exact_voigt_nls';
                       return (
-                        <tr key={m.modelName} className={`hover:bg-white/5 transition-colors ${isCurrent ? 'bg-pink-500/10' : ''}`}>
-                          <td className="px-3 py-3 font-bold flex items-center gap-2">
-                            <span className={isCurrent ? 'text-pink-400' : 'text-white'}>{m.label}</span>
+                        <tr
+                          key={m.modelName}
+                          className={`transition-colors ${
+                            isCurrent
+                              ? dark
+                                ? 'bg-pink-500/10'
+                                : 'bg-pink-50/80'
+                              : dark
+                              ? 'hover:bg-slate-800/40'
+                              : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                            <span className={isCurrent ? (dark ? 'text-pink-300' : 'text-pink-700') : dark ? 'text-slate-100' : 'text-slate-900'}>
+                              {m.label}
+                            </span>
                             {m.isBestFit && (
-                              <span className="text-[8px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
-                                BEST FIT
+                              <span className={`ml-2 text-[10px] font-semibold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                · ★ Best Fit
                               </span>
                             )}
                             {isCurrent && (
-                              <span className="text-[8px] px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/30 font-bold">
-                                ACTIVE
+                              <span className={`ml-2 text-[10px] font-semibold ${dark ? 'text-pink-400' : 'text-pink-700'}`}>
+                                · Active
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-3 font-bold text-emerald-300">
+                          <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>
                             {m.sizeNm > 0 ? `${m.sizeNm.toFixed(1)}${m.sizeErrorNm ? ` ± ${m.sizeErrorNm.toFixed(1)}` : ''} nm` : 'Bulk (>1000 nm)'}
                             {m.fitRegime && m.fitRegime !== 'standard_ols' && (
-                              <span className="ml-1.5 text-[8px] px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 uppercase">
-                                {m.fitRegime === 'voigt_regularized' ? 'Voigt-Reg' : 'NNLS'}
+                              <span className={`ml-1.5 text-[9.5px] font-normal ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                                ({m.fitRegime === 'voigt_regularized' ? 'Voigt-Reg' : 'NNLS'})
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-3 font-bold text-cyan-300">
-                            {(m.strainPercent / 100 * 1000).toFixed(2)}{m.strainErrorPercent ? ` ± ${(m.strainErrorPercent / 100 * 1000).toFixed(2)}` : ''}
+                          <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
+                            {((m.strainPercent / 100) * 1000).toFixed(2)}{m.strainErrorPercent ? ` ± ${((m.strainErrorPercent / 100) * 1000).toFixed(2)}` : ''}
                           </td>
-                          <td className="px-3 py-3 text-pink-300">
-                            {m.stressMPa !== undefined ? m.stressMPa.toFixed(1) : '-'}
+                          <td className={`px-3 py-2.5 ${dark ? 'text-pink-300' : 'text-pink-700'}`}>
+                            {m.stressMPa !== undefined ? m.stressMPa.toFixed(1) : '—'}
                           </td>
-                          <td className="px-3 py-3 font-bold text-purple-300">
+                          <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-purple-300' : 'text-purple-700'}`}>
                             {m.rSquared.toFixed(4)}
                           </td>
-                          <td className="px-3 py-3 text-slate-400 font-mono text-[10px]">
+                          <td className="px-3 py-2.5 text-slate-500 text-[10px]">
                             {m.rmse.toExponential(2)}
                           </td>
-                          <td className="px-3 py-3 text-right">
+                          <td className="px-3 py-2.5 text-right">
                             <button
+                              type="button"
                               onClick={() => {
                                 setSeparationMethod(mappedKey);
+                                if (regressionMethod === 'exact_voigt_nls') setRegressionMethod('wls_jacobian');
                                 setActiveChartTab('fit');
                               }}
                               disabled={isCurrent}
-                              className={`px-2.5 py-1 rounded text-[9px] font-black uppercase tracking-wider transition-all border ${
-                                isCurrent 
-                                  ? 'bg-pink-500/20 border-pink-500/40 text-pink-300 cursor-default'
-                                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300 hover:text-white'
+                              className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors border whitespace-nowrap ${
+                                isCurrent
+                                  ? dark
+                                    ? 'bg-pink-500/20 border-pink-500/40 text-pink-300 cursor-default'
+                                    : 'bg-pink-50 border-pink-400 text-pink-800 cursor-default'
+                                  : dark
+                                  ? 'bg-[#0B0F19] hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white cursor-pointer'
+                                  : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-900 cursor-pointer'
                               }`}
                             >
                               {isCurrent ? 'Active' : 'Apply'}
@@ -3448,53 +4358,74 @@ plt.show()
 
           {/* Tab 6: Crystallographic Line-Profile Advisor */}
           {activeChartTab === 'advisor' && (
-            <div className="flex flex-col h-[400px] overflow-y-auto custom-scrollbar bg-[#070A12] p-5 rounded-lg border border-slate-800">
-              <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
+            <div
+              className={`flex flex-col h-[400px] overflow-y-auto custom-scrollbar p-5 rounded-xl border ${
+                dark ? 'bg-[#070B14] border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div
+                className={`flex justify-between items-center mb-4 pb-3 border-b ${
+                  dark ? 'border-slate-800' : 'border-slate-200'
+                }`}
+              >
                 <div className="flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-pink-400" />
-                  <span className="text-xs font-black text-white uppercase tracking-wider">
+                  <Cpu className={`w-4 h-4 ${dark ? 'text-pink-400' : 'text-pink-700'}`} />
+                  <span className={`text-xs font-semibold ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
                     Crystallographic Line-Profile Diagnostic Advisor
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={handleGenerateAdvisorReport}
                   disabled={isAdvisorLoading || !result}
-                  className="px-3 py-1.5 bg-pink-500/20 hover:bg-pink-500/30 border border-pink-500/40 disabled:opacity-50 text-pink-200 font-mono font-bold rounded text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  className={`px-3 py-1.5 rounded-lg border disabled:opacity-50 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    dark
+                      ? 'bg-pink-500/20 hover:bg-pink-500/30 border-pink-500/40 text-pink-200'
+                      : 'bg-pink-600 hover:bg-pink-700 border-pink-600 text-white'
+                  }`}
                 >
                   {isAdvisorLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-                  {advisorReport ? 'Regenerate Analysis' : 'Run Diagnostic Synthesis'}
+                  <span>{advisorReport ? 'Regenerate Analysis' : 'Run Diagnostic Synthesis'}</span>
                 </button>
               </div>
 
               {isAdvisorLoading && (
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 py-12">
-                  <Loader2 className="w-8 h-8 text-pink-400 animate-spin" />
-                  <p className="text-xs text-slate-400 font-mono">
+                  <Loader2 className={`w-8 h-8 animate-spin ${dark ? 'text-pink-400' : 'text-pink-600'}`} />
+                  <p className="text-xs text-slate-500 font-mono">
                     Synthesizing crystallite size, lattice microstrain anisotropy, and dislocation physics...
                   </p>
                 </div>
               )}
 
               {advisorError && !isAdvisorLoading && (
-                <div className="p-4 rounded bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-mono">
+                <div
+                  className={`p-4 rounded-lg border text-xs font-mono ${
+                    dark ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
                   {advisorError}
                 </div>
               )}
 
               {advisorReport && !isAdvisorLoading && (
-                <div className="text-slate-300 text-xs leading-relaxed space-y-3 font-sans prose prose-invert max-w-none">
+                <div
+                  className={`text-xs leading-relaxed space-y-3 font-sans prose max-w-none ${
+                    dark ? 'prose-invert text-slate-300' : 'text-slate-700'
+                  }`}
+                >
                   <Markdown>{advisorReport}</Markdown>
                 </div>
               )}
 
               {!advisorReport && !isAdvisorLoading && !advisorError && (
                 <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-500">
-                  <BookOpen className="w-10 h-10 mb-3 text-slate-600" />
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">
-                    Crystallographic Advisor Idle
+                  <BookOpen className="w-10 h-10 mb-3 opacity-60" />
+                  <p className={`text-xs font-semibold mb-1 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                    Crystallographic Advisor Ready
                   </p>
-                  <p className="text-[11px] max-w-md font-mono">
-                    Click &quot;Run Diagnostic Synthesis&quot; to evaluate microstrain anisotropy, dislocation density, and Voigt profile deconvolution for {selectedMaterial}.
+                  <p className="text-xs max-w-md">
+                    Run a diagnostic synthesis to evaluate microstrain anisotropy, dislocation density, and Voigt profile deconvolution for {selectedMaterial}.
                   </p>
                 </div>
               )}
@@ -3517,108 +4448,150 @@ plt.show()
           customScript={generateCustomPythonScript()}
         />
 
-        {/* Peak Deconstruction Table */}
+        {/* Peak Deconstruction & Calculated Sizes Table */}
         {result && result.pointsExtended && result.pointsExtended.length > 0 && (
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-lg p-5 shadow-xl relative overflow-hidden">
-            <div className="flex justify-between items-center mb-4 relative z-10">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-[#070A12] rounded border border-emerald-500/30">
-                  <Database className="w-4 h-4 text-emerald-400" />
-                </div>
-                <div>
-                  <h3 className="text-xs font-black text-white uppercase tracking-[0.16em]">Peak Deconstruction &amp; Calculated Sizes</h3>
-                  <p className="text-[9px] text-slate-400 mt-0.5 uppercase tracking-wider font-mono">
-                    {decouplingMethod.toUpperCase()} deconvolution &bull; {separationMethod.toUpperCase()} coordinate transformation
-                  </p>
-                </div>
+          <div
+            className={`rounded-xl border p-5 overflow-hidden ${
+              dark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <div>
+                <h3 className={`text-sm font-bold tracking-tight ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  Peak Deconstruction &amp; Calculated Sizes
+                </h3>
+                <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                  {decouplingMethod.toUpperCase()} deconvolution · {separationMethod.toUpperCase()} coordinate transformation
+                </p>
               </div>
 
               {excludedIndices.length > 0 && (
-                <span className="text-[9px] px-2 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30 font-mono font-bold">
+                <span className={`text-xs font-mono font-semibold ${dark ? 'text-amber-400' : 'text-amber-700'}`}>
                   {excludedIndices.length} outlier(s) excluded from regression
                 </span>
               )}
             </div>
 
-            <div className="relative z-10 overflow-x-auto rounded border border-slate-800 bg-[#070A12]">
-              <table className="w-full text-left border-collapse font-mono text-[11px]">
+            <div
+              className={`overflow-x-auto rounded-lg border ${
+                dark ? 'border-slate-800 bg-[#070B14]' : 'border-slate-200 bg-white'
+              }`}
+            >
+              <table className="w-full text-left border-collapse font-mono tabular-nums text-[11px]">
                 <thead>
-                  <tr className="border-b border-white/5 bg-white/5 text-[9px] text-slate-400 font-sans uppercase tracking-widest font-black">
-                    <th className="px-3 py-3 text-center">Status</th>
-                    <th className="px-4 py-3 text-emerald-400">Reflection (2θ)</th>
-                    <th className="px-3 py-3 text-cyan-400">HKL</th>
-                    <th className="px-3 py-3">d (Å)</th>
-                    <th className="px-3 py-3">β_Obs (°)</th>
-                    <th className="px-3 py-3">β_Inst (°)</th>
-                    <th className="px-3 py-3">β_Sample (°)</th>
-                    <th className="px-4 py-3 font-sans font-black text-pink-400">Single D (nm)</th>
-                    <th className="px-3 py-3 text-amber-400">ρ_d (×10¹⁴)</th>
-                    <th className="px-3 py-3 text-right">Residual (ΔY)</th>
-                    <th className="px-3 py-3 text-center">Action</th>
+                  <tr
+                    className={`border-b text-[10px] font-sans font-semibold ${
+                      dark
+                        ? 'border-slate-800 bg-slate-900/60 text-slate-400'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <th className="px-3 py-2.5 text-center">State</th>
+                    <th className={`px-3.5 py-2.5 ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>Reflection (2θ)</th>
+                    <th className={`px-3 py-2.5 ${dark ? 'text-cyan-400' : 'text-sky-700'}`}>HKL</th>
+                    <th className="px-3 py-2.5">d (Å)</th>
+                    <th className="px-3 py-2.5">β_Obs (°)</th>
+                    <th className="px-3 py-2.5">β_Inst (°)</th>
+                    <th className="px-3 py-2.5">β_Sample (°)</th>
+                    <th className={`px-3.5 py-2.5 ${dark ? 'text-pink-400' : 'text-pink-700'}`}>Single D (nm)</th>
+                    <th className={`px-3 py-2.5 ${dark ? 'text-amber-400' : 'text-amber-700'}`}>ρ_d (×10¹⁴)</th>
+                    <th className="px-3 py-2.5 text-right">Residual (ΔY)</th>
+                    <th className="px-3 py-2.5 text-center">Toggle</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5 text-slate-300">
+                <tbody className={`divide-y ${dark ? 'divide-slate-800/80 text-slate-300' : 'divide-slate-200 text-slate-700'}`}>
                   {result.pointsExtended.map((p, idx) => {
                     const isEx = p.isExcluded || excludedIndices.includes(idx);
                     return (
-                      <tr 
-                        key={idx} 
-                        className={`hover:bg-white/5 transition-colors group/row ${isEx ? 'opacity-40 line-through bg-red-950/10' : ''}`}
+                      <tr
+                        key={idx}
+                        className={`transition-colors ${
+                          isEx
+                            ? dark
+                              ? 'opacity-45 line-through bg-rose-950/15'
+                              : 'opacity-50 line-through bg-rose-50/50'
+                            : dark
+                            ? 'hover:bg-slate-800/40'
+                            : 'hover:bg-slate-50'
+                        }`}
                       >
-                        <td className="px-3 py-3 text-center">
-                          {isEx ? (
-                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30 uppercase font-black font-sans">
-                              Excl
-                            </span>
-                          ) : (
-                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase font-black font-sans">
-                              Fit
-                            </span>
-                          )}
+                        <td className="px-3 py-2.5 text-center font-sans text-[10px] font-semibold">
+                          <span
+                            className={
+                              isEx
+                                ? dark
+                                  ? 'text-rose-400'
+                                  : 'text-rose-600'
+                                : dark
+                                ? 'text-emerald-400'
+                                : 'text-emerald-700'
+                            }
+                          >
+                            {isEx ? 'Excluded' : 'Active'}
+                          </span>
                         </td>
-                        <td className="px-4 py-3 font-bold text-emerald-400">
+                        <td className={`px-3.5 py-2.5 font-semibold ${dark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                           {p.twoTheta.toFixed(3)}°
                         </td>
-                        <td className="px-3 py-3 font-bold text-cyan-300">
-                          {p.hkl ? `(${p.hkl.join(' ')})` : '-'}
+                        <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>
+                          {p.hkl ? `(${p.hkl.join(' ')})` : '—'}
                         </td>
-                        <td className="px-3 py-3 text-slate-400">
-                          {p.dSpacing ? p.dSpacing.toFixed(3) : '-'}
+                        <td className="px-3 py-2.5 text-slate-500">
+                          {p.dSpacing ? p.dSpacing.toFixed(3) : '—'}
                         </td>
-                        <td className="px-3 py-3 text-slate-400">
+                        <td className="px-3 py-2.5 text-slate-500">
                           {p.betaObsDeg.toFixed(4)}°
                         </td>
-                        <td className="px-3 py-3 text-slate-500">
+                        <td className="px-3 py-2.5 text-slate-500">
                           {p.betaInstDeg.toFixed(4)}°
                         </td>
-                        <td className="px-3 py-3 text-slate-300 font-bold">
+                        <td className={`px-3 py-2.5 font-semibold ${dark ? 'text-slate-200' : 'text-slate-900'}`}>
                           {p.betaSampleDeg > 0 ? `${p.betaSampleDeg.toFixed(4)}°` : '0.0000°'}
                         </td>
-                        <td className="px-4 py-3 font-bold text-pink-400">
+                        <td className={`px-3.5 py-2.5 font-semibold ${dark ? 'text-pink-400' : 'text-pink-700'}`}>
                           {p.singlePeakSizeNm > 0 ? (
                             `${p.singlePeakSizeNm.toFixed(2)} nm`
                           ) : (
-                            <span className="text-amber-400 text-[10px] uppercase font-black">Bulk (&gt;1000 nm)</span>
+                            <span className={dark ? 'text-amber-400 text-[10px]' : 'text-amber-700 text-[10px]'}>
+                              Bulk (&gt;1000 nm)
+                            </span>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-amber-300 font-mono">
-                          {p.dislocationDensity10_14 !== undefined ? p.dislocationDensity10_14.toFixed(2) : '-'}
+                        <td className={`px-3 py-2.5 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                          {p.dislocationDensity10_14 !== undefined ? p.dislocationDensity10_14.toFixed(2) : '—'}
                         </td>
-                        <td className="px-3 py-3 text-right font-mono text-[10px] text-slate-400">
+                        <td className="px-3 py-2.5 text-right text-[10px]">
                           {p.residual !== undefined ? (
-                            <span className={p.residual > 0 ? 'text-amber-400' : 'text-emerald-400'}>
-                              {p.residual > 0 ? '+' : ''}{p.residual.toExponential(2)}
+                            <span
+                              className={
+                                p.residual > 0
+                                  ? dark
+                                    ? 'text-amber-400'
+                                    : 'text-amber-700'
+                                  : dark
+                                  ? 'text-emerald-400'
+                                  : 'text-emerald-700'
+                              }
+                            >
+                              {p.residual > 0 ? '+' : ''}
+                              {p.residual.toExponential(2)}
                             </span>
-                          ) : '-'}
+                          ) : (
+                            '—'
+                          )}
                         </td>
-                        <td className="px-3 py-3 text-center">
+                        <td className="px-3 py-2.5 text-center">
                           <button
                             type="button"
                             onClick={() => toggleExcludePeak(idx)}
-                            className={`p-1.5 rounded-lg border transition-all ${
+                            className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
                               isEx
-                                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                                : 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/30'
+                                ? dark
+                                  ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
+                                : dark
+                                ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border-rose-500/30'
+                                : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300'
                             }`}
                             title={isEx ? 'Include reflection in fit' : 'Exclude reflection as outlier'}
                           >

@@ -15,6 +15,18 @@ try:
 except ImportError:
     HAS_SCIPY = False
 
+try:
+    import lmfit
+    HAS_LMFIT = True
+except ImportError:
+    HAS_LMFIT = False
+
+try:
+    from pybaselines import Baseline as PyBaselinesFitter
+    HAS_PYBASELINES = True
+except ImportError:
+    HAS_PYBASELINES = False
+
 # Fallback definition for peak simulation if SciPy is not available or crashes
 # Uses pseudo-Voigt profile: eta * Lorentzian + (1 - eta) * Gaussian
 def pseudo_voigt(x, xo, fwhm, eta):
@@ -182,9 +194,22 @@ def run_rietveld_refinement(payload: dict) -> dict:
         y_obs_arr = y_observed_noisy
 
     # Initialize current starting parameter states for optimization
-    # Background coefficients estimate (initialized near average level of lowest segments)
+    # Use pybaselines AsLS amorphous background estimation when available for superior Chebyshev initialization
     bkg_coeffs_est = np.zeros(bg_terms)
-    bkg_coeffs_est[0] = np.percentile(y_observed_noisy, 15)
+    pybaselines_used = False
+    if HAS_PYBASELINES and bg_terms > 0:
+        try:
+            bl_fitter = PyBaselinesFitter(x_data=two_theta_grid)
+            bg_asls_est, _ = bl_fitter.asls(y_observed_noisy, lam=1e6, p=0.01)
+            x_min_g, x_max_g = float(np.min(two_theta_grid)), float(np.max(two_theta_grid))
+            x_scaled_g = 2.0 * (two_theta_grid - x_min_g) / max(1e-9, x_max_g - x_min_g) - 1.0
+            cheb_fit = np.polynomial.chebyshev.chebfit(x_scaled_g, bg_asls_est, max(0, bg_terms - 1))
+            bkg_coeffs_est[:len(cheb_fit)] = cheb_fit[:bg_terms]
+            pybaselines_used = True
+        except Exception:
+            bkg_coeffs_est[0] = np.percentile(y_observed_noisy, 15)
+    else:
+        bkg_coeffs_est[0] = np.percentile(y_observed_noisy, 15)
 
     # 5. Build parameterized objective function for SciPy Solver
     # Parameter packing vector x_params:
@@ -295,12 +320,40 @@ def run_rietveld_refinement(payload: dict) -> dict:
             return math.sqrt(num / den) * 100.0
         return 999.0
 
-    # 6. Execute Nonlinear Multi-Cycle Optimization
+    # 6. Execute Nonlinear Multi-Cycle Optimization (LMFIT Levenberg-Marquardt -> SciPy Powell -> NumPy fallback)
     opt_success = False
     opt_msg = "SciPy stack unavailable"
-    final_params = initial_guess
+    solver_engine = "numpy_fallback"
+    final_params = initial_guess.copy()
+    param_stderrs = np.zeros_like(initial_guess, dtype=float)
 
-    if HAS_SCIPY:
+    if HAS_LMFIT:
+        try:
+            lm_params = lmfit.Parameters()
+            for idx_p, (val0, (b_lo, b_hi)) in enumerate(zip(initial_guess, bounds)):
+                lm_params.add(f"p_{idx_p}", value=float(np.clip(val0, b_lo, b_hi)), min=float(b_lo), max=float(b_hi))
+
+            sqrt_weights = np.sqrt(1.0 / np.clip(y_observed_noisy, 0.1, None))
+
+            def lm_residual(p_obj):
+                vec = np.array([p_obj[f"p_{i}"].value for i in range(len(initial_guess))], dtype=float)
+                y_c = calculate_pattern(vec)
+                return (y_observed_noisy - y_c) * sqrt_weights
+
+            lm_res = lmfit.minimize(lm_residual, lm_params, method="leastsq", max_nfev=1800)
+            cand_params = np.array([lm_res.params[f"p_{i}"].value for i in range(len(initial_guess))], dtype=float)
+            if objective_rwp(cand_params) <= objective_rwp(initial_guess) + 1e-6:
+                final_params = cand_params
+                for i in range(len(initial_guess)):
+                    se = lm_res.params[f"p_{i}"].stderr
+                    param_stderrs[i] = float(se) if se is not None and np.isfinite(se) else 0.0
+                opt_success = bool(lm_res.success)
+                opt_msg = f"LMFIT Levenberg-Marquardt converged ({lm_res.nfev} evals)"
+                solver_engine = "lmfit_leastsq"
+        except Exception as lm_err:
+            opt_msg = f"LMFIT fallback triggered: {lm_err}"
+
+    if solver_engine == "numpy_fallback" and HAS_SCIPY:
         try:
             # We run Powell optimizer as it handles correlated crystallographic matrices safely
             res_opt = minimize(
@@ -313,10 +366,11 @@ def run_rietveld_refinement(payload: dict) -> dict:
             final_params = res_opt.x
             opt_success = res_opt.success
             opt_msg = res_opt.message
+            solver_engine = "scipy_powell"
         except Exception as err:
             opt_msg = f"Optimization crashed: {err}"
             opt_success = False
-    else:
+    elif solver_engine == "numpy_fallback":
         # Fallback coordinate descent solver to guarantee 100% stable execution if SciPy is missing
         opt_msg = "NumPy Fallback Coordinate Descent Solver"
         for _ in range(3): # epochs
@@ -437,6 +491,16 @@ def run_rietveld_refinement(payload: dict) -> dict:
                 "diff": round(float(y_diff_arr[idx]), 2)
             })
 
+    parsed_as_err = [0.0 for _ in parsed_phases]
+    parsed_fwhms_err = [0.0 for _ in parsed_phases]
+    for md, se in zip(param_meta, param_stderrs):
+        idx = md.get("phase_idx", -1)
+        if idx >= 0:
+            if md["type"] == "a":
+                parsed_as_err[idx] = float(se)
+            elif md["type"] == "fwhm":
+                parsed_fwhms_err[idx] = float(se)
+
     # Prepare report phases
     for idx, ph in enumerate(parsed_phases):
         vol_calc = parsed_as[idx] ** 3
@@ -445,10 +509,12 @@ def run_rietveld_refinement(payload: dict) -> dict:
             "phaseType": ph["phaseType"],
             "initial_a": round(ph["a"], 4),
             "refined_a": round(parsed_as[idx], 5),
+            "refined_a_err": round(parsed_as_err[idx], 5),
             "initial_scale": round(ph["scale"], 1),
             "refined_scale": round(parsed_scales[idx], 2),
             "initial_fwhm": round(ph["fwhm"], 3),
             "refined_fwhm": round(parsed_fwhms[idx], 4),
+            "refined_fwhm_err": round(parsed_fwhms_err[idx], 4),
             "initial_eta": round(ph["eta"], 2),
             "refined_eta": round(parsed_etas[idx], 3),
             "volume": round(vol_calc, 3)
@@ -457,6 +523,9 @@ def run_rietveld_refinement(payload: dict) -> dict:
     return {
         "success": True,
         "optimizer_status": opt_msg,
+        "solver_engine": solver_engine,
+        "lmfit_enabled": HAS_LMFIT,
+        "pybaselines_enabled": pybaselines_used,
         "r_factors": {
             "r_wp_initial": round(objective_rwp(initial_guess), 3),
             "r_wp_final": round(r_wp_final, 3),

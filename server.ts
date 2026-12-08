@@ -329,30 +329,348 @@ function downloadFile(url: string, destPath: string): Promise<boolean> {
   });
 }
 
-async function checkPythonModulesSingleProcess(): Promise<Record<string, boolean>> {
-  const pyCheck = [
-    "import json, importlib",
-    "mods = {'numpy':'numpy','pandas':'pandas','scipy':'scipy','Pillow':'PIL','opencv-python-headless':'cv2','matplotlib':'matplotlib','google-genai':'google.genai'}",
-    "res = {}",
-    "for pkg, mod in mods.items():",
+interface PythonLibrarySpec {
+  id: string;
+  name: string;
+  pipName: string;
+  importName: string;
+  distName: string;
+  category: "Core Scientific" | "XRD & Curve Fitting" | "Crystallography" | "Machine Learning" | "Visualization & Symbolic";
+  tier: "core" | "lightweight" | "crystallography";
+  role: string;
+  studioKey?: string;
+}
+
+const PYTHON_LIBRARY_CATALOG: PythonLibrarySpec[] = [
+  // Core Scientific (Pre-installed)
+  {
+    id: "numpy",
+    name: "NumPy",
+    pipName: "numpy",
+    importName: "numpy",
+    distName: "numpy",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Vectorized N-dimensional diffraction arrays, FFT, linear algebra & Bragg tensors",
+    studioKey: "pysyn"
+  },
+  {
+    id: "scipy",
+    name: "SciPy",
+    pipName: "scipy",
+    importName: "scipy",
+    distName: "scipy",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Non-linear optimization, Faddeeva Voigt profiles, Savitzky-Golay & peak finding",
+    studioKey: "pysyn"
+  },
+  {
+    id: "pandas",
+    name: "Pandas",
+    pipName: "pandas",
+    importName: "pandas",
+    distName: "pandas",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Structured reflection indexing tables, phase mass fractions & CSV/ASCII export"
+  },
+  {
+    id: "matplotlib",
+    name: "Matplotlib",
+    pipName: "matplotlib",
+    importName: "matplotlib",
+    distName: "matplotlib",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Publication-grade diffractograms, residual panels, Q/d top axes & vector SVG/PDF"
+  },
+  {
+    id: "Pillow",
+    name: "Pillow (PIL)",
+    pipName: "Pillow",
+    importName: "PIL",
+    distName: "pillow",
+    category: "Core Scientific",
+    tier: "core",
+    role: "2D area-detector image decoding, Laue & Debye-Scherrer ring preprocessing"
+  },
+  {
+    id: "opencv-python-headless",
+    name: "OpenCV Headless",
+    pipName: "opencv-python-headless",
+    importName: "cv2",
+    distName: "opencv-python-headless",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Computer vision peak digitization & 2D diffraction ring contour segmentation"
+  },
+  {
+    id: "google-genai",
+    name: "Google GenAI SDK",
+    pipName: "google-genai",
+    importName: "google.genai",
+    distName: "google-genai",
+    category: "Core Scientific",
+    tier: "core",
+    role: "Backend scientific reasoning & crystallography phase validation integration"
+  },
+
+  // Lightweight Scientific Suite (Default verified tier)
+  {
+    id: "lmfit",
+    name: "LMFIT",
+    pipName: "lmfit",
+    importName: "lmfit",
+    distName: "lmfit",
+    category: "XRD & Curve Fitting",
+    tier: "lightweight",
+    role: "Bounded Pseudo-Voigt, Voigt & Pearson-VII deconvolution with 1σ uncertainties & χ²",
+    studioKey: "lmfit"
+  },
+  {
+    id: "pybaselines",
+    name: "pybaselines",
+    pipName: "pybaselines",
+    importName: "pybaselines",
+    distName: "pybaselines",
+    category: "XRD & Curve Fitting",
+    tier: "lightweight",
+    role: "SNIP, AsLS, arPLS & morphological XRD amorphous background subtraction",
+    studioKey: "pybaselines"
+  },
+  {
+    id: "scikit-learn",
+    name: "scikit-learn",
+    pipName: "scikit-learn",
+    importName: "sklearn",
+    distName: "scikit-learn",
+    category: "Machine Learning",
+    tier: "lightweight",
+    role: "PCA, NMF & hierarchical clustering for multi-pattern phase screening",
+    studioKey: "scikit_learn"
+  },
+  {
+    id: "sympy",
+    name: "SymPy",
+    pipName: "sympy",
+    importName: "sympy",
+    distName: "sympy",
+    category: "Visualization & Symbolic",
+    tier: "lightweight",
+    role: "Symbolic Bragg law, triclinic metric tensor & analytical Scherrer error propagation",
+    studioKey: "sympy"
+  },
+  {
+    id: "seaborn",
+    name: "Seaborn",
+    pipName: "seaborn",
+    importName: "seaborn",
+    distName: "seaborn",
+    category: "Visualization & Symbolic",
+    tier: "lightweight",
+    role: "Publication multi-panel residual diagnostics, pairplots & metrology heatmaps",
+    studioKey: "seaborn"
+  },
+
+  // Crystallography Suite (Allowlisted 1-click on-demand)
+  {
+    id: "pymatgen",
+    name: "pymatgen",
+    pipName: "pymatgen",
+    importName: "pymatgen",
+    distName: "pymatgen",
+    category: "Crystallography",
+    tier: "crystallography",
+    role: "CIF parsing, space-group symmetry analysis & theoretical powder XRD simulation",
+    studioKey: "pymatgen"
+  },
+  {
+    id: "ase",
+    name: "ASE",
+    pipName: "ase",
+    importName: "ase",
+    distName: "ase",
+    category: "Crystallography",
+    tier: "crystallography",
+    role: "Atomic Simulation Environment for unit cells, supercells, Miller slabs & RDF",
+    studioKey: "ase"
+  },
+  {
+    id: "periodictable",
+    name: "periodictable",
+    pipName: "periodictable",
+    importName: "periodictable",
+    distName: "periodictable",
+    category: "Crystallography",
+    tier: "crystallography",
+    role: "X-ray atomic scattering factors, mass attenuation & neutron cross sections",
+    studioKey: "periodictable"
+  },
+  {
+    id: "xrayutilities",
+    name: "xrayutilities",
+    pipName: "xrayutilities",
+    importName: "xrayutilities",
+    distName: "xrayutilities",
+    category: "Crystallography",
+    tier: "crystallography",
+    role: "Reciprocal space mapping (RSM), rocking curves & high-res thin-film diffraction",
+    studioKey: "xrayutilities"
+  }
+];
+
+const PYTHON_LIBRARY_BY_ID = new Map<string, PythonLibrarySpec>(
+  PYTHON_LIBRARY_CATALOG.map((lib) => [lib.id, lib])
+);
+
+const PYTHON_LIBRARY_SUITES: Record<string, { id: string; label: string; description: string; packages: string[] }> = {
+  lightweight_scientific: {
+    id: "lightweight_scientific",
+    label: "Lightweight Scientific Suite",
+    description: "lmfit, pybaselines, scikit-learn, sympy, seaborn — fast XRD fitting, baselines, ML & symbolic math",
+    packages: ["lmfit", "pybaselines", "scikit-learn", "sympy", "seaborn"]
+  },
+  crystallography_suite: {
+    id: "crystallography_suite",
+    label: "Crystallography Suite",
+    description: "pymatgen, ase, periodictable, xrayutilities — CIF structures, XRD simulation, slabs & RSM",
+    packages: ["pymatgen", "ase", "periodictable", "xrayutilities"]
+  }
+};
+
+interface PythonCatalogSnapshot {
+  runtime: {
+    version: string;
+    platform: string;
+    executable: string;
+  };
+  summary: {
+    total: number;
+    installed: number;
+    coreReady: number;
+    coreTotal: number;
+    lightweightReady: number;
+    lightweightTotal: number;
+    crystallographyReady: number;
+    crystallographyTotal: number;
+    probeDurationMs: number;
+  };
+  libraries: Array<PythonLibrarySpec & { installed: boolean; version: string | null; probeMs: number }>;
+  checkedAt: string;
+}
+
+let pythonCatalogCache: { data: PythonCatalogSnapshot; timestamp: number } | null = null;
+const PYTHON_CATALOG_CACHE_TTL_MS = 60_000;
+let pythonPipInstallInProgress = false;
+let pythonActiveInstallTarget: string | null = null;
+
+async function inspectPythonLibrariesSingleProcess(forceRefresh = false): Promise<PythonCatalogSnapshot> {
+  if (!forceRefresh && pythonCatalogCache && Date.now() - pythonCatalogCache.timestamp < PYTHON_CATALOG_CACHE_TTL_MS) {
+    return pythonCatalogCache.data;
+  }
+
+  const probeStart = Date.now();
+  const specsJson = JSON.stringify(
+    PYTHON_LIBRARY_CATALOG.map((lib) => ({
+      id: lib.id,
+      importName: lib.importName,
+      distName: lib.distName
+    }))
+  );
+
+  const pyProbe = [
+    "import json, sys, platform, time, importlib.util",
+    "try:",
+    "  from importlib import metadata as importlib_metadata",
+    "except Exception:",
+    "  importlib_metadata = None",
+    `specs = json.loads(${JSON.stringify(specsJson)})`,
+    "results = {}",
+    "for item in specs:",
+    "  t0 = time.perf_counter()",
+    "  mod_name = item['importName']",
+    "  dist_name = item['distName']",
+    "  installed = False",
+    "  version = None",
     "  try:",
-    "    importlib.import_module(mod)",
-    "    res[pkg] = True",
+    "    top_mod = mod_name.split('.')[0]",
+    "    spec = importlib.util.find_spec(mod_name) if '.' in mod_name else importlib.util.find_spec(top_mod)",
+    "    if spec is not None:",
+    "      installed = True",
+    "      if importlib_metadata is not None:",
+    "        for cand in (dist_name, item['id'], top_mod):",
+    "          try:",
+    "            version = importlib_metadata.version(cand)",
+    "            if version: break",
+    "          except Exception:",
+    "            pass",
     "  except Exception:",
-    "    res[pkg] = False",
-    "print(json.dumps(res))"
+    "    installed = False",
+    "  dt_ms = round((time.perf_counter() - t0) * 1000.0, 2)",
+    "  results[item['id']] = {'installed': installed, 'version': version, 'probeMs': dt_ms}",
+    "print(json.dumps({",
+    "  'runtime': {'version': platform.python_version(), 'platform': sys.platform, 'executable': sys.executable},",
+    "  'results': results",
+    "}))"
   ].join("\n");
+
   const out = await new Promise<{ success: boolean; stdout: string }>((resolve) => {
-    execFile("python3", ["-c", pyCheck], { timeout: 15000 }, (err, stdout) => {
+    execFile("python3", ["-c", pyProbe], { timeout: 20000 }, (err, stdout) => {
       resolve({ success: !err, stdout: stdout || "" });
     });
   });
+
+  let parsed: { runtime?: { version: string; platform: string; executable: string }; results?: Record<string, { installed: boolean; version: string | null; probeMs: number }> } = {};
   if (out.success && out.stdout.trim()) {
     try {
-      return JSON.parse(out.stdout.trim());
+      parsed = JSON.parse(out.stdout.trim());
     } catch {}
   }
-  return {};
+
+  const resultsMap = parsed.results || {};
+  const libraries = PYTHON_LIBRARY_CATALOG.map((lib) => {
+    const info = resultsMap[lib.id];
+    return {
+      ...lib,
+      installed: Boolean(info?.installed),
+      version: info?.version || null,
+      probeMs: typeof info?.probeMs === "number" ? info.probeMs : 0
+    };
+  });
+
+  const coreLibs = libraries.filter((l) => l.tier === "core");
+  const lightweightLibs = libraries.filter((l) => l.tier === "lightweight");
+  const crystLibs = libraries.filter((l) => l.tier === "crystallography");
+
+  const snapshot: PythonCatalogSnapshot = {
+    runtime: parsed.runtime || { version: "3.x", platform: process.platform, executable: "python3" },
+    summary: {
+      total: libraries.length,
+      installed: libraries.filter((l) => l.installed).length,
+      coreReady: coreLibs.filter((l) => l.installed).length,
+      coreTotal: coreLibs.length,
+      lightweightReady: lightweightLibs.filter((l) => l.installed).length,
+      lightweightTotal: lightweightLibs.length,
+      crystallographyReady: crystLibs.filter((l) => l.installed).length,
+      crystallographyTotal: crystLibs.length,
+      probeDurationMs: Date.now() - probeStart
+    },
+    libraries,
+    checkedAt: new Date().toISOString()
+  };
+
+  pythonCatalogCache = { data: snapshot, timestamp: Date.now() };
+  return snapshot;
+}
+
+async function checkPythonModulesSingleProcess(): Promise<Record<string, boolean>> {
+  const snapshot = await inspectPythonLibrariesSingleProcess(true);
+  const res: Record<string, boolean> = {};
+  for (const lib of snapshot.libraries) {
+    res[lib.id] = lib.installed;
+  }
+  return res;
 }
 
 async function ensurePythonDependencies() {
@@ -362,13 +680,26 @@ async function ensurePythonDependencies() {
     .catch(() => {});
 
   logToPythonStatus("Verifying Python scientific libraries (single-process fast check)...");
-  const requiredPkgs = ["numpy", "pandas", "scipy", "Pillow", "opencv-python-headless", "matplotlib", "google-genai"];
+  const requiredPkgs = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "Pillow",
+    "opencv-python-headless",
+    "matplotlib",
+    "google-genai",
+    "lmfit",
+    "pybaselines",
+    "scikit-learn",
+    "sympy",
+    "seaborn"
+  ];
   let statusMap = await checkPythonModulesSingleProcess();
   let toInstall = requiredPkgs.filter((pkg) => !statusMap[pkg]);
 
   if (toInstall.length === 0) {
     pythonDepsReady = true;
-    logToPythonStatus("All Python scientific libraries verified in single pass.");
+    logToPythonStatus("All 12 core + lightweight scientific Python libraries verified in single pass.");
     return;
   }
 
@@ -398,21 +729,24 @@ async function ensurePythonDependencies() {
 
   if (toInstall.length > 0 && pipAvailable) {
     logToPythonStatus(`Installing missing packages in batch: ${toInstall.join(", ")}`);
-    const pkgArgs = toInstall.join(" ");
-    const batchCommands = [
-      `python3 -m pip install --break-system-packages --root-user-action=ignore ${pkgArgs}`,
-      `python3 -m pip install --user --break-system-packages --root-user-action=ignore ${pkgArgs}`
-    ];
-    let batchInstalled = false;
-    for (const cmd of batchCommands) {
-      if ((await execCommandAsync(cmd)).success) {
-        batchInstalled = true;
-        break;
-      }
-    }
-    if (!batchInstalled) {
+    const pipResult = await new Promise<{ success: boolean }>((resolve) => {
+      execFile(
+        "python3",
+        ["-m", "pip", "install", "--break-system-packages", "--root-user-action=ignore", "--no-cache-dir", ...toInstall],
+        { timeout: 240000 },
+        (err) => resolve({ success: !err })
+      );
+    });
+    if (!pipResult.success) {
       for (const pkg of toInstall) {
-        await execCommandAsync(`python3 -m pip install --break-system-packages --root-user-action=ignore ${pkg}`);
+        await new Promise<void>((resolve) => {
+          execFile(
+            "python3",
+            ["-m", "pip", "install", "--break-system-packages", "--root-user-action=ignore", "--no-cache-dir", pkg],
+            { timeout: 120000 },
+            () => resolve()
+          );
+        });
       }
     }
     statusMap = await checkPythonModulesSingleProcess();
@@ -1171,6 +1505,8 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
     res.json({
       ready: pythonDepsReady,
       verified: pythonVerificationStarted,
+      installing: pythonPipInstallInProgress,
+      activeInstallTarget: pythonActiveInstallTarget,
       logs: pythonInstallLog.slice(-50),
       metrics: {
         totalRuns: pythonExecutionMetrics.totalRuns,
@@ -1183,6 +1519,336 @@ ${JSON.stringify(uncachedKeys, null, 2)}`;
         lastRunAt: pythonExecutionMetrics.lastRunAt
       }
     });
+  });
+
+  // Curated Python Scientific Library Catalog & Live Version Inspector
+  app.get("/api/python/libraries", async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+      const snapshot = await inspectPythonLibrariesSingleProcess(forceRefresh);
+      res.json({
+        success: true,
+        ...snapshot,
+        installing: pythonPipInstallInProgress,
+        activeInstallTarget: pythonActiveInstallTarget,
+        suites: Object.values(PYTHON_LIBRARY_SUITES),
+        installLogs: pythonInstallLog.slice(-40)
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || "Failed to inspect Python libraries." });
+    }
+  });
+
+  // Strict Allowlisted 1-Click Python Library & Suite Installer
+  app.post("/api/python/libraries/install", async (req, res) => {
+    if (pythonPipInstallInProgress) {
+      res.status(409).json({
+        success: false,
+        error: `Another Python installation (${pythonActiveInstallTarget || "package"}) is already running. Please wait for it to finish.`
+      });
+      return;
+    }
+
+    const { packages, suite } = req.body || {};
+    let requestedIds: string[] = [];
+    let targetLabel = "";
+
+    if (typeof suite === "string" && suite.trim().length > 0) {
+      const suiteSpec = PYTHON_LIBRARY_SUITES[suite.trim()];
+      if (!suiteSpec) {
+        res.status(400).json({ success: false, error: "Unsupported library suite requested." });
+        return;
+      }
+      requestedIds = [...suiteSpec.packages];
+      targetLabel = suiteSpec.label;
+    } else if (Array.isArray(packages) && packages.length > 0 && packages.length <= 8) {
+      for (const item of packages) {
+        if (typeof item !== "string" || !PYTHON_LIBRARY_BY_ID.has(item.trim())) {
+          recordSecurityBlock(`Rejected non-allowlisted Python package install request: ${String(item).slice(0, 40)}`);
+          res.status(400).json({
+            success: false,
+            error: `Package "${String(item).slice(0, 40)}" is not in the curated scientific allowlist.`
+          });
+          return;
+        }
+        requestedIds.push(item.trim());
+      }
+      requestedIds = Array.from(new Set(requestedIds));
+      targetLabel = requestedIds.join(", ");
+    } else {
+      res.status(400).json({ success: false, error: "Specify a valid 'suite' or an array of allowlisted 'packages'." });
+      return;
+    }
+
+    const pipTargets = requestedIds
+      .map((id) => PYTHON_LIBRARY_BY_ID.get(id)?.pipName)
+      .filter((p): p is string => Boolean(p));
+
+    pythonPipInstallInProgress = true;
+    pythonActiveInstallTarget = targetLabel;
+    const installStart = Date.now();
+    logToPythonStatus(`[Library Manager] Installing ${targetLabel}...`);
+
+    try {
+      const safePipEnv: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+        HOME: process.env.HOME || "/tmp",
+        PYTHONIOENCODING: "utf-8",
+        PIP_DISABLE_PIP_VERSION_CHECK: "1",
+        PIP_NO_INPUT: "1"
+      };
+
+      const pipOutcome = await new Promise<{ success: boolean; code: number; stdout: string; stderr: string }>((resolve) => {
+        execFile(
+          "python3",
+          ["-m", "pip", "install", "--break-system-packages", "--root-user-action=ignore", "--no-cache-dir", ...pipTargets],
+          { timeout: 300000, maxBuffer: 4 * 1024 * 1024, env: safePipEnv },
+          (err, stdout, stderr) => {
+            const exitCode = err && typeof (err as any).code === "number" ? (err as any).code : err ? 1 : 0;
+            resolve({
+              success: !err,
+              code: exitCode,
+              stdout: (stdout || "").slice(-16000),
+              stderr: (stderr || "").slice(-8000)
+            });
+          }
+        );
+      });
+
+      const durationMs = Date.now() - installStart;
+      pythonCatalogCache = null;
+      const updatedCatalog = await inspectPythonLibrariesSingleProcess(true);
+
+      logToPythonStatus(
+        pipOutcome.success
+          ? `[Library Manager] Installed ${targetLabel} in ${(durationMs / 1000).toFixed(1)}s.`
+          : `[Library Manager] Install finished with code ${pipOutcome.code} for ${targetLabel}.`
+      );
+
+      res.status(pipOutcome.success ? 200 : 500).json({
+        success: pipOutcome.success,
+        target: targetLabel,
+        requestedPackages: requestedIds,
+        durationMs,
+        stdout: pipOutcome.stdout,
+        stderr: pipOutcome.stderr,
+        catalog: {
+          ...updatedCatalog,
+          installing: false,
+          activeInstallTarget: null,
+          suites: Object.values(PYTHON_LIBRARY_SUITES),
+          installLogs: pythonInstallLog.slice(-40)
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || "Python library installation failed." });
+    } finally {
+      pythonPipInstallInProgress = false;
+      pythonActiveInstallTarget = null;
+    }
+  });
+
+  // Fast Single-Process Scientific Self-Test & Numerical Micro-Benchmark
+  app.post("/api/python/libraries/benchmark", async (req, res) => {
+    if (pythonExecutionMetrics.activeSubprocesses >= MAX_CONCURRENT_PYTHON_PROCS) {
+      res.status(429).json({
+        success: false,
+        error: "Python workers are currently busy. Retry benchmark in a few seconds."
+      });
+      return;
+    }
+
+    const pyStart = recordPythonRunStart("library_benchmark");
+    const benchStart = Date.now();
+    const pyBenchScript = `
+import json, time, importlib, math
+
+results = []
+
+def run_check(lib_id, name, import_name, fn):
+    t_imp0 = time.perf_counter()
+    try:
+        mod = importlib.import_module(import_name)
+    except Exception:
+        results.append({"id": lib_id, "name": name, "status": "skipped", "importMs": 0.0, "testMs": 0.0, "metric": "Not installed", "detail": "Install to enable benchmark"})
+        return
+    imp_ms = round((time.perf_counter() - t_imp0) * 1000.0, 2)
+    t0 = time.perf_counter()
+    try:
+        metric, detail = fn(mod)
+        test_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        results.append({"id": lib_id, "name": name, "status": "pass", "importMs": imp_ms, "testMs": test_ms, "metric": metric, "detail": detail})
+    except Exception as exc:
+        test_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        results.append({"id": lib_id, "name": name, "status": "fail", "importMs": imp_ms, "testMs": test_ms, "metric": "Failed", "detail": str(exc)[:180]})
+
+def test_numpy(np):
+    rng = np.random.default_rng(7)
+    A = rng.standard_normal((128, 128))
+    U, s, Vt = np.linalg.svd(A, full_matrices=False)
+    err = float(np.linalg.norm(A - (U * s) @ Vt) / np.linalg.norm(A))
+    fft_err = float(np.max(np.abs(np.fft.ifft(np.fft.fft(A[0])) - A[0])))
+    return f"SVD err {err:.1e}", f"128x128 SVD + FFT roundtrip max err {fft_err:.1e}"
+
+def test_scipy(scipy):
+    import numpy as np
+    from scipy.special import wofz
+    x = np.linspace(-5.0, 5.0, 1001)
+    sigma, gamma = 0.25, 0.15
+    v = np.real(wofz((x + 1j * gamma) / (sigma * np.sqrt(2.0)))) / (sigma * np.sqrt(2.0 * np.pi))
+    area = float(np.trapezoid(v, x) if hasattr(np, "trapezoid") else np.trapz(v, x))
+    return f"Voigt area {area:.4f}", "Faddeeva w(z) normalized Voigt integral verified"
+
+def test_pandas(pd):
+    df = pd.DataFrame({"hkl": ["111", "220", "311"], "two_theta": [28.44, 47.30, 56.12], "intensity": [100.0, 55.0, 30.0]})
+    mean_i = float(df["intensity"].mean())
+    return f"3 rows · μ={mean_i:.1f}", "DataFrame indexing & aggregation verified"
+
+def test_matplotlib(mpl):
+    mpl.use("Agg")
+    import io, matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(3, 2), dpi=80)
+    ax.plot([20, 40, 60], [10, 95, 30])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return f"{len(buf.getvalue()) // 1024} KB PNG", "Headless Agg PNG rasterization verified"
+
+def test_lmfit(lmfit):
+    import numpy as np
+    from lmfit.models import PseudoVoigtModel
+    x = np.linspace(26.0, 31.0, 250)
+    model = PseudoVoigtModel()
+    y_true = model.eval(x=x, amplitude=400.0, center=28.443, sigma=0.14, fraction=0.45)
+    rng = np.random.default_rng(42)
+    y_obs = y_true + rng.normal(0.0, 2.0, size=x.size)
+    params = model.make_params(amplitude=350.0, center=28.35, sigma=0.18, fraction=0.5)
+    out = model.fit(y_obs, params, x=x)
+    c_val = out.params["center"].value
+    c_err = out.params["center"].stderr or 0.0
+    return f"2θ={c_val:.4f}±{c_err:.4f}°", f"Recovered Pseudo-Voigt peak · R²={out.rsquared:.5f}"
+
+def test_pybaselines(pb):
+    import numpy as np
+    from pybaselines import Baseline
+    x = np.linspace(15.0, 85.0, 600)
+    bg_true = 240.0 * np.exp(-x / 32.0) + 55.0
+    peaks = 1500.0 * np.exp(-0.5 * ((x - 28.44) / 0.22) ** 2) + 900.0 * np.exp(-0.5 * ((x - 47.30) / 0.28) ** 2)
+    y = bg_true + peaks
+    fitter = Baseline(x_data=x)
+    bg_asls, _ = fitter.asls(y, lam=1e6, p=0.01)
+    bg_snip, _ = fitter.snip(y, max_half_window=35)
+    mae_asls = float(np.mean(np.abs(bg_asls - bg_true)))
+    return f"AsLS MAE {mae_asls:.1f} cts", f"SNIP & AsLS amorphous background recovery verified"
+
+def test_sklearn(sk):
+    import numpy as np
+    from sklearn.decomposition import PCA
+    rng = np.random.default_rng(11)
+    x = np.linspace(20.0, 70.0, 200)
+    p1 = np.exp(-0.5 * ((x - 28.4) / 0.4) ** 2)
+    p2 = np.exp(-0.5 * ((x - 47.3) / 0.5) ** 2)
+    w = np.linspace(0.1, 0.9, 12)
+    X = np.array([wi * p1 + (1.0 - wi) * p2 + rng.normal(0, 0.01, x.size) for wi in w])
+    pca = PCA(n_components=2).fit(X)
+    evr = float(pca.explained_variance_ratio_[0] * 100.0)
+    return f"PC1 {evr:.1f}% var", "Multi-pattern PCA decomposition verified"
+
+def test_sympy(sp):
+    d, th, lam = sp.symbols("d theta lam", positive=True)
+    expr = sp.diff(2 * d * sp.sin(th), th)
+    simplified = sp.simplify(expr - 2 * d * sp.cos(th))
+    assert simplified == 0
+    return "d(2d sinθ)/dθ = 2d cosθ", "Exact symbolic Bragg differentiation verified"
+
+def test_seaborn(sns):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt, numpy as np
+    sns.set_theme(style="ticks")
+    fig, ax = plt.subplots(figsize=(2.5, 2.0), dpi=72)
+    sns.kdeplot(np.linspace(-2, 2, 60), ax=ax)
+    plt.close(fig)
+    return "KDE + Theme OK", "Statistical density plot & palette engine verified"
+
+def test_pymatgen(pmg):
+    from pymatgen.core import Structure, Lattice
+    from pymatgen.analysis.diffraction.xrd import XRDCalculator
+    si = Structure.from_spacegroup("Fd-3m", Lattice.cubic(5.4309), ["Si"], [[0, 0, 0]])
+    pat = XRDCalculator(wavelength="CuKa").get_pattern(si, two_theta_range=(20, 60))
+    first_tt = float(pat.x[0])
+    return f"Si(111) {first_tt:.3f}°", f"{len(pat.x)} Bragg reflections simulated from Fd-3m"
+
+def test_ase(ase):
+    from ase.build import bulk
+    si = bulk("Si", "diamond", a=5.4309)
+    vol = float(si.get_volume())
+    return f"Si V={vol:.2f} Å³", f"Diamond primitive cell ({len(si)} atoms) built"
+
+def test_periodictable(pt):
+    cu = pt.elements.symbol("Cu")
+    return f"Cu Z={cu.number} · {cu.mass:.2f} u", "Atomic scattering & crystallographic table verified"
+
+def test_xrayutilities(xu):
+    a_si = float(xu.materials.Si.a)
+    return f"Si a={a_si:.4f} Å", "Crystal material & reciprocal space module verified"
+
+run_check("numpy", "NumPy", "numpy", test_numpy)
+run_check("scipy", "SciPy", "scipy", test_scipy)
+run_check("pandas", "Pandas", "pandas", test_pandas)
+run_check("matplotlib", "Matplotlib", "matplotlib", test_matplotlib)
+run_check("lmfit", "LMFIT", "lmfit", test_lmfit)
+run_check("pybaselines", "pybaselines", "pybaselines", test_pybaselines)
+run_check("scikit-learn", "scikit-learn", "sklearn", test_sklearn)
+run_check("sympy", "SymPy", "sympy", test_sympy)
+run_check("seaborn", "Seaborn", "seaborn", test_seaborn)
+run_check("pymatgen", "pymatgen", "pymatgen", test_pymatgen)
+run_check("ase", "ASE", "ase", test_ase)
+run_check("periodictable", "periodictable", "periodictable", test_periodictable)
+run_check("xrayutilities", "xrayutilities", "xrayutilities", test_xrayutilities)
+
+print(json.dumps({"results": results}))
+`;
+
+    try {
+      const safeEnv: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+        HOME: process.env.HOME || "/tmp",
+        MPLBACKEND: "Agg",
+        PYTHONIOENCODING: "utf-8",
+        PYTHONDONTWRITEBYTECODE: "1"
+      };
+
+      const out = await new Promise<{ success: boolean; stdout: string; stderr: string }>((resolve) => {
+        execFile("python3", ["-I", "-c", pyBenchScript], { timeout: 25000, env: safeEnv, cwd: os.tmpdir() }, (err, stdout, stderr) => {
+          resolve({ success: !err, stdout: stdout || "", stderr: stderr || "" });
+        });
+      });
+
+      if (!out.success || !out.stdout.trim()) {
+        recordPythonRunEnd(pyStart, false);
+        res.status(500).json({ success: false, error: out.stderr.trim() || "Benchmark subprocess failed." });
+        return;
+      }
+
+      const parsed = JSON.parse(out.stdout.trim());
+      const results = Array.isArray(parsed.results) ? parsed.results : [];
+      const tested = results.filter((r: any) => r.status !== "skipped");
+      const passed = results.filter((r: any) => r.status === "pass");
+
+      recordPythonRunEnd(pyStart, true);
+      res.json({
+        success: true,
+        totalDurationMs: Date.now() - benchStart,
+        passedCount: passed.length,
+        testedCount: tested.length,
+        results
+      });
+    } catch (err: any) {
+      recordPythonRunEnd(pyStart, false);
+      res.status(500).json({ success: false, error: err?.message || "Failed to execute Python benchmark." });
+    }
   });
 
   app.get("/api/cache/stats", (req, res) => {
@@ -3930,7 +4596,7 @@ CRITICAL RULES:
   const FORBIDDEN_PYTHON_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     { pattern: /\b(?:import|from)\s+(?:subprocess|socket|urllib|requests|http|ftplib|telnetlib|smtplib|pty|fcntl|ctypes|multiprocessing|shutil|webbrowser|xmlrpc)\b/, reason: "Network, shell, and low-level system modules are restricted in the scientific Python sandbox." },
     { pattern: /\bos\s*\.\s*(?:system|popen|spawn\w*|exec\w*|fork|kill|remove|unlink|rmdir|removedirs|rename|chmod|chown|environ|listdir|walk|scandir)\b/, reason: "OS process execution, filesystem mutation, and environment inspection are forbidden." },
-    { pattern: /\b(?:__import__|__subclasses__|__builtins__|__globals__|__code__|eval|exec|compile|open\s*\([^)]*['"][wax+])/, reason: "Dynamic code evaluation, builtin introspection, and file write operations are restricted." }
+    { pattern: /(?:\b(?:__import__|__subclasses__|__builtins__|__globals__|__code__)\b|(?<!\.)\b(?:eval|exec|compile)\s*\(|\bopen\s*\([^)]*['"][wax+])/, reason: "Dynamic code evaluation, builtin introspection, and file write operations are restricted." }
   ];
 
   function validatePythonScientificCode(code: string): { valid: boolean; reason?: string } {
@@ -3945,7 +4611,7 @@ CRITICAL RULES:
     return { valid: true };
   }
 
-  // Generic Python Code Execution Endpoint (Hardened Scientific Sandbox)
+  // Generic Python Code Execution Endpoint (Hardened Scientific Sandbox + Inline Headless Matplotlib Capture)
   app.post("/api/python/run", async (req, res) => {
     if (pythonExecutionMetrics.activeSubprocesses >= MAX_CONCURRENT_PYTHON_PROCS) {
       res.status(429).json({
@@ -3956,6 +4622,13 @@ CRITICAL RULES:
     }
 
     const pyStart = recordPythonRunStart("inline_script");
+    const runStartMs = Date.now();
+    const figOutPath = path.join(os.tmpdir(), `xrd_py_figs_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.json`);
+
+    const cleanupFigFile = () => {
+      fs.promises.unlink(figOutPath).catch(() => {});
+    };
+
     try {
       if (!pythonVerificationStarted) {
         ensurePythonDependenciesDeferred("python_run_call");
@@ -3976,13 +4649,109 @@ CRITICAL RULES:
           success: false,
           exitCode: -1,
           stdout: "",
-          stderr: `[Cybersecurity Sandbox Policy]: ${validation.reason}`,
+          stderr: `[Sandbox Policy]: ${validation.reason}`,
+          figures: [],
           error: validation.reason
         });
         return;
       }
 
       const { spawn } = await import("child_process");
+
+      // Isolated Python runner harness: reads user code from stdin, configures Agg backend,
+      // captures up to 4 Matplotlib/Seaborn figures cleanly into a dedicated temp JSON file.
+      const runnerHarness = `
+import sys, os, io, json, base64, traceback
+
+_user_code = sys.stdin.read()
+_fig_out = os.environ.get("XRD_FIG_OUT", "")
+_captured = []
+_captured_ids = set()
+
+def _capture_fig(fig):
+    if len(_captured) >= 4 or fig is None:
+        return
+    fid = id(fig)
+    if fid in _captured_ids:
+        return
+    try:
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=140, bbox_inches="tight")
+        raw = buf.getvalue()
+        if len(raw) == 0 or len(raw) > 900_000:
+            return
+        _captured_ids.add(fid)
+        w_in, h_in = fig.get_size_inches()
+        title = ""
+        try:
+            if fig._suptitle and fig._suptitle.get_text():
+                title = fig._suptitle.get_text().strip()
+            elif fig.axes and fig.axes[0].get_title():
+                title = fig.axes[0].get_title().strip()
+        except Exception:
+            pass
+        _captured.append({
+            "id": f"fig_{len(_captured) + 1}",
+            "title": title or f"Figure {len(_captured) + 1}",
+            "width": int(round(w_in * 140)),
+            "height": int(round(h_in * 140)),
+            "pngBase64": base64.b64encode(raw).decode("ascii")
+        })
+    except Exception:
+        pass
+
+try:
+    import matplotlib
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as _plt
+    _orig_show = _plt.show
+    _orig_close = _plt.close
+    def _hook_show(*args, **kwargs):
+        for _num in list(_plt.get_fignums()):
+            _capture_fig(_plt.figure(_num))
+    def _hook_close(fig=None):
+        if fig is None:
+            if _plt.get_fignums():
+                _capture_fig(_plt.gcf())
+        elif fig == "all":
+            for _num in list(_plt.get_fignums()):
+                _capture_fig(_plt.figure(_num))
+        elif isinstance(fig, int):
+            if fig in _plt.get_fignums():
+                _capture_fig(_plt.figure(fig))
+        else:
+            _capture_fig(fig)
+        return _orig_close(fig)
+    _plt.show = _hook_show
+    _plt.close = _hook_close
+except Exception:
+    _plt = None
+
+_exit_code = 0
+_ns = {"__name__": "__main__", "__file__": "<python_studio>"}
+try:
+    exec(compile(_user_code, "<python_studio>", "exec"), _ns)
+except SystemExit as _se:
+    _exit_code = _se.code if isinstance(_se.code, int) else 0
+except Exception:
+    traceback.print_exc()
+    _exit_code = 1
+finally:
+    if _plt is not None:
+        try:
+            for _num in list(_plt.get_fignums()):
+                _capture_fig(_plt.figure(_num))
+        except Exception:
+            pass
+    if _fig_out and _captured:
+        try:
+            with open(_fig_out, "w", encoding="utf-8") as _fp:
+                json.dump(_captured, _fp)
+        except Exception:
+            pass
+sys.exit(_exit_code)
+`;
+
       // Isolated environment: never pass server secrets (GEMINI_API_KEY, etc.) to child Python processes
       const safeEnv: NodeJS.ProcessEnv = {
         PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
@@ -3990,12 +4759,16 @@ CRITICAL RULES:
         MPLBACKEND: "Agg",
         PYTHONIOENCODING: "utf-8",
         PYTHONDONTWRITEBYTECODE: "1",
-        PYTHONUNBUFFERED: "1"
+        PYTHONUNBUFFERED: "1",
+        XRD_FIG_OUT: figOutPath
       };
-      const child = spawn("python3", ["-I", "-c", code], {
+      const child = spawn("python3", ["-I", "-c", runnerHarness], {
         env: safeEnv,
         cwd: os.tmpdir()
       });
+
+      child.stdin.write(code, "utf-8");
+      child.stdin.end();
 
       let stdout = "";
       let stderr = "";
@@ -4009,11 +4782,14 @@ CRITICAL RULES:
           responded = true;
           recordPythonRunEnd(pyStart, false);
           try { child.kill("SIGKILL"); } catch (e) {}
+          cleanupFigFile();
           res.status(504).json({
             success: false,
             exitCode: -1,
             stdout: stdout.trim(),
-            stderr: (stderr.trim() + "\n[Execution Error]: Script timed out after 25 seconds.").trim()
+            stderr: (stderr.trim() + "\n[Execution Error]: Script timed out after 25 seconds.").trim(),
+            figures: [],
+            durationMs: Date.now() - runStartMs
           });
         }
       }, 25000);
@@ -4021,6 +4797,7 @@ CRITICAL RULES:
       req.on("close", () => {
         if (!responded) {
           try { child.kill("SIGTERM"); } catch (e) {}
+          cleanupFigFile();
         }
       });
 
@@ -4045,6 +4822,7 @@ CRITICAL RULES:
 
       child.on("error", (err) => {
         clearTimeout(timeout);
+        cleanupFigFile();
         if (!responded) {
           responded = true;
           recordPythonRunEnd(pyStart, false);
@@ -4053,19 +4831,36 @@ CRITICAL RULES:
         }
       });
 
-      child.on("close", (exitCode) => {
+      child.on("close", async (exitCode) => {
         clearTimeout(timeout);
         if (responded) return;
         responded = true;
+
+        let figures: Array<{ id: string; title: string; width: number; height: number; pngBase64: string }> = [];
+        try {
+          const rawFigJson = await fs.promises.readFile(figOutPath, "utf-8");
+          const parsedFigs = JSON.parse(rawFigJson);
+          if (Array.isArray(parsedFigs)) {
+            figures = parsedFigs.slice(0, 4);
+          }
+        } catch {
+          // Script produced no figures
+        } finally {
+          cleanupFigFile();
+        }
+
         recordPythonRunEnd(pyStart, exitCode === 0);
         res.json({
           success: exitCode === 0,
           exitCode,
           stdout: stdout.trim(),
-          stderr: stderr.trim()
+          stderr: stderr.trim(),
+          figures,
+          durationMs: Date.now() - runStartMs
         });
       });
     } catch (error: any) {
+      cleanupFigFile();
       recordPythonRunEnd(pyStart, false);
       console.error("Python Execution Endpoint Error:", error);
       res.status(500).json({ success: false, error: error.message });

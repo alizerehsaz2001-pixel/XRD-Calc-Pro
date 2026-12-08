@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
 import { useCustomMaterialApply } from './CustomMaterialContext';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -55,7 +55,20 @@ import { PythonCodeExporter } from './PythonCodeExporter';
 import { WHPeakDataManager } from './williamson_hall/WHPeakDataManager';
 import { WHCadSchematic } from './williamson_hall/WHCadSchematic';
 import { WHSolverOpticsConsole } from './williamson_hall/WHSolverOpticsConsole';
+import {
+  WHWorkstationEmblem,
+  WHHeaderDecouplingGraphic,
+  KpiSizeBiasBar,
+  KpiStrainSlopeGlyph,
+  KpiRSquaredArcGauge,
+  KpiDislocationDensityMesh,
+  KpiElasticEnergyBar,
+  WHModelMatrixCompareStrip,
+  WHAnisotropyPolarGraphic
+} from './williamson_hall/WHStudioGraphics';
 import { NanoCrystalliteSimulatorView } from './scherrer/NanoCrystalliteSimulatorView';
+import { useSettings } from './SettingsContext';
+import { isDarkTheme } from '../utils/themeSystem';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -140,6 +153,14 @@ const MODULUS_PRESETS = [
 ];
 
 export const WilliamsonHallModule: React.FC = () => {
+  const uid = useId().replace(/:/g, '');
+  const { theme } = useSettings();
+  const dark = isDarkTheme(theme);
+  const chartGridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.08)';
+  const chartAxisColor = dark ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.22)';
+  const chartTickColor = dark ? '#94a3b8' : '#475569';
+  const chartLabelColor = dark ? '#cbd5e1' : '#334155';
+
   const [wavelength, setWavelength] = useState<number>(1.5406);
   const [constantK, setConstantK] = useState<number>(0.9);
   const [instFwhm, setInstFwhm] = useState<number>(0.1);
@@ -759,39 +780,52 @@ ${result.pointsExtended?.map((p, i) => `  [${i + 1}] 2θ = ${p.twoTheta.toFixed(
     if (active && payload && payload.length) {
       const d = payload[0].payload;
       return (
-        <div className="bg-[#0A101C] text-white p-4 rounded-xl shadow-[0_0_30px_rgba(34,211,238,0.25)] border border-cyan-500/40 text-xs font-mono">
-          <div className="flex items-center justify-between gap-4 mb-2 pb-2 border-b border-white/10">
-            <span className="font-black text-cyan-400 uppercase tracking-wider">
+        <div className="bg-white dark:bg-[#0A101C] text-slate-900 dark:text-white p-3.5 rounded-xl shadow-xl border border-slate-200 dark:border-cyan-500/40 text-xs font-mono tabular-nums">
+          <div className="flex items-center justify-between gap-4 mb-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <span className="font-bold text-sky-700 dark:text-cyan-400 tracking-wide">
               {d.twoTheta ? `${d.twoTheta.toFixed(2)}° 2θ` : 'Peak point'} {d.hkl}
             </span>
             {d.isExcluded && (
-              <span className="px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40">
+              <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
                 Excluded
               </span>
             )}
           </div>
-          <div className="space-y-1.5 text-[10px]">
+          <div className="space-y-1.5 text-[11px]">
             <p className="flex justify-between gap-6">
-              <span className="text-slate-400">X ({(getXAxisLabel().split('(')[0] || '').trim()}):</span> 
-              <span className="text-cyan-300 font-bold">{d.x?.toFixed(5)}</span>
+              <span className="text-slate-500 dark:text-slate-400">
+                X ({(getXAxisLabel().split('(')[0] || '').trim()}):
+              </span>
+              <span className="text-sky-700 dark:text-cyan-300 font-semibold">{d.x?.toFixed(5)}</span>
             </p>
             <p className="flex justify-between gap-6">
-              <span className="text-slate-400">Y ({(getYAxisLabel().split('(')[0] || '').trim()}):</span> 
-              <span className="text-cyan-300 font-bold">{d.y?.toFixed(5)}</span>
+              <span className="text-slate-500 dark:text-slate-400">
+                Y ({(getYAxisLabel().split('(')[0] || '').trim()}):
+              </span>
+              <span className="text-sky-700 dark:text-cyan-300 font-semibold">{d.y?.toFixed(5)}</span>
             </p>
             <p className="flex justify-between gap-6">
-              <span className="text-slate-400">Linear Fit Y:</span> 
-              <span className="text-rose-400 font-bold">{d.fit?.toFixed(5)}</span>
+              <span className="text-slate-500 dark:text-slate-400">Linear Fit Ŷ:</span>
+              <span className="text-rose-600 dark:text-rose-400 font-semibold">{d.fit?.toFixed(5)}</span>
             </p>
             <p className="flex justify-between gap-6">
-              <span className="text-slate-400">Residual (Y - Ŷ):</span> 
-              <span className={`font-bold ${Math.abs(d.residual) < 0.001 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                {d.residual >= 0 ? '+' : ''}{d.residual?.toFixed(5)}
+              <span className="text-slate-500 dark:text-slate-400">Residual (Y − Ŷ):</span>
+              <span
+                className={`font-semibold ${
+                  Math.abs(d.residual) < 0.001
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {d.residual >= 0 ? '+' : ''}
+                {d.residual?.toFixed(5)}
               </span>
             </p>
-            <p className="flex justify-between gap-6 pt-1 border-t border-white/5">
-              <span className="text-slate-400">Apparent D_hkl:</span> 
-              <span className="text-emerald-300 font-bold">{d.apparentSizeNm?.toFixed(2)} nm</span>
+            <p className="flex justify-between gap-6 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+              <span className="text-slate-500 dark:text-slate-400">Apparent D_hkl:</span>
+              <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                {d.apparentSizeNm?.toFixed(2)} nm
+              </span>
             </p>
           </div>
         </div>
@@ -803,169 +837,209 @@ ${result.pointsExtended?.map((p, i) => `  [${i + 1}] 2θ = ${p.twoTheta.toFixed(
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-500 items-start">
       {/* ================= TOP EXECUTIVE WILLIAMSON-HALL HEADER & 5-CARD KPI STRIP (12 Cols) ================= */}
-      <div className="lg:col-span-12 bg-[#0B0F19] border border-slate-800 rounded-md shadow-2xl overflow-hidden">
-        <div className="h-0.5 w-full bg-gradient-to-r from-cyan-500 via-emerald-500 to-amber-500" />
-        <div className="p-4 sm:p-5 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b border-slate-800/80">
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+      <div className="lg:col-span-12 bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm dark:shadow-2xl overflow-hidden">
+        <div className="h-[2px] w-full bg-gradient-to-r from-cyan-500 via-emerald-500 to-amber-500" />
+        <div className="p-4 sm:p-5 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <WHWorkstationEmblem className="w-11 h-11" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                   Williamson–Hall Size–Strain Studio
                 </h2>
-                <span className="text-xs font-mono text-slate-400 tabular-nums">
-                  8 Solver Models · Student-t 95% CI{result ? ` · R² = ${result.regression.rSquared.toFixed(4)}` : ''}
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  8 Solver Models · Student-t 95% CI
+                  {result ? ` · R² = ${result.regression.rSquared.toFixed(4)}` : ''}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Separates coherent crystallite size broadening (β_D ∝ 1/cosθ) from lattice microstrain broadening (β_ε ∝ 4ε·tanθ) across multiple (hkl) reflections.
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                Decouples coherent crystallite size broadening (β_D ∝ 1/cosθ) from lattice microstrain broadening (β_ε ∝ 4ε·tanθ) across multiple (hkl) reflections.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <WHHeaderDecouplingGraphic
+              result={result}
+              strainModel={strainModel}
+              wavelength={wavelength}
+              constantK={constantK}
+            />
+
             {bestFitModelItem && bestFitModelItem.modelName !== strainModel && (
               <button
                 type="button"
                 onClick={() => handleSelectStrainModel(bestFitModelItem.modelName as any, true)}
-                className="px-3 py-1.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                title="Automatically switch to the model with the highest R² fit quality for this dataset"
+                className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                title="Switch to the model with the highest R² fit quality for this dataset"
               >
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Apply Best ({bestFitModelItem.modelName})</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleImportFromScherrer}
-              className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-700 dark:text-amber-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
-              <Layers className="w-3.5 h-3.5 text-amber-400" />
+              <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <span>Import Scherrer</span>
             </button>
             <button
               type="button"
               onClick={handleCopyReport}
-              className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
-              <Copy className="w-3.5 h-3.5 text-cyan-400" />
+              <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
               <span>{copiedNotice ? 'Copied!' : 'Copy Report'}</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadCSV}
-              className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 border border-slate-900 dark:border-cyan-500/40 text-white dark:text-cyan-200 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <Download className="w-3.5 h-3.5 text-emerald-400 dark:text-cyan-300" />
               <span>Export CSV</span>
             </button>
           </div>
         </div>
 
         {/* 5-Card Executive Size-Strain Metrology KPI Strip */}
-        <div className="p-4 bg-[#070A12] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 font-mono tabular-nums">
+        <div className="p-4 bg-slate-50/70 dark:bg-[#070A12] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 font-mono tabular-nums">
           {/* Card 1: Decoupled Size D */}
-          <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-emerald-500" />
-            <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-              <span>1. True Size D_WH</span>
-              <span className="text-emerald-400 font-bold">
-                {strainModel === 'SSP' || strainModel === 'Halder-Wagner' ? 'From Slope' : 'From Y-Intercept'}
-              </span>
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-sans font-medium">True Size D_WH</span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                  {strainModel === 'SSP' || strainModel === 'Halder-Wagner' ? 'Slope' : 'Intercept'}
+                </span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                {result && result.sizeInterceptNm > 0 && result.sizeInterceptNm < 500
+                  ? `${result.sizeInterceptNm.toFixed(2)}${result.sizeErrorNm ? ` ± ${result.sizeErrorNm.toFixed(1)}` : ''}`
+                  : '> 250'}{' '}
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">nm</span>
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Scherrer ⟨D⟩ = {meanApparentScherrerNm > 0 ? `${meanApparentScherrerNm.toFixed(1)} nm` : '—'}
+              </div>
             </div>
-            <div className="text-xl font-bold text-white mt-1">
-              {result && result.sizeInterceptNm > 0 && result.sizeInterceptNm < 500
-                ? `${result.sizeInterceptNm.toFixed(2)}${result.sizeErrorNm ? ` ± ${result.sizeErrorNm.toFixed(2)}` : ''}`
-                : '> 250'}{' '}
-              <span className="text-xs text-emerald-400">nm</span>
-            </div>
-            <div className="text-[10px] text-slate-500 mt-1">
-              Apparent Scherrer ⟨D⟩ = {meanApparentScherrerNm > 0 ? `${meanApparentScherrerNm.toFixed(1)} nm` : '—'}
-            </div>
+            <KpiSizeBiasBar
+              sizeWhNm={result?.sizeInterceptNm ?? 0}
+              apparentNm={meanApparentScherrerNm}
+            />
           </div>
 
           {/* Card 2: Microstrain ε */}
-          <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-cyan-500" />
-            <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-              <span>2. Microstrain ε</span>
-              <span className="text-cyan-400 font-bold">
-                {strainModel === 'SSP' || strainModel === 'Halder-Wagner' ? `From Intercept (${strainModel})` : `From Slope (${strainModel})`}
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-sans font-medium">Microstrain ε</span>
+                <span className="text-sky-700 dark:text-cyan-400 font-semibold">{strainModel}</span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                {result
+                  ? `${result.strainPercent.toFixed(4)}${result.strainErrorPercent ? ` ± ${result.strainErrorPercent.toFixed(3)}` : ''}`
+                  : '—'}{' '}
+                <span className="text-xs font-medium text-sky-700 dark:text-cyan-400">%</span>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                {result
+                  ? result.regression.slope < 0 && strainModel !== 'SSP' && strainModel !== 'Halder-Wagner'
+                    ? 'Compressive (-ε)'
+                    : result.strainPercent < 0.05
+                    ? 'Low Strain'
+                    : 'Tensile / Defect'
+                  : '—'}
               </span>
-            </div>
-            <div className="text-xl font-bold text-white mt-1">
-              {result
-                ? `${result.strainPercent.toFixed(4)}${result.strainErrorPercent ? ` ± ${result.strainErrorPercent.toFixed(4)}` : ''}`
-                : '—'}{' '}
-              <span className="text-xs text-cyan-400">%</span>
-            </div>
-            <div className="text-[10px] text-slate-500 mt-1">
-              {result
-                ? result.regression.slope < 0 && strainModel !== 'SSP' && strainModel !== 'Halder-Wagner'
-                  ? 'Compressive / Anisotropic (-ε)'
-                  : result.strainPercent < 0.05
-                  ? 'Low Strain (<0.05%)'
-                  : 'Tensile / Defect Broadened'
-                : '—'}
+              <KpiStrainSlopeGlyph
+                strainPercent={result?.strainPercent ?? 0}
+                slope={result?.regression.slope ?? 0}
+                isInvertedModel={strainModel === 'SSP' || strainModel === 'Halder-Wagner'}
+              />
             </div>
           </div>
 
           {/* Card 3: Fit Quality R² */}
-          <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-purple-500" />
-            <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-              <span>3. Fit Linearity R²</span>
-              <span className="text-purple-400 font-bold">N={result?.points.length ?? 0} Peaks</span>
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-sans font-medium">Linearity R²</span>
+                <span className="text-violet-700 dark:text-purple-400 font-semibold">
+                  N={result?.points.length ?? 0} Peaks
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <div className="text-xl font-bold text-slate-900 dark:text-white">
+                  {result ? result.regression.rSquared.toFixed(4) : '—'}
+                </div>
+                <KpiRSquaredArcGauge rSquared={result?.regression.rSquared ?? 0} />
+              </div>
             </div>
-            <div className="text-xl font-bold text-white mt-1">
-              {result ? result.regression.rSquared.toFixed(4) : '—'}
-            </div>
-            <div className="text-[10px] text-slate-500 mt-1">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5">
               {result && result.regression.rSquared >= 0.92
-                ? 'Nominal Linear Fit'
-                : 'Anisotropic Scatter (Try SSP/USDM)'}
+                ? 'Nominal Linear Fit (≥0.92)'
+                : 'Anisotropic Scatter — Try SSP/USDM'}
             </div>
           </div>
 
           {/* Card 4: Dislocation Density ρ */}
-          <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-rose-500" />
-            <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-              <span>4. Dislocations ρ_WS</span>
-              <span className="text-rose-400 font-bold">b={burgersVectorNm}nm</span>
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-sans font-medium">Dislocations ρ_WS</span>
+                <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                  b={burgersVectorNm}nm
+                </span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                {result?.dislocationDensity10_14 !== undefined
+                  ? result.dislocationDensity10_14.toFixed(2)
+                  : '—'}{' '}
+                <span className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                  ×10¹⁴ m⁻²
+                </span>
+              </div>
             </div>
-            <div className="text-xl font-bold text-white mt-1">
-              {result?.dislocationDensity10_14 !== undefined ? result.dislocationDensity10_14.toFixed(2) : '—'}{' '}
-              <span className="text-xs text-rose-400">×10¹⁴ m⁻²</span>
-            </div>
-            <div className="text-[10px] text-slate-500 mt-1">
-              {result?.dislocationDensity10_14 && result.dislocationDensity10_14 > 0
-                ? `Mean Spacing L_d ≈ ${(100 / Math.sqrt(result.dislocationDensity10_14)).toFixed(1)} nm`
-                : 'ρ = 2√3·|ε| / (D·b)'}
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                {result?.dislocationDensity10_14 && result.dislocationDensity10_14 > 0
+                  ? `L_d ≈ ${(100 / Math.sqrt(result.dislocationDensity10_14)).toFixed(1)} nm`
+                  : '2√3|ε|/(Db)'}
+              </span>
+              <KpiDislocationDensityMesh rho10_14={result?.dislocationDensity10_14 ?? 0} />
             </div>
           </div>
 
           {/* Card 5: Lattice Stress & SSA */}
-          <div className="bg-[#0B0F19] border border-slate-800 p-3 rounded relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-amber-500" />
-            <div className="flex items-center justify-between text-[10px] text-slate-400 uppercase">
-              <span>5. Stress σ & Surface</span>
-              <span className="text-amber-400 font-bold">E={youngsModulusGPa} GPa</span>
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 rounded-lg flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-sans font-medium">Stress σ &amp; Surface</span>
+                <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                  E={youngsModulusGPa} GPa
+                </span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                {result?.stressMPa !== undefined
+                  ? `${result.stressMPa.toFixed(0)} MPa`
+                  : result?.specificSurfaceAreaM2g
+                  ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g`
+                  : '—'}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {result?.energyDensityKjM3 !== undefined
+                  ? `Energy u = ${result.energyDensityKjM3.toFixed(1)} kJ/m³`
+                  : `SSA = ${result?.specificSurfaceAreaM2g ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g` : 'Enable E/ρ'}`}
+              </div>
             </div>
-            <div className="text-xl font-bold text-white mt-1">
-              {result?.stressMPa !== undefined
-                ? `${result.stressMPa.toFixed(0)} MPa`
-                : result?.specificSurfaceAreaM2g
-                ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g`
-                : '—'}
-            </div>
-            <div className="text-[10px] text-slate-500 mt-1">
-              {result?.energyDensityKjM3 !== undefined
-                ? `Energy u = ${result.energyDensityKjM3.toFixed(1)} kJ/m³`
-                : `SSA = ${result?.specificSurfaceAreaM2g ? `${result.specificSurfaceAreaM2g.toFixed(1)} m²/g` : 'Enable E/ρ'}`}
-            </div>
+            <KpiElasticEnergyBar
+              stressMPa={result?.stressMPa}
+              youngsModulusGPa={youngsModulusGPa}
+            />
           </div>
         </div>
       </div>
@@ -1085,649 +1159,767 @@ ${result.pointsExtended?.map((p, i) => `  [${i + 1}] 2θ = ${p.twoTheta.toFixed(
         )}
 
         {/* Diagnostic Visualizer Tab Navigation */}
-        <div className="bg-[#0B0F19] border border-slate-800 rounded-md p-6 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-cyan-500 via-emerald-500 to-purple-500" />
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-800">
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-950 rounded border border-slate-800">
-              {[
-                { id: 'fit', label: '01. W-H Regression', icon: TrendingUp },
-                { id: 'comparison', label: '02. 8-Model Matrix', icon: Layers },
-                { id: 'apparentSizes', label: '03. D_hkl vs D_WH', icon: BarChart2 },
-                { id: 'pattern', label: '04. XRD Pattern', icon: Zap },
-                { id: 'residuals', label: '05. Residuals', icon: Activity },
-                { id: 'dislocationTensor', label: '06. Elasticity & ρ', icon: Atom },
-                { id: 'nanoSim', label: '07. Forward Sim', icon: Sliders }
-              ].map(tab => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id as any)}
-                    className={`px-2.5 py-1.5 rounded-xs text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      activeTab === tab.id
-                        ? 'bg-cyan-500 text-slate-950 font-bold'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                    }`}
-                  >
-                    <Icon className="w-3 h-3" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Export buttons */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleCopyReport}
-                className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono font-bold uppercase text-slate-300 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+        <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm dark:shadow-2xl relative overflow-hidden">
+          <div className="h-[2px] w-full bg-gradient-to-r from-cyan-500 via-emerald-500 to-purple-500" />
+          <div className="p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800">
+              <div
+                className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#060911] rounded-lg border border-slate-200 dark:border-slate-800"
+                role="tablist"
+                aria-label="Williamson-Hall diagnostic views"
               >
-                <Copy className="w-3 h-3 text-cyan-400" />
-                <span>{copiedNotice ? 'Copied!' : 'Copy Report'}</span>
-              </button>
-              <button
-                onClick={handleDownloadCSV}
-                className="px-2.5 py-1.5 rounded bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-[10px] font-mono font-bold uppercase text-cyan-300 transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3 h-3 text-cyan-400" />
-                <span>Export CSV</span>
-              </button>
-            </div>
-          </div>
-
-          {/* TAB 1: MAIN REGRESSION PLOT */}
-          {activeTab === 'fit' && (
-            <div className="space-y-3">
-              {/* Interactive Plot HUD Controls */}
-              {result && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#070D18] rounded-md border border-slate-800 font-mono tabular-nums text-[10px]">
-                  <div className="flex flex-wrap items-center gap-3 text-slate-400">
-                    <span>
-                      Equation: <strong className="text-white">Y = ({result.regression.slope.toExponential(3)})·X + ({result.regression.intercept.toExponential(3)})</strong>
-                    </span>
-                    <span className="text-slate-600">|</span>
-                    <span>
-                      R²: <strong className="text-emerald-300">{result.regression.rSquared.toFixed(5)}</strong>
-                    </span>
-                    <span className="text-slate-600">|</span>
-                    <span>
-                      RMSE: <strong className="text-cyan-300">{result.regression.rmse ? result.regression.rmse.toExponential(2) : '-'}</strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
+                {[
+                  { id: 'fit', label: '01. W–H Regression', icon: TrendingUp },
+                  { id: 'comparison', label: '02. 8-Model Matrix', icon: Layers },
+                  { id: 'apparentSizes', label: '03. D_hkl vs D_WH', icon: BarChart2 },
+                  { id: 'pattern', label: '04. XRD Pattern', icon: Zap },
+                  { id: 'residuals', label: '05. Residuals', icon: Activity },
+                  { id: 'dislocationTensor', label: '06. Elasticity & ρ', icon: Atom },
+                  { id: 'nanoSim', label: '07. Forward Sim', icon: Sliders }
+                ].map(tab => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
-                      onClick={() => setShowConfidenceBand(!showConfidenceBand)}
-                      className={`px-2 py-0.5 rounded border text-[8px] font-bold uppercase cursor-pointer transition-colors ${
-                        showConfidenceBand
-                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
-                          : 'bg-black/40 text-slate-500 border-white/10'
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(tab.id as any)}
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-white dark:bg-cyan-500 text-slate-900 dark:text-slate-950 shadow-xs border border-slate-200 dark:border-cyan-400'
+                          : 'border border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      95% CI Band
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowZeroStrainLine(!showZeroStrainLine)}
-                      className={`px-2 py-0.5 rounded border text-[8px] font-bold uppercase cursor-pointer transition-colors ${
-                        showZeroStrainLine
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                          : 'bg-black/40 text-slate-500 border-white/10'
-                      }`}
-                    >
-                      {strainModel === 'SSP' || strainModel === 'Halder-Wagner'
-                        ? 'Intercept Floor (ε)'
-                        : 'ε=0 Floor (Kλ/D)'}
-                    </button>
-                  </div>
-                </div>
-              )}
+                  );
+                })}
+              </div>
 
-              <div className="h-[390px] w-full min-h-0 min-w-0">
-                {!result || chartData.length < 2 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-slate-500 font-mono text-xs">
-                    <TrendingUp className="w-8 h-8 text-cyan-500/30 mb-2" />
-                    <span>Enter at least 2 active peaks to generate the Williamson-Hall regression plot.</span>
+              {/* Export buttons */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Copy className="w-3 h-3 text-sky-600 dark:text-cyan-400" />
+                  <span>{copiedNotice ? 'Copied!' : 'Copy Report'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCSV}
+                  className="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-cyan-500/10 dark:hover:bg-cyan-500/20 border border-sky-200 dark:border-cyan-500/30 text-[11px] font-mono font-semibold text-sky-800 dark:text-cyan-300 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3 h-3 text-sky-600 dark:text-cyan-400" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* TAB 1: MAIN REGRESSION PLOT */}
+            {activeTab === 'fit' && (
+              <div className="space-y-3">
+                {/* Interactive Plot HUD Controls */}
+                {result && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 dark:bg-[#070D18] rounded-lg border border-slate-200 dark:border-slate-800 font-mono tabular-nums text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2.5 text-slate-600 dark:text-slate-400">
+                      <span>
+                        Y = <strong className="text-slate-900 dark:text-white">({result.regression.slope.toExponential(3)})·X + ({result.regression.intercept.toExponential(3)})</strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        R² <strong className="text-emerald-700 dark:text-emerald-300">{result.regression.rSquared.toFixed(5)}</strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        RMSE <strong className="text-sky-700 dark:text-cyan-300">{result.regression.rmse ? result.regression.rmse.toExponential(2) : '-'}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowConfidenceBand(!showConfidenceBand)}
+                        className={`px-2.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          showConfidenceBand
+                            ? 'bg-sky-50 dark:bg-cyan-500/15 text-sky-800 dark:text-cyan-300 border-sky-300 dark:border-cyan-500/40'
+                            : 'bg-white dark:bg-[#0B0F19] text-slate-500 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        95% CI Band
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowZeroStrainLine(!showZeroStrainLine)}
+                        className={`px-2.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          showZeroStrainLine
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40'
+                            : 'bg-white dark:bg-[#0B0F19] text-slate-500 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        {strainModel === 'SSP' || strainModel === 'Halder-Wagner'
+                          ? 'Intercept Floor (ε)'
+                          : 'ε=0 Floor (Kλ/D)'}
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 30, bottom: 40 }}>
-                      <defs>
-                        <linearGradient id="whConfidenceGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.16}/>
-                          <stop offset="95%" stopColor="#22d3ee" stopOpacity={0.02}/>
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                      <XAxis 
-                        dataKey="x" 
-                        type="number"
-                        domain={['auto', 'auto']}
-                        tickFormatter={(v: number) =>
-                          Math.abs(v) > 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : Number(v.toFixed(4)).toString()
-                        }
-                        label={{ 
-                          value: getXAxisLabel(), 
-                          position: 'bottom', 
-                          offset: 25, 
-                          fill: '#94a3b8', 
-                          fontSize: 10, 
-                          fontWeight: 900, 
-                          fontFamily: 'monospace' 
-                        }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
-                        tickLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-                      />
-                      <YAxis 
-                        domain={['auto', 'auto']}
-                        tickFormatter={(v: number) =>
-                          Math.abs(v) > 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : Number(v.toFixed(4)).toString()
-                        }
-                        label={{ 
-                          value: getYAxisLabel(), 
-                          angle: -90, 
-                          position: 'left', 
-                          offset: 10, 
-                          fill: '#94a3b8', 
-                          fontSize: 10, 
-                          fontWeight: 900, 
-                          fontFamily: 'monospace' 
-                        }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontWeight: 700, fontFamily: 'monospace' }}
-                        tickLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-                      />
-                      <Tooltip content={<CustomRegressionTooltip />} />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '10px', textTransform: 'uppercase', fontWeight: 900 }} />
-                      {showZeroStrainLine && result.regression.intercept > 0 && (
-                        <ReferenceLine
-                          y={result.regression.intercept}
-                          stroke="#10b981"
-                          strokeWidth={1.5}
-                          strokeDasharray="3 3"
+                )}
+
+                <div className="h-[395px] w-full min-h-0 min-w-0 rounded-lg bg-slate-50/40 dark:bg-[#070B14] border border-slate-200/80 dark:border-slate-800/80 p-2">
+                  {!result || chartData.length < 2 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-slate-500 font-mono text-xs">
+                      <TrendingUp className="w-8 h-8 text-cyan-500/40 mb-2" />
+                      <span>Enter at least 2 active peaks to generate the Williamson–Hall regression plot.</span>
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart data={chartData} margin={{ top: 18, right: 28, left: 28, bottom: 38 }}>
+                        <defs>
+                          <linearGradient id={`whConfGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor={dark ? '#22d3ee' : '#0284c7'} stopOpacity={dark ? 0.2 : 0.16} />
+                            <stop offset="95%" stopColor={dark ? '#22d3ee' : '#0284c7'} stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                        <XAxis
+                          dataKey="x"
+                          type="number"
+                          domain={['auto', 'auto']}
+                          tickFormatter={(v: number) =>
+                            Math.abs(v) > 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : Number(v.toFixed(4)).toString()
+                          }
                           label={{
-                            value:
-                              strainModel === 'SSP' || strainModel === 'Halder-Wagner'
-                                ? `Strain Intercept (ε = ${result.strainPercent.toFixed(3)}%)`
-                                : `Size Floor Kλ/D (${result.sizeInterceptNm.toFixed(1)} nm)`,
-                            fill: '#10b981',
-                            fontSize: 9,
-                            position: 'insideBottomRight'
+                            value: getXAxisLabel(),
+                            position: 'bottom',
+                            offset: 22,
+                            fill: chartLabelColor,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            fontFamily: 'monospace'
                           }}
+                          tick={{ fill: chartTickColor, fontSize: 10, fontWeight: 600, fontFamily: 'monospace' }}
+                          tickLine={{ stroke: chartAxisColor }}
+                          axisLine={{ stroke: chartAxisColor }}
                         />
-                      )}
-                      {showConfidenceBand && (
-                        <Area
-                          type="monotone"
-                          dataKey="fitRange"
-                          stroke="none"
-                          fill="url(#whConfidenceGrad)"
-                          name="95% Confidence Band"
+                        <YAxis
+                          domain={['auto', 'auto']}
+                          tickFormatter={(v: number) =>
+                            Math.abs(v) > 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : Number(v.toFixed(4)).toString()
+                          }
+                          label={{
+                            value: getYAxisLabel(),
+                            angle: -90,
+                            position: 'left',
+                            offset: 10,
+                            fill: chartLabelColor,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            fontFamily: 'monospace'
+                          }}
+                          tick={{ fill: chartTickColor, fontSize: 10, fontWeight: 600, fontFamily: 'monospace' }}
+                          tickLine={{ stroke: chartAxisColor }}
+                          axisLine={{ stroke: chartAxisColor }}
                         />
-                      )}
-                      <Line 
-                        type="linear" 
-                        dataKey="fit" 
-                        stroke="#f43f5e" 
-                        strokeWidth={2} 
-                        dot={false} 
-                        name={`${strainModel} Fit Line`}
-                        activeDot={false}
-                        strokeDasharray="4 4"
+                        <Tooltip content={<CustomRegressionTooltip />} />
+                        <Legend verticalAlign="top" height={34} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace', fontWeight: 600 }} />
+                        {showZeroStrainLine && result.regression.intercept > 0 && (
+                          <ReferenceLine
+                            y={result.regression.intercept}
+                            stroke="#10b981"
+                            strokeWidth={1.5}
+                            strokeDasharray="3 3"
+                            label={{
+                              value:
+                                strainModel === 'SSP' || strainModel === 'Halder-Wagner'
+                                  ? `Strain Intercept (ε = ${result.strainPercent.toFixed(3)}%)`
+                                  : `Size Floor Kλ/D (${result.sizeInterceptNm.toFixed(1)} nm)`,
+                              fill: dark ? '#34d399' : '#059669',
+                              fontSize: 9.5,
+                              position: 'insideBottomRight'
+                            }}
+                          />
+                        )}
+                        {showConfidenceBand && (
+                          <Area
+                            type="monotone"
+                            dataKey="fitRange"
+                            stroke="none"
+                            fill={`url(#whConfGrad-${uid})`}
+                            name="95% Confidence Band"
+                          />
+                        )}
+                        <Line
+                          type="linear"
+                          dataKey="fit"
+                          stroke="#f43f5e"
+                          strokeWidth={2.2}
+                          dot={false}
+                          name={`${strainModel} Fit Line`}
+                          activeDot={false}
+                          strokeDasharray="4 4"
+                        />
+                        <Scatter
+                          name="Active Bragg Peaks"
+                          dataKey="yActive"
+                          fill={dark ? '#22d3ee' : '#0284c7'}
+                          shape="circle"
+                          r={6}
+                        />
+                        {excludedIndices.length > 0 && (
+                          <Scatter
+                            name="Excluded Outliers"
+                            dataKey="yExcluded"
+                            fill="#f43f5e"
+                            shape="cross"
+                            r={5}
+                          />
+                        )}
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: SYNTHESIZED FULL XRD DIFFRACTOGRAM PATTERN */}
+            {activeTab === 'pattern' && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 dark:bg-[#070D18] rounded-lg border border-slate-200 dark:border-slate-800 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400">
+                  <span>
+                    Synthesized Pseudo-Voigt Pattern: <strong className="text-sky-700 dark:text-cyan-300">Observed (Size + Strain)</strong> vs. <strong className="text-emerald-700 dark:text-emerald-300">Strain-Free Reference (ε = 0)</strong>
+                  </span>
+                  <span>λ = {wavelength.toFixed(4)} Å</span>
+                </div>
+                <div className="h-[395px] w-full min-h-0 min-w-0 rounded-lg bg-slate-50/40 dark:bg-[#070B14] border border-slate-200/80 dark:border-slate-800/80 p-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={xrdPatternData} margin={{ top: 18, right: 28, left: 20, bottom: 38 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                      <XAxis
+                        dataKey="twoTheta"
+                        type="number"
+                        domain={['dataMin', 'dataMax']}
+                        label={{ value: 'Diffraction Angle 2θ (degrees)', position: 'bottom', offset: 22, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                        tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                        tickLine={{ stroke: chartAxisColor }}
+                        axisLine={{ stroke: chartAxisColor }}
                       />
-                      <Scatter 
-                        name="Active Bragg Peaks" 
-                        dataKey="yActive" 
-                        fill="#22d3ee" 
-                        shape="circle" 
-                        r={6} 
+                      <YAxis
+                        label={{ value: 'Intensity (a.u.)', angle: -90, position: 'left', offset: 5, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                        tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                        tickLine={{ stroke: chartAxisColor }}
+                        axisLine={{ stroke: chartAxisColor }}
                       />
-                      {excludedIndices.length > 0 && (
-                        <Scatter 
-                          name="Excluded Outliers" 
-                          dataKey="yExcluded" 
-                          fill="#f43f5e" 
-                          shape="cross" 
-                          r={5} 
-                        />
-                      )}
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: dark ? '#0A101C' : '#ffffff',
+                          borderColor: dark ? 'rgba(34,211,238,0.4)' : '#cbd5e1',
+                          color: dark ? '#f8fafc' : '#0f172a',
+                          borderRadius: '10px',
+                          fontFamily: 'monospace',
+                          fontSize: '11px'
+                        }}
+                        labelFormatter={(val) => `2θ = ${Number(val).toFixed(2)}°`}
+                      />
+                      <Legend verticalAlign="top" height={34} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace', fontWeight: 600 }} />
+                      <Area
+                        type="monotone"
+                        dataKey="totalProfile"
+                        name="Total Broadened (Size + Microstrain)"
+                        stroke={dark ? '#22d3ee' : '#0284c7'}
+                        fill={dark ? 'rgba(34,211,238,0.16)' : 'rgba(2,132,199,0.12)'}
+                        strokeWidth={2}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="sizeOnlyProfile"
+                        name="Strain-Free Scherrer Profile (ε = 0)"
+                        stroke="#10b981"
+                        strokeWidth={1.6}
+                        strokeDasharray="4 3"
+                        dot={false}
+                      />
                     </ComposedChart>
                   </ResponsiveContainer>
-                )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* TAB 1B: SYNTHESIZED FULL XRD DIFFRACTOGRAM PATTERN */}
-          {activeTab === 'pattern' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#070D18] rounded-xl border border-white/5 font-mono tabular-nums text-[9px] text-slate-400">
-                <span>
-                  Synthesized Pseudo-Voigt Diffractogram comparing <strong className="text-cyan-300">Observed (Size + Strain)</strong> vs. <strong className="text-emerald-300">Strain-Free Domain Reference (ε = 0)</strong>
-                </span>
-                <span>λ = {wavelength.toFixed(4)} Å</span>
+            {/* TAB 5: RESIDUALS DIAGNOSTIC */}
+            {activeTab === 'residuals' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 dark:bg-[#070D18] rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                  <span>
+                    Durbin–Watson Autocorrelation: <strong className="text-sky-700 dark:text-cyan-300">{result?.regression.durbinWatson?.toFixed(3) || '2.000'}</strong> (Ideal ≈ 2.0)
+                  </span>
+                  <span>
+                    RMSE: <strong className="text-rose-600 dark:text-rose-300">{result?.regression.rmse ? result.regression.rmse.toExponential(3) : '-'}</strong>
+                  </span>
+                </div>
+                <div className="h-[395px] w-full min-h-0 min-w-0 rounded-lg bg-slate-50/40 dark:bg-[#070B14] border border-slate-200/80 dark:border-slate-800/80 p-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={chartData} margin={{ top: 18, right: 28, left: 28, bottom: 38 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                      <XAxis
+                        dataKey="twoTheta"
+                        type="number"
+                        domain={['auto', 'auto']}
+                        label={{ value: '2θ Diffraction Angle (°)', position: 'bottom', offset: 22, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                        tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                        tickLine={{ stroke: chartAxisColor }}
+                        axisLine={{ stroke: chartAxisColor }}
+                      />
+                      <YAxis
+                        label={{ value: 'Residual (Y − Ŷ)', angle: -90, position: 'left', offset: 10, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                        tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                        tickLine={{ stroke: chartAxisColor }}
+                        axisLine={{ stroke: chartAxisColor }}
+                      />
+                      <Tooltip content={<CustomRegressionTooltip />} />
+                      <ReferenceLine y={0} stroke="#10b981" strokeWidth={1.5} strokeDasharray="3 3" />
+                      <Scatter name="Residuals (Y − Ŷ)" dataKey="residual" fill="#f43f5e" shape="diamond" r={6} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
-              <div className="h-[390px] w-full min-h-0 min-w-0">
+            )}
+
+            {/* TAB 3: APPARENT SIZE D_HKL PROFILE */}
+            {activeTab === 'apparentSizes' && (
+              <div className="h-[420px] w-full min-h-0 min-w-0 rounded-lg bg-slate-50/40 dark:bg-[#070B14] border border-slate-200/80 dark:border-slate-800/80 p-2">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={xrdPatternData} margin={{ top: 20, right: 30, left: 20, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                  <BarChart data={chartData} margin={{ top: 20, right: 28, left: 28, bottom: 38 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
                     <XAxis
-                      dataKey="twoTheta"
-                      type="number"
-                      domain={['dataMin', 'dataMax']}
-                      label={{ value: 'Diffraction Angle 2θ (degrees)', position: 'bottom', offset: 25, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
+                      dataKey="hkl"
+                      label={{ value: 'Crystal Reflection (h k l)', position: 'bottom', offset: 22, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                      tickLine={{ stroke: chartAxisColor }}
+                      axisLine={{ stroke: chartAxisColor }}
                     />
                     <YAxis
-                      label={{ value: 'Intensity (a.u.)', angle: -90, position: 'left', offset: 5, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
+                      label={{ value: 'Apparent Size D_hkl (nm)', angle: -90, position: 'left', offset: 10, fill: chartLabelColor, fontSize: 10.5, fontWeight: 700, fontFamily: 'monospace' }}
+                      tick={{ fill: chartTickColor, fontSize: 10, fontFamily: 'monospace' }}
+                      tickLine={{ stroke: chartAxisColor }}
+                      axisLine={{ stroke: chartAxisColor }}
                     />
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#0A101C', borderColor: 'rgba(34,211,238,0.4)', borderRadius: '12px', fontFamily: 'monospace', fontSize: '10px' }}
-                      labelFormatter={(val) => `2θ = ${Number(val).toFixed(2)}°`}
+                      contentStyle={{
+                        backgroundColor: dark ? '#0A101C' : '#ffffff',
+                        borderColor: dark ? 'rgba(34,211,238,0.4)' : '#cbd5e1',
+                        color: dark ? '#f8fafc' : '#0f172a',
+                        borderRadius: '10px',
+                        fontFamily: 'monospace',
+                        fontSize: '11px'
+                      }}
+                      formatter={(val: any) => [`${Number(val).toFixed(2)} nm`, 'Apparent Size']}
                     />
-                    <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '10px', textTransform: 'uppercase', fontWeight: 900 }} />
-                    <Area
-                      type="monotone"
-                      dataKey="totalProfile"
-                      name="Total Broadened Profile (Size + Microstrain)"
-                      stroke="#22d3ee"
-                      fill="rgba(34,211,238,0.15)"
+                    <ReferenceLine
+                      y={result?.sizeInterceptNm || 0}
+                      stroke={dark ? '#22d3ee' : '#0284c7'}
                       strokeWidth={2}
+                      strokeDasharray="4 4"
+                      label={{
+                        value: `Decoupled D_WH = ${result?.sizeInterceptNm?.toFixed(1)} nm`,
+                        fill: dark ? '#22d3ee' : '#0284c7',
+                        fontSize: 10
+                      }}
                     />
-                    <Line
-                      type="monotone"
-                      dataKey="sizeOnlyProfile"
-                      name="Strain-Free Scherrer Profile (ε = 0)"
-                      stroke="#10b981"
-                      strokeWidth={1.5}
-                      strokeDasharray="4 3"
-                      dot={false}
-                    />
-                  </ComposedChart>
+                    <Bar dataKey="apparentSizeNm" radius={[5, 5, 0, 0]}>
+                      {chartData.map((entry, index) => (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={entry.isExcluded ? (dark ? '#475569' : '#94a3b8') : '#10b981'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* TAB 2: RESIDUALS DIAGNOSTIC */}
-          {activeTab === 'residuals' && (
-            <div className="h-[420px] w-full min-h-0 min-w-0 flex flex-col">
-              <div className="flex items-center justify-between mb-2 px-3 py-2 bg-[#070D18] rounded-xl border border-white/5 text-[9px] font-mono tabular-nums text-slate-400">
-                <span>Durbin-Watson Autocorrelation: <strong className="text-cyan-300">{result?.regression.durbinWatson?.toFixed(3) || '2.000'}</strong> (Ideal ≈ 2.0)</span>
-                <span>RMSE: <strong className="text-rose-300">{result?.regression.rmse ? result.regression.rmse.toExponential(3) : '-'}</strong></span>
-              </div>
-              <div className="flex-1">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 30, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                    <XAxis 
-                      dataKey="twoTheta" 
-                      type="number"
-                      domain={['auto', 'auto']}
-                      label={{ value: '2θ Diffraction Angle (°)', position: 'bottom', offset: 25, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                    />
-                    <YAxis 
-                      label={{ value: 'Residual (Y - Ŷ)', angle: -90, position: 'left', offset: 10, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                      tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                    />
-                    <Tooltip content={<CustomRegressionTooltip />} />
-                    <ReferenceLine y={0} stroke="#10b981" strokeWidth={1.5} strokeDasharray="3 3" />
-                    <Scatter name="Residuals (Y - Ŷ)" dataKey="residual" fill="#f43f5e" shape="diamond" r={6} />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          )}
+            {/* TAB 6: DISLOCATION & ELASTIC STATE */}
+            {activeTab === 'dislocationTensor' && (
+              <div className="space-y-4 font-mono tabular-nums">
+                <WHAnisotropyPolarGraphic
+                  result={result}
+                  youngsModulusGPa={youngsModulusGPa}
+                  ch00Param={ch00Param}
+                  dislocationQParam={dislocationQParam}
+                  burgersVectorNm={burgersVectorNm}
+                />
 
-          {/* TAB 3: APPARENT SIZE D_HKL PROFILE */}
-          {activeTab === 'apparentSizes' && (
-            <div className="h-[420px] w-full min-h-0 min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 20, right: 30, left: 30, bottom: 40 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                  <XAxis 
-                    dataKey="hkl" 
-                    label={{ value: 'Crystal Reflection (h k l)', position: 'bottom', offset: 25, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                    tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                  />
-                  <YAxis 
-                    label={{ value: 'Apparent Size D_hkl (nm)', angle: -90, position: 'left', offset: 10, fill: '#94a3b8', fontSize: 10, fontWeight: 900, fontFamily: 'monospace' }}
-                    tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                  />
-                  <Tooltip formatter={(val: any) => [`${Number(val).toFixed(2)} nm`, 'Apparent Size']} />
-                  <ReferenceLine y={result?.sizeInterceptNm || 0} stroke="#22d3ee" strokeWidth={2} strokeDasharray="4 4" label={{ value: `Decoupled D_WH = ${result?.sizeInterceptNm?.toFixed(1)} nm`, fill: '#22d3ee', fontSize: 10 }} />
-                  <Bar dataKey="apparentSizeNm" radius={[6, 6, 0, 0]}>
-                    {chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.isExcluded ? '#475569' : '#10b981'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {/* TAB 4: DISLOCATION & ELASTIC STATE */}
-          {activeTab === 'dislocationTensor' && (
-            <div className="h-[420px] w-full overflow-y-auto custom-scrollbar p-2 space-y-4 font-mono tabular-nums">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="bg-[#070D18] p-4 rounded-xl border border-white/5">
-                  <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Dislocation Density (ρ_WS)</span>
-                  <p className="text-xl font-mono tabular-nums font-black text-rose-400">
-                    {result?.dislocationDensity10_14 ? `${result.dislocationDensity10_14.toFixed(3)} × 10¹⁴` : 'N/A'}
-                    <span className="text-[9px] text-slate-400 ml-1">m⁻²</span>
-                  </p>
-                  <p className="text-[8px] text-slate-500 mt-2 font-mono">
-                    {result?.wilkensDislocationDensity10_14 !== undefined
-                      ? `Ungár–Wilkens ρ_mWH = ${result.wilkensDislocationDensity10_14.toFixed(3)} × 10¹⁴ m⁻²`
-                      : `ρ_WS = 2√3 · |ε| / (D · b), b = ${burgersVectorNm} nm`}
-                  </p>
-                </div>
-
-                <div className="bg-[#070D18] p-4 rounded-xl border border-white/5">
-                  <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Specific Surface Area (SSA)</span>
-                  <p className="text-xl font-mono tabular-nums font-black text-cyan-400">
-                    {result?.specificSurfaceAreaM2g ? `${result.specificSurfaceAreaM2g.toFixed(2)}` : 'N/A'}
-                    <span className="text-[9px] text-slate-400 ml-1">m²/g</span>
-                  </p>
-                  <p className="text-[8px] text-slate-500 mt-2 font-mono">
-                    SSA = 6000 / (ρ_mat · D), ρ_mat = {materialDensityGcm3} g/cm³
-                  </p>
-                </div>
-
-                <div className="bg-[#070D18] p-4 rounded-xl border border-white/5">
-                  <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Deformation Energy (u)</span>
-                  <p className="text-xl font-mono tabular-nums font-black text-purple-400">
-                    {result?.energyDensityKjM3 !== undefined ? `${result.energyDensityKjM3.toFixed(2)}` : 'N/A'}
-                    <span className="text-[9px] text-slate-400 ml-1">kJ/m³</span>
-                  </p>
-                  <p className="text-[8px] text-slate-500 mt-2 font-mono">
-                    {result?.stephensParams
-                      ? `Stephens S₄₀₀=${result.stephensParams.S400.toFixed(3)}, S₂₂₀=${result.stephensParams.S220.toFixed(3)} (×10⁻⁴)`
-                      : `Internal Stress σ = ${result?.stressMPa !== undefined ? `${result.stressMPa.toFixed(1)} MPa` : 'Enable E_hkl'}`}
-                  </p>
-                </div>
-              </div>
-
-              {/* Per-Reflection Anisotropic Elasticity & Dislocation Contrast Inspector */}
-              {result?.pointsExtended && result.pointsExtended.length > 0 && (
-                <div className="bg-[#070D18] p-4 rounded-xl border border-white/5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400">
-                      Directional Anisotropy Tensor (E_hkl, H², Contrast C_hkl)
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="bg-slate-50 dark:bg-[#070D18] p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10.5px] font-sans font-medium text-slate-500 dark:text-slate-400 block mb-1">
+                      Dislocation Density (ρ_WS)
                     </span>
-                    <span className="text-[8px] text-slate-400">
-                      C_hkl = {ch00Param.toFixed(3)}·(1 - {dislocationQParam.toFixed(2)}·H²)
-                    </span>
+                    <p className="text-lg font-bold text-rose-700 dark:text-rose-400">
+                      {result?.dislocationDensity10_14 ? `${result.dislocationDensity10_14.toFixed(3)} × 10¹⁴` : 'N/A'}
+                      <span className="text-[10px] text-slate-500 ml-1">m⁻²</span>
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      {result?.wilkensDislocationDensity10_14 !== undefined
+                        ? `Ungár–Wilkens ρ_mWH = ${result.wilkensDislocationDensity10_14.toFixed(3)} × 10¹⁴ m⁻²`
+                        : `ρ_WS = 2√3·|ε|/(D·b), b = ${burgersVectorNm} nm`}
+                    </p>
                   </div>
-                  <div className="overflow-x-auto rounded-lg border border-white/5">
-                    <table className="w-full text-left text-[9px] font-mono tabular-nums">
-                      <thead className="bg-black/50 text-slate-400 uppercase text-[8px]">
-                        <tr>
-                          <th className="py-1.5 px-2">(h k l)</th>
-                          <th className="py-1.5 px-2">2θ (°)</th>
-                          <th className="py-1.5 px-2">Cubic Invariant H²</th>
-                          <th className="py-1.5 px-2">Modulus E_hkl (GPa)</th>
-                          <th className="py-1.5 px-2">Contrast C_hkl</th>
-                          <th className="py-1.5 px-2 text-right">ρ_hkl (×10¹⁴ m⁻²)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5">
-                        {result.pointsExtended.map((p, idx) => (
-                          <tr key={idx} className={p.isExcluded ? 'opacity-40' : ''}>
-                            <td className="py-1.5 px-2 text-purple-300 font-bold">
-                              {p.hkl ? `(${p.hkl.join(' ')})` : `Peak #${idx + 1}`}
-                            </td>
-                            <td className="py-1.5 px-2 text-cyan-300">{p.twoTheta.toFixed(2)}°</td>
-                            <td className="py-1.5 px-2 text-slate-300">
-                              {p.hSquared !== undefined ? p.hSquared.toFixed(4) : '0.0000'}
-                            </td>
-                            <td className="py-1.5 px-2 text-emerald-300 font-bold">
-                              {p.eHklGPa !== undefined ? `${p.eHklGPa.toFixed(1)} GPa` : `${youngsModulusGPa.toFixed(1)} GPa`}
-                            </td>
-                            <td className="py-1.5 px-2 text-amber-300">
-                              {p.contrastFactorC !== undefined ? p.contrastFactorC.toFixed(4) : '-'}
-                            </td>
-                            <td className="py-1.5 px-2 text-right text-rose-300 font-bold">
-                              {p.dislocationDensity10_14 !== undefined ? p.dislocationDensity10_14.toFixed(3) : '-'}
-                            </td>
+
+                  <div className="bg-slate-50 dark:bg-[#070D18] p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10.5px] font-sans font-medium text-slate-500 dark:text-slate-400 block mb-1">
+                      Specific Surface Area (SSA)
+                    </span>
+                    <p className="text-lg font-bold text-sky-700 dark:text-cyan-400">
+                      {result?.specificSurfaceAreaM2g ? `${result.specificSurfaceAreaM2g.toFixed(2)}` : 'N/A'}
+                      <span className="text-[10px] text-slate-500 ml-1">m²/g</span>
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      SSA = 6000/(ρ_mat·D), ρ_mat = {materialDensityGcm3} g/cm³
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50 dark:bg-[#070D18] p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10.5px] font-sans font-medium text-slate-500 dark:text-slate-400 block mb-1">
+                      Deformation Energy (u)
+                    </span>
+                    <p className="text-lg font-bold text-violet-700 dark:text-purple-400">
+                      {result?.energyDensityKjM3 !== undefined ? `${result.energyDensityKjM3.toFixed(2)}` : 'N/A'}
+                      <span className="text-[10px] text-slate-500 ml-1">kJ/m³</span>
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      {result?.stephensParams
+                        ? `Stephens S₄₀₀=${result.stephensParams.S400.toFixed(3)}, S₂₂₀=${result.stephensParams.S220.toFixed(3)}`
+                        : `Internal Stress σ = ${result?.stressMPa !== undefined ? `${result.stressMPa.toFixed(1)} MPa` : 'Enable E_hkl'}`}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Per-Reflection Anisotropic Elasticity & Dislocation Contrast Inspector */}
+                {result?.pointsExtended && result.pointsExtended.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-[#070D18] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                      <span className="text-xs font-sans font-semibold text-slate-900 dark:text-white">
+                        Directional Anisotropy Tensor (E_hkl, H², Contrast C_hkl)
+                      </span>
+                      <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        C_hkl = {ch00Param.toFixed(3)}·(1 − {dislocationQParam.toFixed(2)}·H²)
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[11px] font-mono tabular-nums">
+                        <thead className="bg-slate-50/70 dark:bg-[#080C16] text-slate-500 dark:text-slate-400 text-[10px] border-b border-slate-200 dark:border-slate-800">
+                          <tr>
+                            <th className="py-2 px-3">(h k l)</th>
+                            <th className="py-2 px-2">2θ (°)</th>
+                            <th className="py-2 px-2">Invariant H²</th>
+                            <th className="py-2 px-2">Modulus E_hkl</th>
+                            <th className="py-2 px-2">Contrast C_hkl</th>
+                            <th className="py-2 px-3 text-right">ρ_hkl (×10¹⁴ m⁻²)</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                          {result.pointsExtended.map((p, idx) => (
+                            <tr key={idx} className={p.isExcluded ? 'opacity-40' : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'}>
+                              <td className="py-2 px-3 text-violet-700 dark:text-purple-300 font-semibold">
+                                {p.hkl ? `(${p.hkl.join(' ')})` : `Peak #${idx + 1}`}
+                              </td>
+                              <td className="py-2 px-2 text-sky-700 dark:text-cyan-300">{p.twoTheta.toFixed(2)}°</td>
+                              <td className="py-2 px-2 text-slate-600 dark:text-slate-300">
+                                {p.hSquared !== undefined ? p.hSquared.toFixed(4) : '0.0000'}
+                              </td>
+                              <td className="py-2 px-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                {p.eHklGPa !== undefined ? `${p.eHklGPa.toFixed(1)} GPa` : `${youngsModulusGPa.toFixed(1)} GPa`}
+                              </td>
+                              <td className="py-2 px-2 text-amber-700 dark:text-amber-300">
+                                {p.contrastFactorC !== undefined ? p.contrastFactorC.toFixed(4) : '-'}
+                              </td>
+                              <td className="py-2 px-3 text-right text-rose-700 dark:text-rose-300 font-semibold">
+                                {p.dislocationDensity10_14 !== undefined ? p.dislocationDensity10_14.toFixed(3) : '-'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 5: MULTI-MODEL COMPARISON STUDIO */}
-          {activeTab === 'comparison' && (
-            <div className="h-[420px] w-full overflow-y-auto custom-scrollbar">
-              <div className="overflow-x-auto rounded-xl border border-white/5">
-                <table className="w-full text-[10px] text-left border-collapse bg-black/40 font-mono tabular-nums">
-                  <thead>
-                    <tr className="border-b border-white/10 text-slate-400 text-[8px] uppercase tracking-wider bg-black/60 font-black">
-                      <th className="py-2.5 px-3">Model</th>
-                      <th className="py-2.5 px-2">Size D ± σ_D (nm)</th>
-                      <th className="py-2.5 px-2">Strain ε ± σ_ε (%)</th>
-                      <th className="py-2.5 px-2">Stress σ (MPa)</th>
-                      <th className="py-2.5 px-2">Energy u (kJ/m³)</th>
-                      <th className="py-2.5 px-2">Fit R²</th>
-                      <th className="py-2.5 px-2">Adj-R²</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {result?.modelComparisons?.map((m) => (
-                      <tr 
-                        key={m.modelName} 
-                        className={`hover:bg-cyan-500/5 transition-colors ${strainModel === m.modelName ? 'bg-cyan-500/10' : ''}`}
-                      >
-                        <td className="py-2.5 px-3 font-bold text-cyan-400 flex items-center gap-1.5">
-                          {strainModel === m.modelName && <Check className="w-3 h-3 text-emerald-400" />}
-                          <span>{m.label}</span>
-                          {m.isBestFit && (
-                            <span className="px-1.5 py-0.2 rounded text-[7px] font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                              Best Fit
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2 text-emerald-300 font-bold">
-                          {m.sizeNm > 0
-                            ? `${m.sizeNm.toFixed(2)}${m.sizeErrorNm ? ` ± ${m.sizeErrorNm.toFixed(2)}` : ''} nm`
-                            : '∞ (Bulk)'}
-                        </td>
-                        <td className="py-2.5 px-2 text-cyan-300">
-                          {m.strainPercent.toFixed(4)}
-                          {m.strainErrorPercent ? ` ± ${m.strainErrorPercent.toFixed(4)}` : ''}%
-                        </td>
-                        <td className="py-2.5 px-2 text-rose-300">
-                          {m.stressMPa !== undefined ? `${m.stressMPa.toFixed(1)}` : '-'}
-                        </td>
-                        <td className="py-2.5 px-2 text-purple-300">
-                          {m.energyDensityKjM3 !== undefined ? `${m.energyDensityKjM3.toFixed(1)}` : '-'}
-                        </td>
-                        <td className="py-2.5 px-2 font-bold text-amber-300">
-                          {m.rSquared.toFixed(4)}
-                        </td>
-                        <td className="py-2.5 px-2 text-slate-400">
-                          {m.adjustedRSquared !== undefined ? m.adjustedRSquared.toFixed(4) : '-'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            onClick={() => handleSelectStrainModel(m.modelName as any, true)}
-                            disabled={strainModel === m.modelName}
-                            className={`px-2 py-1 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                              strainModel === m.modelName
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-black/50 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10'
-                            }`}
-                          >
-                            {strainModel === m.modelName ? 'Active' : 'Apply'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                )}
               </div>
-              <p className="text-[8px] text-slate-500 mt-2 font-mono leading-relaxed">
-                * Note: Uncertainties (±σ_D, ±σ_ε) are propagated via first-order Delta-method covariance from the regression slope and intercept standard errors.
-              </p>
-            </div>
-          )}
+            )}
 
-          {/* TAB 5B: NANO-CRYSTALLITE FORWARD SIMULATOR (Merged from XRD Nano) */}
-          {activeTab === 'nanoSim' && (
-            <div className="pt-2">
-              <NanoCrystalliteSimulatorView
-                wavelength={wavelength}
-                kFactor={constantK}
-                instFwhm={instFwhm}
-                onApplySimulatedPeaks={(simPeaks) => {
-                  const text = simPeaks
-                    .map(p => {
-                      const hklPart = p.hkl && p.hkl.length === 3 ? `, ${p.hkl[0]}, ${p.hkl[1]}, ${p.hkl[2]}` : '';
-                      return `${p.twoTheta.toFixed(3)}, ${p.fwhmObs.toFixed(3)}${hklPart}`;
-                    })
-                    .join('\n');
-                  setInputData(text);
-                  setExcludedIndices([]);
-                  setActiveTab('fit');
-                }}
-              />
-            </div>
-          )}
+            {/* TAB 2: MULTI-MODEL COMPARISON STUDIO */}
+            {activeTab === 'comparison' && (
+              <div className="space-y-3">
+                <WHModelMatrixCompareStrip
+                  comparisons={result?.modelComparisons || []}
+                  activeModel={strainModel}
+                  onSelectModel={(modelName) => handleSelectStrainModel(modelName as any, true)}
+                />
 
+                <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-[11px] text-left border-collapse font-mono tabular-nums">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-[10px] bg-slate-50 dark:bg-[#080C16] font-semibold">
+                        <th className="py-2.5 px-3">Model</th>
+                        <th className="py-2.5 px-2">Size D ± σ_D (nm)</th>
+                        <th className="py-2.5 px-2">Strain ε ± σ_ε (%)</th>
+                        <th className="py-2.5 px-2">Stress σ (MPa)</th>
+                        <th className="py-2.5 px-2">Energy u (kJ/m³)</th>
+                        <th className="py-2.5 px-2">Fit R²</th>
+                        <th className="py-2.5 px-2">Adj-R²</th>
+                        <th className="py-2.5 px-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                      {result?.modelComparisons?.map((m) => (
+                        <tr
+                          key={m.modelName}
+                          className={`transition-colors ${
+                            strainModel === m.modelName
+                              ? 'bg-sky-50/70 dark:bg-cyan-500/10'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-900/50'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 font-semibold text-sky-800 dark:text-cyan-300">
+                            <div className="flex items-center gap-1.5">
+                              {strainModel === m.modelName && (
+                                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              )}
+                              <span>{m.label}</span>
+                              {m.isBestFit && (
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 ml-1">
+                                  · Best Fit
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                            {m.sizeNm > 0
+                              ? `${m.sizeNm.toFixed(2)}${m.sizeErrorNm ? ` ± ${m.sizeErrorNm.toFixed(2)}` : ''} nm`
+                              : '∞ (Bulk)'}
+                          </td>
+                          <td className="py-2.5 px-2 text-sky-700 dark:text-cyan-300">
+                            {m.strainPercent.toFixed(4)}
+                            {m.strainErrorPercent ? ` ± ${m.strainErrorPercent.toFixed(4)}` : ''}%
+                          </td>
+                          <td className="py-2.5 px-2 text-rose-700 dark:text-rose-300">
+                            {m.stressMPa !== undefined ? `${m.stressMPa.toFixed(1)}` : '—'}
+                          </td>
+                          <td className="py-2.5 px-2 text-violet-700 dark:text-purple-300">
+                            {m.energyDensityKjM3 !== undefined ? `${m.energyDensityKjM3.toFixed(1)}` : '—'}
+                          </td>
+                          <td className="py-2.5 px-2 font-bold text-amber-700 dark:text-amber-300">
+                            {m.rSquared.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-500 dark:text-slate-400">
+                            {m.adjustedRSquared !== undefined ? m.adjustedRSquared.toFixed(4) : '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectStrainModel(m.modelName as any, true)}
+                              disabled={strainModel === m.modelName}
+                              className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                strainModel === m.modelName
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40'
+                                  : 'bg-white dark:bg-[#0B0F19] hover:bg-sky-50 dark:hover:bg-cyan-500/20 text-slate-700 dark:text-slate-300 hover:text-sky-800 dark:hover:text-cyan-300 border border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {strainModel === m.modelName ? 'Active' : 'Apply'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[10.5px] text-slate-500 font-mono leading-relaxed">
+                  Uncertainties (±σ_D, ±σ_ε) are propagated via first-order Delta-method covariance from OLS slope and intercept standard errors.
+                </p>
+              </div>
+            )}
+
+            {/* TAB 7: NANO-CRYSTALLITE FORWARD SIMULATOR */}
+            {activeTab === 'nanoSim' && (
+              <div className="pt-1">
+                <NanoCrystalliteSimulatorView
+                  wavelength={wavelength}
+                  kFactor={constantK}
+                  instFwhm={instFwhm}
+                  onApplySimulatedPeaks={(simPeaks) => {
+                    const text = simPeaks
+                      .map(p => {
+                        const hklPart = p.hkl && p.hkl.length === 3 ? `, ${p.hkl[0]}, ${p.hkl[1]}, ${p.hkl[2]}` : '';
+                        return `${p.twoTheta.toFixed(3)}, ${p.fwhmObs.toFixed(3)}${hklPart}`;
+                      })
+                      .join('\n');
+                    setInputData(text);
+                    setExcludedIndices([]);
+                    setActiveTab('fit');
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Peak-by-Peak Table with Outlier Toggles */}
         {result && result.pointsExtended && result.pointsExtended.length > 0 && (
-          <div className="bg-[#0B0F19] rounded-md border border-slate-800 p-6 shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-cyan-500" />
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-slate-800 rounded-lg text-cyan-400">
-                  <Binary className="w-4 h-4" />
+          <div className="bg-white dark:bg-[#0B0F19] rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm dark:shadow-2xl relative overflow-hidden">
+            <div className="h-[2px] w-full bg-cyan-500" />
+            <div className="p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-sky-700 dark:text-cyan-400">
+                    <Binary className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                        Peak Management &amp; Studentized Outlier Diagnostics
+                      </h3>
+                      <span className="text-xs font-mono tabular-nums text-sky-700 dark:text-cyan-400">
+                        · {result.points.length} Active / {result.pointsExtended.length} Total
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Toggle individual reflections to exclude high-residual outliers from OLS regression.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider">
-                    Peak Management & Studentized Outlier Diagnostics
-                  </h3>
-                  <p className="text-[9px] text-slate-500 uppercase font-bold">
-                    Toggle individual reflections to exclude high-residual outliers from regression
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleAutoPruneOutliers}
-                  className="text-[8px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-colors cursor-pointer"
-                  title="Automatically exclude reflections with studentized residual |t_i| > 1.8"
-                >
-                  Auto-Prune Outliers (|t| &gt; 1.8)
-                </button>
-                {excludedIndices.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setExcludedIndices([]);
-                      executeCalculation([]);
-                    }}
-                    className="text-[8px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
+                    onClick={handleAutoPruneOutliers}
+                    className="text-[11px] font-mono font-semibold px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/35 transition-colors cursor-pointer whitespace-nowrap"
+                    title="Automatically exclude reflections with studentized residual |t_i| > 1.8"
                   >
-                    Include All
+                    Auto-Prune Outliers (|t| &gt; 1.8)
                   </button>
-                )}
-                <span className="text-[9px] font-mono tabular-nums text-cyan-400 bg-cyan-500/10 px-2.5 py-1 rounded-lg border border-cyan-500/20">
-                  ● {result.points.length} Active / {result.pointsExtended.length} Total
-                </span>
+                  {excludedIndices.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExcludedIndices([]);
+                        executeCalculation([]);
+                      }}
+                      className="text-[11px] font-mono font-semibold px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/35 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Include All
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/5">
-              <table className="w-full text-[10px] text-left border-collapse bg-black/20 font-mono tabular-nums">
-                <thead>
-                  <tr className="border-b border-white/5 text-slate-500 text-[8px] uppercase tracking-wider bg-black/40 font-black">
-                    <th className="py-2 px-2 text-center">Status</th>
-                    <th className="py-2 px-2">2θ (°)</th>
-                    <th className="py-2 px-2">FWHM (°)</th>
-                    <th className="py-2 px-2">β_sample (°)</th>
-                    <th className="py-2 px-2">(h k l)</th>
-                    <th className="py-2 px-2">E_hkl / C_hkl</th>
-                    <th className="py-2 px-2">X Coord</th>
-                    <th className="py-2 px-2">Y Coord</th>
-                    <th className="py-2 px-2">Residual (t_i)</th>
-                    <th className="py-2 px-3 text-right">Apparent D_hkl</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {result.pointsExtended.map((p, idx) => {
-                    const absT = Math.abs(p.studentizedResidual || 0);
-                    const barPct = Math.min(100, Math.round((absT / 2.5) * 100));
-                    return (
-                      <tr 
-                        key={idx} 
-                        className={`transition-colors ${p.isExcluded ? 'opacity-40 bg-rose-500/5' : 'hover:bg-cyan-500/5'}`}
-                      >
-                        <td className="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => toggleExcludePeak(idx)}
-                            className={`p-1 rounded transition-colors cursor-pointer ${p.isExcluded ? 'text-slate-500 hover:text-rose-400' : 'text-cyan-400 hover:text-cyan-300'}`}
-                            title={p.isExcluded ? 'Include peak in regression' : 'Exclude peak from regression'}
-                          >
-                            {p.isExcluded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                        </td>
-                        <td className="py-2 px-2 text-cyan-400 font-bold">{p.twoTheta.toFixed(3)}°</td>
-                        <td className="py-2 px-2 text-slate-400">{p.fwhmObs.toFixed(3)}°</td>
-                        <td className="py-2 px-2 text-emerald-400">{p.betaCorrectedDeg.toFixed(3)}°</td>
-                        <td className="py-2 px-2 text-purple-300 font-bold">
-                          {p.hkl ? `(${p.hkl.join(' ')})` : '-'}
-                        </td>
-                        <td className="py-2 px-2 text-slate-400">
-                          <span>{p.eHklGPa ? `${p.eHklGPa.toFixed(0)} GPa` : '-'}</span>
-                          {p.contrastFactorC !== undefined && (
-                            <span className="text-[8px] text-emerald-400/80 block">C={p.contrastFactorC.toFixed(3)}</span>
-                          )}
-                        </td>
-                        <td className="py-2 px-2 text-slate-400">{p.x.toFixed(4)}</td>
-                        <td className="py-2 px-2 text-slate-400">{p.y.toFixed(5)}</td>
-                        <td className="py-2 px-2 font-mono tabular-nums">
-                          {p.residual !== undefined ? (
-                            <div className="space-y-0.5">
-                              <span className={absT < 1.5 ? 'text-emerald-400' : absT < 2.0 ? 'text-amber-400' : 'text-rose-400'}>
-                                {p.residual >= 0 ? '+' : ''}{p.residual.toFixed(5)}
+              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-[11px] text-left border-collapse font-mono tabular-nums">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-[10px] bg-slate-50 dark:bg-[#080C16] font-semibold">
+                      <th className="py-2.5 px-2.5 text-center">Active</th>
+                      <th className="py-2.5 px-2">2θ (°)</th>
+                      <th className="py-2.5 px-2">FWHM (°)</th>
+                      <th className="py-2.5 px-2">β_sample (°)</th>
+                      <th className="py-2.5 px-2">(h k l)</th>
+                      <th className="py-2.5 px-2">E_hkl / C_hkl</th>
+                      <th className="py-2.5 px-2">X Coord</th>
+                      <th className="py-2.5 px-2">Y Coord</th>
+                      <th className="py-2.5 px-2">Residual (t_i)</th>
+                      <th className="py-2.5 px-3 text-right">Apparent D_hkl</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                    {result.pointsExtended.map((p, idx) => {
+                      const absT = Math.abs(p.studentizedResidual || 0);
+                      const barPct = Math.min(100, Math.round((absT / 2.5) * 100));
+                      return (
+                        <tr
+                          key={idx}
+                          className={`transition-colors ${
+                            p.isExcluded
+                              ? 'opacity-45 bg-rose-50/40 dark:bg-rose-500/5'
+                              : 'hover:bg-slate-50 dark:hover:bg-cyan-500/5'
+                          }`}
+                        >
+                          <td className="py-2.5 px-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => toggleExcludePeak(idx)}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                p.isExcluded
+                                  ? 'text-slate-400 hover:text-rose-500'
+                                  : 'text-sky-600 dark:text-cyan-400 hover:text-sky-800 dark:hover:text-cyan-300'
+                              }`}
+                              title={p.isExcluded ? 'Include peak in regression' : 'Exclude peak from regression'}
+                            >
+                              {p.isExcluded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-sky-700 dark:text-cyan-400 font-semibold">{p.twoTheta.toFixed(3)}°</td>
+                          <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">{p.fwhmObs.toFixed(3)}°</td>
+                          <td className="py-2.5 px-2 text-emerald-700 dark:text-emerald-400">{p.betaCorrectedDeg.toFixed(3)}°</td>
+                          <td className="py-2.5 px-2 text-violet-700 dark:text-purple-300 font-semibold">
+                            {p.hkl ? `(${p.hkl.join(' ')})` : '—'}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">
+                            <span>{p.eHklGPa ? `${p.eHklGPa.toFixed(0)} GPa` : '—'}</span>
+                            {p.contrastFactorC !== undefined && (
+                              <span className="text-[9.5px] text-emerald-700 dark:text-emerald-400/80 block">
+                                C={p.contrastFactorC.toFixed(3)}
                               </span>
-                              {p.studentizedResidual !== undefined && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[8px] text-slate-500">
-                                    t={p.studentizedResidual >= 0 ? '+' : ''}{p.studentizedResidual.toFixed(2)}σ
-                                  </span>
-                                  <div className="w-10 h-1 bg-slate-800 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full ${absT < 1.5 ? 'bg-emerald-400' : absT < 2.0 ? 'bg-amber-400' : 'bg-rose-400'}`}
-                                      style={{ width: `${barPct}%` }}
-                                    />
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">{p.x.toFixed(4)}</td>
+                          <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">{p.y.toFixed(5)}</td>
+                          <td className="py-2.5 px-2">
+                            {p.residual !== undefined ? (
+                              <div className="space-y-1">
+                                <span
+                                  className={
+                                    absT < 1.5
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : absT < 2.0
+                                      ? 'text-amber-700 dark:text-amber-400'
+                                      : 'text-rose-700 dark:text-rose-400'
+                                  }
+                                >
+                                  {p.residual >= 0 ? '+' : ''}
+                                  {p.residual.toFixed(5)}
+                                </span>
+                                {p.studentizedResidual !== undefined && (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[9px] text-slate-500">
+                                      t={p.studentizedResidual >= 0 ? '+' : ''}
+                                      {p.studentizedResidual.toFixed(2)}σ
+                                    </span>
+                                    <div className="w-11 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full ${
+                                          absT < 1.5
+                                            ? 'bg-emerald-500'
+                                            : absT < 2.0
+                                            ? 'bg-amber-500'
+                                            : 'bg-rose-500'
+                                        }`}
+                                        style={{ width: `${barPct}%` }}
+                                      />
+                                    </div>
                                   </div>
-                                </div>
-                              )}
-                            </div>
-                          ) : '-'}
-                        </td>
-                        <td className="py-2 px-3 text-right font-bold text-emerald-400">
-                          {p.singlePeakSizeNm > 0 ? `${p.singlePeakSizeNm.toFixed(2)} nm` : '∞'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                                )}
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
+                            {p.singlePeakSizeNm > 0 ? `${p.singlePeakSizeNm.toFixed(2)} nm` : '∞'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
