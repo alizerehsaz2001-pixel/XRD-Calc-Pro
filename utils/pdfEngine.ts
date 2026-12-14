@@ -14,6 +14,13 @@
  *    Faber-Ziman Weight-Corrected Coordination Integration, and Iterative Real-Space Least-Squares Refinement
  */
 
+import {
+  erfcExact,
+  filonSineIntegral,
+  FWHM_OVER_SIGMA,
+  NeumaierAccumulator,
+} from './mathPrecisionCore';
+
 export interface PDFCoordinationShell {
   id: string;
   pairLabel: string;       // e.g., 'Si–O (Tetrahedral)', 'Au–Au (1st)', 'Ti–O (Short)'
@@ -263,19 +270,10 @@ export const PDF_MATERIAL_PRESETS: PDFMaterialPreset[] = [
 ];
 
 /**
- * Abramowitz & Stegun 7.1.26 error function erf(x) (max error < 1.5e-7)
+ * Exact Cody (1969) complementary error function erfc(x) (< 1e-15 rel. error, zero tail cancellation)
  */
-function erfApprox(x: number): number {
-  const sign = x >= 0 ? 1 : -1;
-  const ax = Math.abs(x);
-  const t = 1.0 / (1.0 + 0.3275911 * ax);
-  const y =
-    1.0 -
-    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t +
-      0.254829592) *
-      t) *
-      Math.exp(-ax * ax);
-  return sign * y;
+function erfcTransitionExact(x: number): number {
+  return 0.5 * erfcExact(x);
 }
 
 /**
@@ -384,20 +382,20 @@ export function calculatePDFAnalysis(
   const rContMax = rContinuumCutoff + 4.0 * sigmaContinuumTransition;
   const drCont = 0.05;
   const nCont = Math.floor(rContMax / drCont) + 1;
-  const contR: number[] = new Array(nCont);
-  const contBaselineVal: number[] = new Array(nCont);
+  const contBaselineVal = new Float64Array(nCont);
 
   for (let m = 0; m < nCont; m++) {
     const r = m * drCont;
-    contR[m] = r;
     const env = evaluateShapeEnvelope(
       r,
       config.domainDiameterNm,
       config.isAmorphous,
       config.amorphousCorrelationA
     );
-    // Smooth complementary error function transition: 1 inside discrete shell region, 0 in continuum
-    const erfcTransition = 0.5 * (1.0 - erfApprox((r - rContinuumCutoff) / (Math.SQRT2 * sigmaContinuumTransition)));
+    // Smooth Cody erfc transition: 1 inside discrete shell region, 0 in continuum (no 1-erf cancellation)
+    const erfcTransition = erfcTransitionExact(
+      (r - rContinuumCutoff) / (Math.SQRT2 * sigmaContinuumTransition)
+    );
     const instRealSpaceDamp =
       config.qDamp > 0 ? Math.exp(-0.5 * config.qDamp * config.qDamp * r * r) : 1.0;
     contBaselineVal[m] = -4.0 * Math.PI * r * config.rho0 * env * erfcTransition * instRealSpaceDamp;
@@ -405,11 +403,14 @@ export function calculatePDFAnalysis(
 
   const qPoints: ReciprocalQPoint[] = [];
   const cuKaQMax = 8.0;
-  const cuKaQPoints: { q: number; fWin: number }[] = [];
+  // Preserve full IEEE-754 double-precision arrays for Fourier quadrature (eliminates toFixed(4) quantization ripples!)
+  const fWinFullList: number[] = [];
+  const cuKaFWinFullList: number[] = [];
 
   for (let i = 0; i < numQ; i++) {
-    const q = Number((qMin + i * dQ).toFixed(3));
-    let fDiscrete = 0;
+    const qExact = qMin + i * dQ;
+    const q = Number(qExact.toFixed(3));
+    const fDiscreteAcc = new NeumaierAccumulator();
 
     // 1A. Analytical Sine Transform of Discrete Gaussian Coordination Shells
     for (const sh of shells) {
@@ -430,43 +431,36 @@ export function calculatePDFAnalysis(
         qBroad
       );
 
-      const dw = Math.exp(-0.5 * sigmaEff * sigmaEff * q * q);
-      fDiscrete += (sh.coordinationN * sh.weightFactor * env / sh.rAngstrom) * dw * Math.sin(q * sh.rAngstrom);
+      const dw = Math.exp(-0.5 * sigmaEff * sigmaEff * qExact * qExact);
+      fDiscreteAcc.add(
+        ((sh.coordinationN * sh.weightFactor * env) / sh.rAngstrom) * dw * Math.sin(qExact * sh.rAngstrom)
+      );
     }
 
-    const instDamp = config.qDamp > 0 ? Math.exp(-0.5 * config.qDamp * config.qDamp * q * q) : 1.0;
+    const instDamp = config.qDamp > 0 ? Math.exp(-0.5 * config.qDamp * config.qDamp * qExact * qExact) : 1.0;
 
-    // 1B. Sine Transform of Excluded-Volume Continuum Density Baseline -4*pi*r*rho_0*gamma_0(r)
-    let fContinuum = 0;
-    const thetaCont = q * drCont;
-    const filonCont =
-      thetaCont > 1e-4
-        ? (3.0 * (thetaCont * Math.cos(thetaCont) - Math.sin(thetaCont))) / Math.pow(thetaCont, 3) + 1.0
-        : 1.0;
-    for (let m = 1; m < nCont; m++) {
-      const w = m === nCont - 1 ? 0.5 : 1.0;
-      fContinuum += w * contBaselineVal[m] * Math.sin(q * contR[m]) * drCont;
-    }
-    fContinuum *= Math.max(0.85, Math.min(1.05, filonCont));
+    // 1B. True Filon (1928) Quadratic Oscillatory Sine Transform of Excluded-Volume Continuum Baseline
+    const fContinuum = filonSineIntegral(contBaselineVal, 0, drCont, qExact);
 
-    let fOfQ = fDiscrete * instDamp + fContinuum;
+    let fOfQ = fDiscreteAcc.value() * instDamp + fContinuum;
 
     if (config.addedNoiseLevel > 0) {
       const pseudoRand =
-        Math.sin(q * 17.31 + 1.9) * Math.cos(q * 31.73 - 0.7) +
-        0.45 * Math.sin(q * 43.17 - 0.4);
-      fOfQ += pseudoRand * (config.addedNoiseLevel * 0.012) * Math.sqrt(q);
+        Math.sin(qExact * 17.31 + 1.9) * Math.cos(qExact * 31.73 - 0.7) +
+        0.45 * Math.sin(qExact * 43.17 - 0.4);
+      fOfQ += pseudoRand * (config.addedNoiseLevel * 0.012) * Math.sqrt(qExact);
     }
 
-    if (q <= cuKaQMax + 1e-5) {
-      const wCu = evaluateWindowFunction(q, cuKaQMax, config.windowFunction);
-      cuKaQPoints.push({ q, fWin: fOfQ * wCu });
+    if (qExact <= cuKaQMax + 1e-5) {
+      const wCu = evaluateWindowFunction(qExact, cuKaQMax, config.windowFunction);
+      cuKaFWinFullList.push(fOfQ * wCu);
     }
 
-    if (q <= qMax + 1e-5) {
-      const windowVal = evaluateWindowFunction(q, qMax, config.windowFunction);
+    if (qExact <= qMax + 1e-5) {
+      const windowVal = evaluateWindowFunction(qExact, qMax, config.windowFunction);
       const fOfQWindowed = fOfQ * windowVal;
-      const sOfQ = 1.0 + fOfQ / q;
+      fWinFullList.push(fOfQWindowed);
+      const sOfQ = 1.0 + fOfQ / qExact;
 
       qPoints.push({
         q,
@@ -479,54 +473,39 @@ export function calculatePDFAnalysis(
     }
   }
 
-  // 2. Filon-Corrected Direct Numerical Sine Fourier Transform to Real-Space G(r)
+  const fWinFull = Float64Array.from(fWinFullList);
+  const cuKaFWinFull = Float64Array.from(cuKaFWinFullList);
+
+  // 2. True Filon (1928) Quadratic Oscillatory Sine Fourier Transform to Real-Space G(r)
   const rPoints: RealSpacePDFPoint[] = [];
   const rStep = Math.max(0.02, config.rStep);
   const rMax = Math.max(5.0, config.rMax);
   const numR = Math.floor(rMax / rStep) + 1;
 
-  let sumDiffSq = 0;
-  let sumObsSq = 0;
-  let sumCuDiffSq = 0;
+  const sumDiffSqAcc = new NeumaierAccumulator();
+  const sumObsSqAcc = new NeumaierAccumulator();
+  const sumCuDiffSqAcc = new NeumaierAccumulator();
 
   for (let j = 0; j < numR; j++) {
-    const r = Number((j * rStep).toFixed(3));
+    const rExact = j * rStep;
+    const r = Number(rExact.toFixed(3));
 
-    let integral = 0;
-    let integralCu = 0;
-    if (r > 0) {
-      // Exact Filon oscillatory quadrature correction for trapezoidal rule on sin(Q*r):
-      // Compensates for high-r sinc attenuation (sin(r*dQ/2)/(r*dQ/2))^2
-      const halfArg = 0.5 * r * dQ;
-      const sincHalf = halfArg > 1e-5 ? Math.sin(halfArg) / halfArg : 1.0;
-      const filonWeightCorrection = 1.0 / Math.max(0.75, sincHalf * sincHalf);
-
-      for (let i = 0; i < qPoints.length; i++) {
-        const pt = qPoints[i];
-        const weight = i === 0 || i === qPoints.length - 1 ? 0.5 : 1.0;
-        integral += weight * pt.fOfQWindowed * Math.sin(pt.q * r) * dQ;
-      }
-      integral *= filonWeightCorrection;
-
-      for (let i = 0; i < cuKaQPoints.length; i++) {
-        const pt = cuKaQPoints[i];
-        const weight = i === 0 || i === cuKaQPoints.length - 1 ? 0.5 : 1.0;
-        integralCu += weight * pt.fWin * Math.sin(pt.q * r) * dQ;
-      }
-      integralCu *= filonWeightCorrection;
-    }
+    const integral = rExact > 0 ? filonSineIntegral(fWinFull, qMin, dQ, rExact) : 0;
+    const integralCu = rExact > 0 ? filonSineIntegral(cuKaFWinFull, qMin, dQ, rExact) : 0;
 
     const gObs = (2.0 / Math.PI) * integral;
     const gObsCuKa = (2.0 / Math.PI) * integralCu;
 
     const envAtR = evaluateShapeEnvelope(
-      r,
+      rExact,
       config.domainDiameterNm,
       config.isAmorphous,
       config.amorphousCorrelationA
     );
-    const baselineLine = -4.0 * Math.PI * r * config.rho0 * envAtR;
-    const erfcTransition = 0.5 * (1.0 - erfApprox((r - rContinuumCutoff) / (Math.SQRT2 * sigmaContinuumTransition)));
+    const baselineLine = -4.0 * Math.PI * rExact * config.rho0 * envAtR;
+    const erfcTransition = erfcTransitionExact(
+      (rExact - rContinuumCutoff) / (Math.SQRT2 * sigmaContinuumTransition)
+    );
     const modelBaselineAtR = baselineLine * erfcTransition;
 
     let radialPeakSum = 0;
@@ -574,10 +553,10 @@ export function calculatePDFAnalysis(
     const gDiff = gObs - gCalc;
 
     if (r >= 0.8 && r <= Math.min(rMax, rContinuumCutoff)) {
-      sumDiffSq += gDiff * gDiff;
-      sumObsSq += gObs * gObs;
+      sumDiffSqAcc.add(gDiff * gDiff);
+      sumObsSqAcc.add(gObs * gObs);
       const cuDiff = gObsCuKa - gCalc;
-      sumCuDiffSq += cuDiff * cuDiff;
+      sumCuDiffSqAcc.add(cuDiff * cuDiff);
     }
 
     // Exact Pair Density g(r) and Radial Distribution Function R(r) = 4*pi*r^2*rho(r)
@@ -605,6 +584,9 @@ export function calculatePDFAnalysis(
     });
   }
 
+  const sumDiffSq = sumDiffSqAcc.value();
+  const sumObsSq = sumObsSqAcc.value();
+  const sumCuDiffSq = sumCuDiffSqAcc.value();
   const rwFactorPct = sumObsSq > 1e-8 ? Math.sqrt(sumDiffSq / sumObsSq) * 100.0 : 4.5;
   const cuKaRwFactorPct = sumObsSq > 1e-8 ? Math.sqrt(sumCuDiffSq / sumObsSq) * 100.0 : 28.0;
   const deltaRResolutionA = Math.PI / qMax;
@@ -638,7 +620,7 @@ export function calculatePDFAnalysis(
       config.isAmorphous,
       config.amorphousCorrelationA
     );
-    const fwhmThermal = 2.35482 * sigmaEff;
+    const fwhmThermal = FWHM_OVER_SIGMA * sigmaEff;
     const fwhmRealSpace = Math.sqrt(fwhmThermal * fwhmThermal + windowBroadenedFwhmA * windowBroadenedFwhmA);
     const prevShell = idx > 0 ? sortedShells[idx - 1] : null;
     const resolvedFromPrev = prevShell

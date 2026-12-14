@@ -200,16 +200,27 @@ export const AnimatedGoToAppButton: React.FC<AnimatedGoToAppButtonProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative inline-flex items-center justify-center overflow-hidden font-mono font-bold uppercase tracking-wider transition-all duration-150 cursor-pointer select-none rounded-sm ${
+      className={`group relative inline-flex items-center justify-center overflow-hidden font-mono font-bold uppercase tracking-wider transition-all duration-150 cursor-pointer select-none crystal-cut-corner-sm whitespace-nowrap shrink-0 ${
         isNavbar
-          ? 'px-4 py-2 text-xs bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-400'
+          ? 'px-4 py-2 text-xs bg-gradient-to-r from-cyan-400 to-sky-300 hover:from-cyan-300 hover:to-sky-200 text-slate-950 shadow-[0_6px_20px_-8px_rgba(34,211,238,0.65)]'
           : isResume
-          ? 'px-5 py-3 text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 border border-emerald-400 shadow-lg shadow-emerald-950/50'
-          : 'px-6 py-3.5 text-xs sm:text-sm bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-400 shadow-lg shadow-cyan-950/50'
+          ? 'px-5 py-3 text-xs bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-slate-950 shadow-[0_10px_28px_-10px_rgba(16,185,129,0.6)]'
+          : 'px-6 py-3.5 text-xs sm:text-sm bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-300 hover:from-cyan-300 hover:to-sky-200 text-slate-950 shadow-[0_12px_30px_-10px_rgba(34,211,238,0.65)]'
       } ${className}`}
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/70"
+      />
       <div className="relative z-10 flex items-center gap-2.5">
-        {icon ? icon : <Sparkles className={`${isNavbar ? 'w-3.5 h-3.5' : 'w-4 h-4'} shrink-0`} />}
+        {icon ? (
+          icon
+        ) : (
+          <svg viewBox="0 0 16 16" className={`${isNavbar ? 'w-3.5 h-3.5' : 'w-4 h-4'} shrink-0`} aria-hidden="true">
+            <polygon points="8,1 14.5,8 8,15 1.5,8" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.4" />
+            <polygon points="8,4.2 11.5,8 8,11.8 4.5,8" fill="currentColor" />
+          </svg>
+        )}
         <div className="flex flex-col text-left">
           <span className="leading-none">{label}</span>
           {sublabel && !isNavbar && (

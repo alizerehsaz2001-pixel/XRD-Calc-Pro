@@ -17,6 +17,12 @@ import {
   calculateFitQuality,
   FitQualityResult
 } from './xrrPhysics';
+import {
+  invertMatrixStable,
+  NeumaierAccumulator,
+  neumaierDot,
+  solveDampedNormalEquations,
+} from './mathPrecisionCore';
 
 export type OptimizationAlgorithm = 'annealing' | 'nelder-mead' | 'levenberg-marquardt' | 'hybrid';
 export type LossFunctionType = 'log-rmse' | 'rwp' | 'compensated-rmse' | 'chi-square';
@@ -188,28 +194,86 @@ function getActiveParameters(layers: XRRLayer[]): ActiveParamRef[] {
 }
 
 function applyParamDelta(layers: XRRLayer[], param: ActiveParamRef, newVal: number): XRRLayer[] {
+  // Keep full IEEE-754 double precision during optimization (no premature toFixed staircase artifacts!)
   const clamped = Math.min(param.max, Math.max(param.min, newVal));
   return layers.map((layer, idx) => {
     if (idx !== param.layerIndex) return { ...layer };
     if (param.field === 'thickness') {
-      return { ...layer, thickness: Number(clamped.toFixed(3)) };
+      return { ...layer, thickness: clamped };
     }
     if (param.field === 'roughness') {
-      return { ...layer, roughness: Number(clamped.toFixed(3)) };
+      return { ...layer, roughness: clamped };
     }
     const oldDens = layer.density || 1;
     const ratio = clamped / oldDens;
     return {
       ...layer,
-      density: Number(clamped.toFixed(4)),
-      delta: Math.max(0, Number((layer.delta * ratio).toFixed(4))),
-      beta: Math.max(0, Number((layer.beta * ratio).toFixed(5)))
+      density: clamped,
+      delta: Math.max(0, layer.delta * ratio),
+      beta: Math.max(0, layer.beta * ratio)
     };
   });
 }
 
+/** Evaluates weighted residual vector r_i corresponding to the active loss function */
+function evaluateResidualVector(
+  layers: XRRLayer[],
+  config: XRRSimulationConfig,
+  expPoints: { theta: number; qz: number; intensity: number }[],
+  lossType: LossFunctionType
+): { residuals: Float64Array; cost: number } {
+  const simCurve = calculateReflectivityCurve(layers, config);
+  if (simCurve.length === 0 || expPoints.length === 0) {
+    return { residuals: new Float64Array(0), cost: 9999 };
+  }
+
+  const resList: number[] = [];
+  const sumSqAcc = new NeumaierAccumulator();
+  const sumExpSqAcc = new NeumaierAccumulator();
+
+  for (let i = 0; i < expPoints.length; i++) {
+    const exp = expPoints[i];
+    const rCalc = interpolateRCalc(simCurve, exp.theta);
+    if (rCalc !== null && rCalc > 0 && exp.intensity > 0) {
+      const rExp = exp.intensity;
+      let ri = 0;
+      if (lossType === 'log-rmse') {
+        ri = Math.log10(rCalc) - Math.log10(rExp);
+      } else if (lossType === 'rwp') {
+        const logExp = Math.log10(rExp);
+        const w = 1 / Math.max(0.1, Math.abs(logExp));
+        const sw = Math.sqrt(w);
+        ri = sw * (Math.log10(rCalc) - logExp);
+        sumExpSqAcc.add(w * logExp * logExp);
+      } else if (lossType === 'compensated-rmse') {
+        const qz4 = Math.pow(Math.max(0.015, exp.qz), 4);
+        ri = (rCalc - rExp) * qz4 * 1e4;
+      } else {
+        // chi-square
+        ri = (Math.log10(rCalc) - Math.log10(rExp)) / 0.04;
+      }
+      resList.push(ri);
+      sumSqAcc.add(ri * ri);
+    }
+  }
+
+  const n = resList.length;
+  if (n === 0) return { residuals: new Float64Array(0), cost: 9999 };
+
+  const sumSq = sumSqAcc.value();
+  const cost =
+    lossType === 'rwp'
+      ? Math.sqrt(sumSq / Math.max(1e-12, sumExpSqAcc.value())) * 100
+      : Math.sqrt(sumSq / n);
+
+  return { residuals: Float64Array.from(resList), cost };
+}
+
 /**
- * Performs one Damped Gauss-Newton / Levenberg-Marquardt step across all unlocked parameters
+ * Performs one full coupled residual-vector Levenberg-Marquardt step across all unlocked parameters:
+ *   (J^T J + lambda * diag(max(1e-8, |H_jj|))) * delta = -J^T r
+ * Captures cross-parameter correlations (e.g., thickness-density-roughness coupling) with
+ * central-difference O(h^2) Jacobian and equilibrated linear solve.
  */
 function performLevenbergMarquardtStep(
   currentLayers: XRRLayer[],
@@ -220,56 +284,95 @@ function performLevenbergMarquardtStep(
   dampingLambda: number
 ): { layers: XRRLayer[]; cost: number; newLambda: number; accepted: boolean } {
   const activeParams = getActiveParameters(currentLayers);
-  if (activeParams.length === 0) {
+  const m = activeParams.length;
+  if (m === 0) {
     return { layers: currentLayers, cost: currentCost, newLambda: dampingLambda, accepted: false };
   }
 
-  // Compute finite-difference gradient and diagonal curvature approximation
-  const grad: number[] = [];
-  const hessDiag: number[] = [];
+  const baseEval = evaluateResidualVector(currentLayers, config, expPoints, lossFunction);
+  const n = baseEval.residuals.length;
+  if (n === 0) {
+    return { layers: currentLayers, cost: currentCost, newLambda: dampingLambda, accepted: false };
+  }
 
-  for (const p of activeParams) {
+  // Central-difference residual Jacobian J (m x n) with bound-aware step span
+  const J: Float64Array[] = Array.from({ length: m }, () => new Float64Array(n));
+  for (let j = 0; j < m; j++) {
+    const p = activeParams[j];
     const baseVal = currentLayers[p.layerIndex][p.field];
     const h = p.stepSize;
-    const plusLayers = applyParamDelta(currentLayers, p, baseVal + h);
-    const minusLayers = applyParamDelta(currentLayers, p, baseVal - h);
+    const upVal = Math.min(p.max, baseVal + h);
+    const dnVal = Math.max(p.min, baseVal - h);
+    const span = upVal - dnVal;
+    if (span <= 1e-12) continue;
 
-    const costPlus = evaluateLoss(plusLayers, config, expPoints, lossFunction);
-    const costMinus = evaluateLoss(minusLayers, config, expPoints, lossFunction);
+    const plusRes = evaluateResidualVector(
+      applyParamDelta(currentLayers, p, upVal),
+      config,
+      expPoints,
+      lossFunction
+    ).residuals;
+    const minusRes = evaluateResidualVector(
+      applyParamDelta(currentLayers, p, dnVal),
+      config,
+      expPoints,
+      lossFunction
+    ).residuals;
 
-    const g = (costPlus - costMinus) / (2 * h);
-    const secondDeriv = Math.max(1e-6, Math.abs(costPlus - 2 * currentCost + costMinus) / (h * h));
-
-    grad.push(g);
-    hessDiag.push(secondDeriv);
+    const len = Math.min(n, plusRes.length, minusRes.length);
+    const invSpan = 1 / span;
+    const col = J[j];
+    for (let i = 0; i < len; i++) {
+      col[i] = (plusRes[i] - minusRes[i]) * invSpan;
+    }
   }
 
-  // Propose damped Levenberg-Marquardt update
-  let candidate = currentLayers.map(l => ({ ...l }));
-  for (let k = 0; k < activeParams.length; k++) {
-    const p = activeParams[k];
-    const baseVal = candidate[p.layerIndex][p.field];
-    const denom = hessDiag[k] + dampingLambda * (hessDiag[k] + 1e-3);
-    const rawStep = -grad[k] / Math.max(1e-8, denom);
-    const maxAllowedStep = p.stepSize * 8;
-    const boundedStep = Math.max(-maxAllowedStep, Math.min(maxAllowedStep, rawStep));
-    candidate = applyParamDelta(candidate, p, baseVal + boundedStep);
+  // Build coupled normal matrix H = J^T J and steepest-descent RHS g = -J^T r
+  const H: number[][] = Array.from({ length: m }, () => new Array<number>(m).fill(0));
+  const g: number[] = new Array<number>(m).fill(0);
+  for (let j = 0; j < m; j++) {
+    g[j] = -neumaierDot(J[j], baseEval.residuals);
+    for (let k = j; k < m; k++) {
+      const hjk = neumaierDot(J[j], J[k]);
+      H[j][k] = hjk;
+      H[k][j] = hjk;
+    }
   }
 
-  const candidateCost = evaluateLoss(candidate, config, expPoints, lossFunction);
-  if (candidateCost < currentCost) {
-    return {
-      layers: candidate,
-      cost: candidateCost,
-      newLambda: Math.max(1e-4, dampingLambda * 0.45),
-      accepted: true
-    };
+  // Try coupled Marquardt step with inner damping adjustment
+  let lambda = dampingLambda;
+  for (let trial = 0; trial < 5; trial++) {
+    const stepVec = solveDampedNormalEquations(H, g, lambda, 1e-8);
+    if (!stepVec) {
+      lambda = Math.min(1e4, lambda * 5.0);
+      continue;
+    }
+
+    let candidate = currentLayers.map(l => ({ ...l }));
+    for (let k = 0; k < m; k++) {
+      const p = activeParams[k];
+      const baseVal = candidate[p.layerIndex][p.field];
+      const maxAllowedStep = p.stepSize * 12;
+      const boundedStep = Math.max(-maxAllowedStep, Math.min(maxAllowedStep, stepVec[k]));
+      candidate = applyParamDelta(candidate, p, baseVal + boundedStep);
+    }
+
+    const candidateCost = evaluateLoss(candidate, config, expPoints, lossFunction);
+    if (candidateCost < currentCost) {
+      return {
+        layers: candidate,
+        cost: candidateCost,
+        newLambda: Math.max(1e-5, lambda * 0.4),
+        accepted: true
+      };
+    }
+    lambda = Math.min(1e4, lambda * 3.5);
   }
 
   return {
     layers: currentLayers,
     cost: currentCost,
-    newLambda: Math.min(1e3, dampingLambda * 3.0),
+    newLambda: lambda,
     accepted: false
   };
 }
@@ -397,11 +500,11 @@ export async function runAdvancedOptimization(
         const ratio = newDens / (layer.density || 1);
         return {
           ...layer,
-          thickness: Number(newThick.toFixed(2)),
-          roughness: Number(newRough.toFixed(2)),
-          density: Number(newDens.toFixed(3)),
-          delta: Math.max(0, Number((layer.delta * ratio).toFixed(3))),
-          beta: Math.max(0, Number((layer.beta * ratio).toFixed(4)))
+          thickness: newThick,
+          roughness: newRough,
+          density: newDens,
+          delta: Math.max(0, layer.delta * ratio),
+          beta: Math.max(0, layer.beta * ratio)
         };
       });
 
@@ -440,64 +543,119 @@ export async function runAdvancedOptimization(
     }
   }
 
-  // Calculate final goodness of fit using interpolated alignment
+  // Calculate final goodness of fit using sorted binary-search alignment
   const finalCurve = calculateReflectivityCurve(bestLayers, config);
+  const sortedExp = [...expPoints].sort((a, b) => a.theta - b.theta);
   const alignedPoints = finalCurve.map(pt => {
-    const matched = expPoints.find(e => Math.abs(e.theta - pt.theta) < config.angleStep * 0.85);
+    let matchedIntensity: number | undefined;
+    if (sortedExp.length > 0) {
+      let lo = 0;
+      let hi = sortedExp.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (sortedExp[mid].theta <= pt.theta) lo = mid;
+        else hi = mid;
+      }
+      const dLo = Math.abs(sortedExp[lo].theta - pt.theta);
+      const dHi = Math.abs(sortedExp[hi].theta - pt.theta);
+      const bestIdx = dLo <= dHi ? lo : hi;
+      if (Math.min(dLo, dHi) < config.angleStep * 0.85) {
+        matchedIntensity = sortedExp[bestIdx].intensity;
+      }
+    }
     return {
       ...pt,
-      rExp: matched ? matched.intensity : undefined
+      rExp: matchedIntensity
     };
   });
 
   const quality = calculateFitQuality(alignedPoints);
   const residualSigma = Math.max(0.008, quality.logRmse || 0.02);
 
-  // Compute physical parameter uncertainties via finite-difference Jacobian sensitivity (J^T J)^-1
+  // Full correlated Fisher covariance uncertainties: C = sigma^2 * (J^T J)^-1 via central-difference Jacobian
   const uncertainties: OptimizationResult['uncertainties'] = {};
-  for (let idx = 0; idx < bestLayers.length; idx++) {
-    const layer = bestLayers[idx];
-
-    const computeStdErr = (field: 'thickness' | 'roughness' | 'density', step: number): number => {
-      if (field === 'thickness' && (layer.thickness === 0 || layer.lockedThickness)) return 0;
-      if (field === 'roughness' && layer.lockedRoughness) return 0;
-      if (field === 'density' && layer.lockedDensity) return 0;
-
-      const paramRef: ActiveParamRef = {
-        layerIndex: idx,
-        field,
-        min: 0.01,
-        max: 5000,
-        stepSize: step
-      };
-      const baseVal = layer[field];
-      const perturbedLayers = applyParamDelta(bestLayers, paramRef, baseVal + step);
-      const perturbedCurve = calculateReflectivityCurve(perturbedLayers, config);
-
-      let jtj = 0;
-      for (let i = 0; i < finalCurve.length; i++) {
-        const r0 = finalCurve[i].rCalc;
-        const r1 = perturbedCurve[i]?.rCalc ?? r0;
-        if (r0 > 1e-10 && r1 > 1e-10) {
-          const dLogRdp = (Math.log10(r1) - Math.log10(r0)) / step;
-          jtj += dLogRdp * dLogRdp;
-        }
-      }
-
-      if (jtj <= 1e-10) return Number((baseVal * 0.02).toFixed(3));
-      const stdErr = residualSigma / Math.sqrt(jtj);
-      return Number(Math.min(baseVal * 0.25, Math.max(step * 0.15, stdErr)).toFixed(3));
-    };
-
-    uncertainties[layer.id] = {
-      thicknessError: Number(computeStdErr('thickness', Math.max(0.2, layer.thickness * 0.005)).toFixed(2)),
-      roughnessError: Number(computeStdErr('roughness', Math.max(0.05, layer.roughness * 0.01)).toFixed(2)),
-      densityError: Number(computeStdErr('density', Math.max(0.01, layer.density * 0.005)).toFixed(3))
-    };
+  for (const layer of bestLayers) {
+    uncertainties[layer.id] = { thicknessError: 0, roughnessError: 0, densityError: 0 };
   }
 
+  const finalActiveParams = getActiveParameters(bestLayers);
+  const mActive = finalActiveParams.length;
+  const nCurve = finalCurve.length;
+
+  if (mActive > 0 && nCurve > 0) {
+    const Jcov: Float64Array[] = Array.from({ length: mActive }, () => new Float64Array(nCurve));
+    for (let j = 0; j < mActive; j++) {
+      const p = finalActiveParams[j];
+      const baseVal = bestLayers[p.layerIndex][p.field];
+      const step =
+        p.field === 'thickness'
+          ? Math.max(0.15, baseVal * 0.004)
+          : p.field === 'roughness'
+            ? Math.max(0.04, baseVal * 0.008)
+            : Math.max(0.008, baseVal * 0.004);
+      const upVal = Math.min(p.max, baseVal + step);
+      const dnVal = Math.max(p.min, baseVal - step);
+      const span = upVal - dnVal;
+      if (span <= 1e-12) continue;
+
+      const upCurve = calculateReflectivityCurve(applyParamDelta(bestLayers, p, upVal), config);
+      const dnCurve = calculateReflectivityCurve(applyParamDelta(bestLayers, p, dnVal), config);
+      const col = Jcov[j];
+      const invSpan = 1 / span;
+      for (let i = 0; i < nCurve; i++) {
+        const rUp = upCurve[i]?.rCalc ?? 0;
+        const rDn = dnCurve[i]?.rCalc ?? 0;
+        if (rUp > 1e-12 && rDn > 1e-12) {
+          col[i] = (Math.log10(rUp) - Math.log10(rDn)) * invSpan;
+        }
+      }
+    }
+
+    const Hcov: number[][] = Array.from({ length: mActive }, () => new Array<number>(mActive).fill(0));
+    for (let j = 0; j < mActive; j++) {
+      for (let k = j; k < mActive; k++) {
+        const val = neumaierDot(Jcov[j], Jcov[k]);
+        Hcov[j][k] = val;
+        Hcov[k][j] = val;
+      }
+    }
+    const invHcov = invertMatrixStable(Hcov);
+
+    for (let j = 0; j < mActive; j++) {
+      const p = finalActiveParams[j];
+      const layer = bestLayers[p.layerIndex];
+      const baseVal = layer[p.field];
+      const diagInv =
+        invHcov && Number.isFinite(invHcov[j][j]) && invHcov[j][j] > 0
+          ? invHcov[j][j]
+          : Hcov[j][j] > 1e-12
+            ? 1 / Hcov[j][j]
+            : 0;
+      const rawErr = diagInv > 0 ? residualSigma * Math.sqrt(diagInv) : baseVal * 0.02;
+      const clampedErr = Math.min(baseVal * 0.25, Math.max(1e-4, rawErr));
+
+      if (p.field === 'thickness') {
+        uncertainties[layer.id].thicknessError = Number(clampedErr.toFixed(2));
+      } else if (p.field === 'roughness') {
+        uncertainties[layer.id].roughnessError = Number(clampedErr.toFixed(2));
+      } else {
+        uncertainties[layer.id].densityError = Number(clampedErr.toFixed(3));
+      }
+    }
+  }
+
+  // Round displayed final layer parameters cleanly only at return boundary
+  const polishedLayers = bestLayers.map(layer => ({
+    ...layer,
+    thickness: layer.thickness === 0 ? 0 : Number(layer.thickness.toFixed(3)),
+    roughness: Number(layer.roughness.toFixed(3)),
+    density: Number(layer.density.toFixed(4)),
+    delta: Math.max(0, Number(layer.delta.toFixed(4))),
+    beta: Math.max(0, Number(layer.beta.toFixed(5)))
+  }));
+
   return {
-    optimizedLayers: bestLayers,
+    optimizedLayers: polishedLayers,
     initialCost: Number(initialCost.toFixed(4)),
     finalCost: Number(bestCost.toFixed(4)),
     iterationsRun,

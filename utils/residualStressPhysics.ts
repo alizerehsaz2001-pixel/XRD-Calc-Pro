@@ -12,6 +12,13 @@
  * 8. Quadratic Gradient Curvature & Crystallographic Texture Oscillation Diagnostics
  */
 
+import {
+  brentRoot,
+  NeumaierAccumulator,
+  solveWeightedLeastSquaresQR,
+  solveWeightedLinearRegressionStable,
+} from './mathPrecisionCore';
+
 export interface ResidualStressPoint {
   id: string;
   psi: number;          // Tilt angle ψ in degrees (-90 to +90)
@@ -223,9 +230,11 @@ export function calculateXEC(
   const { s11, s12, s44 } = cubicStiffnessToCompliance(c11, c12, c44);
   const deltaS = s11 - s12 - 0.5 * s44;
 
-  // 1. Reuss (Isostress) Model
+  // 1. Reuss (Isostress) Model — exact cubic compliance identity:
+  //    S1(hkl) = S12 + deltaS * Gamma,  (1/2)S2(hkl) = (S11 - S12) - 3 * deltaS * Gamma
+  //    Satisfies S1 + (1/2)S2 = 1/E(hkl) = S11 - 2*deltaS*Gamma identically.
   const s1_reuss = s12 + deltaS * gamma; // GPa⁻¹
-  const halfS2_reuss = 0.5 * s44 + 3 * deltaS * gamma; // GPa⁻¹
+  const halfS2_reuss = (s11 - s12) - 3 * deltaS * gamma; // GPa⁻¹
 
   // 2. Voigt (Isostrain) Model
   const bulkK = (c11 + 2 * c12) / 3;
@@ -239,16 +248,26 @@ export function calculateXEC(
   const s1_hill = 0.5 * (s1_reuss + s1_voigt);
   const halfS2_hill = 0.5 * (halfS2_reuss + halfS2_voigt);
 
-  // 4. Kröner (Self-Consistent Elastic Inclusion)
-  // Kröner formula approximation for cubic polycrystals:
+  // 4. Exact Eshelby-Kröner (1958) Self-Consistent Polycrystalline Inclusion Model:
+  //    Solves 8*G^3 + (9K + 4*mu)*G^2 - 3*c44*(K + 4*mu)*G - 6*K*mu*c44 = 0 via Brent-Dekker on [G_R, G_V]
+  const muCubic = 0.5 * (c11 - c12);
   const g_reuss = 5 / (4 * (s11 - s12) + 3 * s44);
-  const g_kroner = (g_voigt + 2 * g_reuss) / 3;
-  const e_kroner = (9 * bulkK * g_kroner) / (3 * bulkK + g_kroner);
-  const nu_kroner = (3 * bulkK - 2 * g_kroner) / (2 * (3 * bulkK + g_kroner));
-  // Inclusion interaction factor alpha:
-  const alpha_k = (g_kroner * (c11 - c12 - 2 * c44)) / (5 * g_kroner * (c11 - c12) + 6 * c44 * (c11 + 2 * c12));
-  const s1_kroner = s1_hill * (1 - 0.2 * alpha_k);
-  const halfS2_kroner = halfS2_hill * (1 + 0.3 * alpha_k);
+  const loG = Math.min(g_reuss, g_voigt);
+  const hiG = Math.max(g_reuss, g_voigt);
+  const kronerPoly = (G: number) =>
+    ((8 * G + (9 * bulkK + 4 * muCubic)) * G - 3 * c44 * (bulkK + 4 * muCubic)) * G -
+    6 * bulkK * muCubic * c44;
+  const g_kroner =
+    hiG - loG > 1e-12
+      ? brentRoot(kronerPoly, loG * 0.999999, hiG * 1.000001, 1e-13, 80)
+      : 0.5 * (loG + hiG);
+  // Eshelby spherical inclusion shear coupling parameter G* = G*(9K + 8G) / (6*(K + 2G))
+  const gStar = (g_kroner * (9 * bulkK + 8 * g_kroner)) / (6 * (bulkK + 2 * g_kroner));
+  const w1 = (g_kroner + gStar) / (muCubic + gStar);
+  const w2 = (g_kroner + gStar) / (c44 + gStar);
+  // Bollenrath-Hauk-Müller (1967) exact directional Eshelby-Kröner XECs:
+  const halfS2_kroner = (w1 - 3 * (w1 - w2) * gamma) / (2 * g_kroner);
+  const s1_kroner = 1 / (9 * bulkK) - halfS2_kroner / 3;
 
   let selectedS1 = s1_hill;
   let selectedHalfS2 = halfS2_hill;
@@ -335,52 +354,20 @@ export function performWeightedLinearRegression(
     return { slope: 0, intercept: 0, rSquared: 0, syx: 0, sSlope: 0, sIntercept: 0, chiSquared: 0, n };
   }
 
-  const w = weights && weights.length === n ? weights : x.map(() => 1.0);
-  let sumW = 0, sumWX = 0, sumWY = 0, sumWXX = 0, sumWXY = 0, sumWYY = 0;
-
-  for (let i = 0; i < n; i++) {
-    const wi = w[i];
-    sumW += wi;
-    sumWX += wi * x[i];
-    sumWY += wi * y[i];
-    sumWXX += wi * x[i] * x[i];
-    sumWXY += wi * x[i] * y[i];
-    sumWYY += wi * y[i] * y[i];
+  const w = weights && weights.length === n ? weights : undefined;
+  const reg = solveWeightedLinearRegressionStable(x, y, w);
+  if (reg.sxx <= 1e-30) {
+    return { slope: 0, intercept: reg.meanY, rSquared: 0, syx: 0, sSlope: 0, sIntercept: 0, chiSquared: 0, n };
   }
-
-  const delta = sumW * sumWXX - sumWX * sumWX;
-  if (Math.abs(delta) < 1e-15) {
-    return { slope: 0, intercept: 0, rSquared: 0, syx: 0, sSlope: 0, sIntercept: 0, chiSquared: 0, n };
-  }
-
-  const slope = (sumW * sumWXY - sumWX * sumWY) / delta;
-  const intercept = (sumWXX * sumWY - sumWX * sumWXY) / delta;
-
-  // Calculate sum of squared residuals
-  let ssRes = 0;
-  let ssTot = 0;
-  const meanY = sumWY / sumW;
-
-  for (let i = 0; i < n; i++) {
-    const yPred = slope * x[i] + intercept;
-    ssRes += w[i] * Math.pow(y[i] - yPred, 2);
-    ssTot += w[i] * Math.pow(y[i] - meanY, 2);
-  }
-
-  const rSquared = ssTot > 0 ? Math.max(0, 1 - ssRes / ssTot) : 1;
-  const dof = Math.max(1, n - 2);
-  const syx = Math.sqrt(ssRes / dof);
-  const sSlope = Math.sqrt((sumW / delta) * (ssRes / dof));
-  const sIntercept = Math.sqrt((sumWXX / delta) * (ssRes / dof));
 
   return {
-    slope,
-    intercept,
-    rSquared,
-    syx,
-    sSlope,
-    sIntercept,
-    chiSquared: ssRes,
+    slope: reg.slope,
+    intercept: reg.intercept,
+    rSquared: reg.rSquared,
+    syx: reg.sResidual,
+    sSlope: reg.stdErrorSlope,
+    sIntercept: reg.stdErrorIntercept,
+    chiSquared: reg.ssRes,
     n
   };
 }
@@ -707,20 +694,15 @@ export function computeResidualStressAnalysis(
   };
 
   // Nonlinearity / Curvature diagnostics:
-  // Quadratic fit: d = A0 + A1*sin²ψ + A2*sin⁴ψ
+  // Exact weighted Householder QR quadratic fit: d = A0 + A1*sin²ψ + A2*sin⁴ψ
   let quadraticA2 = 0;
   if (sortedPoints.length >= 4) {
-    // Numerical second difference approximation of curvature
-    const midIdx = Math.floor(sortedPoints.length / 2);
-    const pLow = sortedPoints[0];
-    const pMid = sortedPoints[midIdx];
-    const pHigh = sortedPoints[sortedPoints.length - 1];
-    const dx1 = pMid.sin2psi - pLow.sin2psi;
-    const dx2 = pHigh.sin2psi - pMid.sin2psi;
-    if (dx1 > 0 && dx2 > 0) {
-      const slope1 = (pMid.d - pLow.d) / dx1;
-      const slope2 = (pHigh.d - pMid.d) / dx2;
-      quadraticA2 = (slope2 - slope1) / (dx1 + dx2);
+    const Xquad = sortedPoints.map(p => [1, p.sin2psi, p.sin2psi * p.sin2psi]);
+    const Yquad = sortedPoints.map(p => p.d);
+    const Wquad = sortedPoints.map(p => 1 / Math.max(1e-12, p.errorD * p.errorD));
+    const quadFit = solveWeightedLeastSquaresQR(Xquad, Yquad, Wquad);
+    if (quadFit) {
+      quadraticA2 = quadFit.beta[2];
     }
   }
 
@@ -808,7 +790,7 @@ export function computeMooreEvansCorrection(
   const H_um = plateThicknessMm * 1000;
 
   const result: MooreEvansLayer[] = [];
-  let integralSum = 0;
+  const integralAcc = new NeumaierAccumulator();
 
   for (let i = 0; i < sorted.length; i++) {
     const curr = sorted[i];
@@ -816,19 +798,22 @@ export function computeMooreEvansCorrection(
     const deltaZ = curr.depthUm - prev.depthUm;
     const z_i = curr.depthUm;
 
-    // Numerical integration of sigma(zeta) / (H - zeta)
+    // Exact analytical piecewise-linear integral of sigma(zeta) / (H - zeta) over [z_{i-1}, z_i]
     if (i > 0 && deltaZ > 0) {
-      const avgSigma = (prev.measuredStressMPa + curr.measuredStressMPa) / 2;
-      const avgRemainingThickness = H_um - (prev.depthUm + curr.depthUm) / 2;
-      if (avgRemainingThickness > 0) {
-        integralSum += (avgSigma / avgRemainingThickness) * deltaZ;
+      const remPrev = H_um - prev.depthUm;
+      const remCurr = H_um - curr.depthUm;
+      if (remCurr > 1e-9 && remPrev > 1e-9) {
+        const slope = (curr.measuredStressMPa - prev.measuredStressMPa) / deltaZ;
+        const logRatio = Math.log1p(deltaZ / remCurr);
+        const panelInt = (prev.measuredStressMPa + slope * remPrev) * logRatio - slope * deltaZ;
+        integralAcc.add(panelInt);
       }
     }
 
     // Moore-Evans flat plate formula:
     // sigma_true(z_i) = sigma_meas(z_i) - 4 * (sigma_meas(z_i) / H) * z_i + 2 * integral_0^{z_i} [ sigma_meas(zeta) / (H - zeta) ] dzeta
     const normalCorrection = -4 * (curr.measuredStressMPa / H_um) * z_i;
-    const momentCorrection = 2 * integralSum;
+    const momentCorrection = 2 * integralAcc.value();
     const correctedStress = curr.measuredStressMPa + normalCorrection + momentCorrection;
 
     result.push({

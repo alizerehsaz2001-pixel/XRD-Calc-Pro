@@ -15,6 +15,13 @@
  *   correlation matrix (r_ij), and Goodness-of-Fit (GoF).
  */
 
+import {
+  NeumaierAccumulator,
+  neumaierDot,
+  solveWeightedLeastSquaresQR,
+  solveWeightedLinearRegressionStable,
+} from './mathPrecisionCore';
+
 export type CrystalSystemType = 
   | 'Cubic' 
   | 'Tetragonal' 
@@ -129,59 +136,9 @@ export interface CohenRefinementResult {
   nelsonRileyFitMetrics?: NelsonRileyFitMetrics;
 }
 
-// --------------------------------------------------------------------------
-// Matrix Mathematics Utilities (Gaussian Elimination & Inversion)
-// --------------------------------------------------------------------------
-function invertMatrix(M: number[][]): number[][] | null {
-  const n = M.length;
-  // Augment with Identity
-  const A: number[][] = M.map((row, i) => {
-    const r = [...row];
-    for (let j = 0; j < n; j++) {
-      r.push(i === j ? 1 : 0);
-    }
-    return r;
-  });
-
-  for (let i = 0; i < n; i++) {
-    // Pivot selection
-    let maxRow = i;
-    let maxVal = Math.abs(A[i][i]);
-    for (let k = i + 1; k < n; k++) {
-      if (Math.abs(A[k][i]) > maxVal) {
-        maxVal = Math.abs(A[k][i]);
-        maxRow = k;
-      }
-    }
-
-    if (maxVal < 1e-15) return null; // Singular matrix
-
-    if (maxRow !== i) {
-      const temp = A[i];
-      A[i] = A[maxRow];
-      A[maxRow] = temp;
-    }
-
-    const pivot = A[i][i];
-    for (let j = 0; j < 2 * n; j++) {
-      A[i][j] /= pivot;
-    }
-
-    for (let k = 0; k < n; k++) {
-      if (k === i) continue;
-      const factor = A[k][i];
-      for (let j = 0; j < 2 * n; j++) {
-        A[k][j] -= factor * A[i][j];
-      }
-    }
-  }
-
-  return A.map(row => row.slice(n, 2 * n));
-}
-
-// Multiply Matrix (n x m) by Vector (m) -> Vector (n)
+// Compensated Matrix-Vector product (n x m) * (m) -> (n)
 function matVecMul(A: number[][], x: number[]): number[] {
-  return A.map(row => row.reduce((sum, val, idx) => sum + val * x[idx], 0));
+  return A.map(row => neumaierDot(row, x));
 }
 
 // Calculate Drift Function F(theta)
@@ -397,37 +354,17 @@ export function runCohenLeastSquaresRefinement(
     X.push(row);
   }
 
-  // Normal Equations: (X^T W X) β = X^T W Y
-  // 1. Build Normal Matrix M = X^T W X (P x P)
-  const M: number[][] = Array.from({ length: P }, () => Array(P).fill(0));
-  const RHS: number[] = Array(P).fill(0);
-
-  for (let j = 0; j < P; j++) {
-    for (let k = 0; k < P; k++) {
-      let sum = 0;
-      for (let i = 0; i < N; i++) {
-        sum += X[i][j] * W[i] * X[i][k];
-      }
-      M[j][k] = sum;
-    }
-
-    let rhsSum = 0;
-    for (let i = 0; i < N; i++) {
-      rhsSum += X[i][j] * W[i] * Y[i];
-    }
-    RHS[j] = rhsSum;
-  }
-
-  // Invert Normal Matrix
-  const invM = invertMatrix(M);
-  if (!invM) {
+  // Solve weighted least squares min || W^{1/2}(X*beta - Y) ||_2 via column-equilibrated Householder QR.
+  // Eliminates condition-number squaring kappa(X)^2 of normal equations X^T W X.
+  const qrSolution = solveWeightedLeastSquaresQR(X, Y, W);
+  if (!qrSolution) {
     return defaultFail(
-      'Normal matrix is singular or ill-conditioned. Reflections may be collinear or insufficient across axes.'
+      'Design matrix is singular or ill-conditioned. Reflections may be collinear or insufficient across axes.'
     );
   }
 
-  // Solution vector β = inv(M) * RHS
-  const beta = matVecMul(invM, RHS);
+  const beta = qrSolution.beta;
+  const invM = qrSolution.invXtWX;
 
   // Check physical validity of parameters (A, B, C must be > 0)
   for (let pIdx = 0; pIdx < Math.min(3, numCellParams); pIdx++) {
@@ -532,13 +469,13 @@ export function runCohenLeastSquaresRefinement(
     gamma = Math.acos(cosGammaArg) * 180 / Math.PI;
   }
 
-  // Calculate residuals & statistical goodness of fit
+  // Calculate residuals & statistical goodness of fit with Neumaier compensated accumulators
   const DOF = Math.max(1, N - P);
-  let sumSqRes = 0;
-  let sumWeightRes = 0;
-  let sumY = 0;
-  let sumAbsDeltaD = 0;
-  let sumDObs = 0;
+  const sumSqResAcc = new NeumaierAccumulator();
+  const sumWeightResAcc = new NeumaierAccumulator();
+  const sumWY2Acc = new NeumaierAccumulator();
+  const sumAbsDeltaDAcc = new NeumaierAccumulator();
+  const sumDObsAcc = new NeumaierAccumulator();
 
   const reflectionOutputs: RefinementReflectionOutput[] = [];
   const nelsonRileyPlots: CohenRefinementResult['nelsonRileyPlotData'] = [];
@@ -547,13 +484,13 @@ export function runCohenLeastSquaresRefinement(
     const pk = validPeaks[i];
     const { h, k, l, twoThetaObs, dObs } = pk;
     const sin2Obs = Y[i];
-    const sin2Calc = matVecMul([X[i]], beta)[0];
+    const sin2Calc = neumaierDot(X[i], beta);
 
     const residual = sin2Obs - sin2Calc;
     const w = W[i];
-    sumSqRes += residual * residual;
-    sumWeightRes += w * residual * residual;
-    sumY += sin2Obs;
+    sumSqResAcc.add(residual * residual);
+    sumWeightResAcc.add(w * residual * residual);
+    sumWY2Acc.add(w * sin2Obs * sin2Obs);
 
     const sinThetaCalc = Math.sqrt(Math.max(1e-12, Math.min(1.0, sin2Calc)));
     const thetaCalcRad = Math.asin(sinThetaCalc);
@@ -562,8 +499,8 @@ export function runCohenLeastSquaresRefinement(
 
     const deltaTwoTheta = twoThetaObs - twoThetaCalc;
     const deltaD = dObs - dCalc;
-    sumAbsDeltaD += Math.abs(deltaD);
-    sumDObs += dObs;
+    sumAbsDeltaDAcc.add(Math.abs(deltaD));
+    sumDObsAcc.add(dObs);
 
     const fTheta = evaluateDriftFunction(twoThetaObs, systematicError);
     
@@ -638,48 +575,28 @@ export function runCohenLeastSquaresRefinement(
     });
   }
 
-  // Calculate Linear Extrapolation Fit for Nelson-Riley Plot: a_app = a_true + m * F(theta)
-  let sumW = 0;
-  let sumWF = 0;
-  let sumWA = 0;
-  let sumWF2 = 0;
-  let sumWFA = 0;
-  let sumWA2 = 0;
-
-  for (const pt of nelsonRileyPlots) {
-    const w = pt.weight > 0 ? pt.weight : 1.0;
-    const f = pt.fTheta;
-    const aVal = pt.aExtrap;
-
-    sumW += w;
-    sumWF += w * f;
-    sumWA += w * aVal;
-    sumWF2 += w * f * f;
-    sumWFA += w * f * aVal;
-    sumWA2 += w * aVal * aVal;
-  }
-
-  const deltaFit = sumW * sumWF2 - sumWF * sumWF;
+  // Centered two-pass compensated weighted linear regression for Nelson-Riley Plot: a_app = a_true + m * F(theta)
   let slopeA = 0;
   let interceptA = a;
   let r2A = 1.0;
 
-  if (Math.abs(deltaFit) > 1e-12 && nelsonRileyPlots.length >= 2) {
-    slopeA = (sumW * sumWFA - sumWF * sumWA) / deltaFit;
-    interceptA = (sumWF2 * sumWA - sumWF * sumWFA) / deltaFit;
-
-    // R^2 calculation
-    const meanA = sumWA / sumW;
-    const ssTot = sumWA2 - sumW * meanA * meanA;
-    let ssRes = 0;
-    for (const pt of nelsonRileyPlots) {
-      const pred = interceptA + slopeA * pt.fTheta;
-      const res = pt.aExtrap - pred;
-      const w = pt.weight > 0 ? pt.weight : 1.0;
-      ssRes += w * res * res;
-      pt.fitLineA = pred;
+  if (nelsonRileyPlots.length >= 2) {
+    const nrX = nelsonRileyPlots.map(pt => pt.fTheta);
+    const nrY = nelsonRileyPlots.map(pt => pt.aExtrap);
+    const nrW = nelsonRileyPlots.map(pt => (pt.weight > 0 ? pt.weight : 1.0));
+    const nrReg = solveWeightedLinearRegressionStable(nrX, nrY, nrW);
+    if (nrReg.sxx > 1e-24) {
+      slopeA = nrReg.slope;
+      interceptA = nrReg.intercept;
+      r2A = nrReg.rSquared;
+      for (const pt of nelsonRileyPlots) {
+        pt.fitLineA = interceptA + slopeA * pt.fTheta;
+      }
+    } else {
+      for (const pt of nelsonRileyPlots) {
+        pt.fitLineA = a;
+      }
     }
-    r2A = ssTot > 1e-12 ? Math.max(0, Math.min(1.0, 1 - ssRes / ssTot)) : 1.0;
   } else {
     for (const pt of nelsonRileyPlots) {
       pt.fitLineA = a;
@@ -693,10 +610,14 @@ export function runCohenLeastSquaresRefinement(
     systematicModel: systematicError
   };
 
+  const sumSqRes = sumSqResAcc.value();
+  const sumWeightRes = sumWeightResAcc.value();
+  const sumAbsDeltaD = sumAbsDeltaDAcc.value();
+  const sumDObs = sumDObsAcc.value();
   const s2 = sumWeightRes / DOF; // Reduced chi-squared
-  const gof = Math.sqrt(s2);
-  const rBraggPct = (sumAbsDeltaD / sumDObs) * 100;
-  const rwpPct = Math.sqrt(sumWeightRes / Math.max(1e-10, Y.reduce((s, y, i) => s + W[i] * y * y, 0))) * 100;
+  const gof = Math.sqrt(Math.max(0, s2));
+  const rBraggPct = sumDObs > 0 ? (sumAbsDeltaD / sumDObs) * 100 : 0;
+  const rwpPct = Math.sqrt(sumWeightRes / Math.max(1e-18, sumWY2Acc.value())) * 100;
 
   // Variance-Covariance Matrix: Cov(β) = s² * inv(M)
   const covBeta: number[][] = Array.from({ length: P }, () => Array(P).fill(0));

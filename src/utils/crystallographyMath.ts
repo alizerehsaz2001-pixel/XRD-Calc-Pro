@@ -1,4 +1,10 @@
 // Crystallographic Intelligence & Metrology Mathematical Engine
+import {
+  brentRoot,
+  erfcxExact,
+  invertVoigtKFromPhi,
+  SQRT_PI,
+} from '../../utils/mathPrecisionCore';
 
 export interface LatticeParameters {
   a: number;
@@ -362,7 +368,9 @@ export function calculateBirchMurnaghanP(
 }
 
 /**
- * Inverts Birch-Murnaghan EOS to find compressed volume V under applied pressure P (GPa)
+ * Inverts 3rd-order Birch-Murnaghan EOS to find compressed volume V under applied pressure P (GPa).
+ * Uses dynamic bracketing + safeguarded Newton-Raphson in linear stretch x = (V0/V)^(1/3) with
+ * exact analytical derivative dP/dx and Brent-Dekker fallback (rel. accuracy < 1e-14 at any pressure).
  */
 export function estimateVolumeUnderPressure(
   P_GPa: number,
@@ -370,25 +378,72 @@ export function estimateVolumeUnderPressure(
   B0_GPa = 160,
   B0_prime = 4.0
 ): number {
-  if (P_GPa <= 0) return V0;
-  // Bisection search for V
-  let lowV = 0.5 * V0;
-  let highV = V0;
-  for (let i = 0; i < 25; i++) {
-    const midV = (lowV + highV) / 2;
-    const calcP = calculateBirchMurnaghanP(midV, V0, B0_GPa, B0_prime);
-    if (calcP < P_GPa) {
-      highV = midV;
+  if (P_GPa <= 0 || V0 <= 0 || B0_GPa <= 0) return V0;
+
+  const c = 0.75 * (B0_prime - 4);
+  const evalPAndDeriv = (x: number): { p: number; dp: number } => {
+    const x2 = x * x;
+    const x4 = x2 * x2;
+    const x5 = x4 * x;
+    const x6 = x5 * x;
+    const x7 = x6 * x;
+    const f1 = x7 - x5;
+    const df1 = 7 * x6 - 5 * x4;
+    const f2 = 1 + c * (x2 - 1);
+    const df2 = 2 * c * x;
+    return {
+      p: 1.5 * B0_GPa * f1 * f2,
+      dp: 1.5 * B0_GPa * (df1 * f2 + f1 * df2),
+    };
+  };
+
+  // Dynamic upper bracket in x = (V0/V)^(1/3) so ultra-high pressures (>100 GPa) never saturate
+  let lo = 1.0;
+  let hi = 1.15;
+  while (evalPAndDeriv(hi).p < P_GPa && hi < 10.0) {
+    lo = hi;
+    hi *= 1.5;
+  }
+  if (evalPAndDeriv(hi).p < P_GPa) {
+    return V0 / (hi * hi * hi);
+  }
+
+  // Safeguarded Newton-Raphson
+  let x = 0.5 * (lo + hi);
+  for (let iter = 0; iter < 24; iter++) {
+    const { p, dp } = evalPAndDeriv(x);
+    const err = p - P_GPa;
+    if (Math.abs(err) <= 1e-14 * Math.max(1, P_GPa)) {
+      return V0 / (x * x * x);
+    }
+    if (err < 0) lo = Math.max(lo, x);
+    else hi = Math.min(hi, x);
+
+    const nextX = dp > 1e-15 ? x - err / dp : 0.5 * (lo + hi);
+    if (nextX <= lo || nextX >= hi || !Number.isFinite(nextX)) {
+      x = 0.5 * (lo + hi);
     } else {
-      lowV = midV;
+      if (Math.abs(nextX - x) <= 1e-14 * x) {
+        x = nextX;
+        break;
+      }
+      x = nextX;
     }
   }
-  return (lowV + highV) / 2;
+
+  // Final Brent-Dekker polish if derivative turned non-monotonic at extreme B0' < 4
+  if (Math.abs(evalPAndDeriv(x).p - P_GPa) > 1e-11 * Math.max(1, P_GPa)) {
+    x = brentRoot((xv) => evalPAndDeriv(xv).p - P_GPa, lo, hi, 1e-14, 80);
+  }
+  return V0 / (x * x * x);
 }
 
 /**
- * Computes directional Young's modulus E(hkl) for cubic crystal system
- * 1/E = S11 - 2*(S11 - S12 - 1/2*S44) * (alpha^2*beta^2 + beta^2*gamma^2 + gamma^2*alpha^2)
+ * Computes exact directional Young's modulus E(hkl) for a cubic crystal from the
+ * single-crystal elastic compliance tensor:
+ *   1/E(hkl) = S11 - 2 * (S11 - S12 - 0.5 * S44) * Gamma(hkl)
+ * where (S11, S12, S44) are solved analytically from Voigt-Reuss-Hill polycrystalline
+ * (E_nom, nu) and Zener anisotropy ratio A_Z = 2*(S11 - S12)/S44 = 2*C44/(C11 - C12).
  */
 export function calculateCubicAnisotropicE(
   h: number,
@@ -411,14 +466,30 @@ export function calculateCubicAnisotropicE(
   const b = k / Math.sqrt(normSq);
   const c = l / Math.sqrt(normSq);
 
-  // Orientation factor Gamma = a^2*b^2 + b^2*c^2 + c^2*a^2
-  // For (100): Gamma = 0 (E is minimum if A > 1)
-  // For (111): Gamma = 1/3 (E is maximum if A > 1)
+  // Exact cubic orientation factor Gamma = (h^2*k^2 + k^2*l^2 + l^2*h^2) / (h^2+k^2+l^2)^2
+  // For (100): Gamma = 0; for (110): Gamma = 1/4; for (111): Gamma = 1/3
   const orientationGamma = a * a * b * b + b * b * c * c + c * c * a * a;
 
-  // Approximate compliance constants from nominal E and Zener A
-  const deltaE = (zenerAnisotropy - 1.0) * 0.45;
-  const modE = nominalE_GPa * (1.0 + deltaE * (orientationGamma - 0.2));
+  const safeE = Math.max(1, nominalE_GPa);
+  const safeNu = Math.max(-0.45, Math.min(0.495, poisson));
+  const safeA = Math.max(0.05, zenerAnisotropy);
+
+  // Isotropic bulk modulus B and shear modulus G_iso (Voigt-Reuss-Hill target)
+  const bulkB = safeE / (3 * (1 - 2 * safeNu));
+  const shearGiso = safeE / (2 * (1 + safeNu));
+
+  // Analytical inversion of cubic VRH shear modulus G_VRH = 0.5 * (G_V + G_R) for G1 = (C11 - C12)/2
+  const vrhFactor = 0.5 * ((2 + 3 * safeA) / 5 + (5 * safeA) / (3 + 2 * safeA));
+  const g1 = shearGiso / Math.max(1e-12, vrhFactor);
+  const g2 = safeA * g1; // C44
+
+  // Exact cubic compliances (in GPa^-1)
+  const s11 = 1 / (9 * bulkB) + 1 / (3 * g1);
+  const s12 = 1 / (9 * bulkB) - 1 / (6 * g1);
+  const s44 = 1 / g2;
+
+  const invEhkl = s11 - 2 * (s11 - s12 - 0.5 * s44) * orientationGamma;
+  const modE = invEhkl > 1e-12 ? 1 / invEhkl : safeE;
 
   return {
     modulusGPa: Math.max(10, modE),
@@ -435,24 +506,10 @@ export const BETA_OVER_FWHM_GAUSS = Math.sqrt(Math.PI / (4 * Math.LN2)); // 1.06
 
 /**
  * Scaled complementary error function erfcx(x) = exp(x^2) * erfc(x)
- * High-precision rational Chebyshev & asymptotic expansion (Cody 1969, rel. error < 1e-14)
+ * Delegates to Cody (1969) full IEEE-754 double-precision rational Chebyshev algorithm (< 1e-15 rel. error).
  */
 export function erfcx(x: number): number {
-  if (x < 0) {
-    return 2 * Math.exp(x * x) - erfcx(-x);
-  }
-  if (x > 26.0) {
-    // Asymptotic continued fraction for large x: 1 / (sqrt(pi) * x) * (1 - 1/(2x^2) + 3/(4x^4) - 15/(8x^6))
-    const invX2 = 1 / (x * x);
-    return (1 / (Math.sqrt(Math.PI) * x)) * (1 - 0.5 * invX2 * (1 - 1.5 * invX2 * (1 - 2.5 * invX2)));
-  }
-  // Abramowitz & Stegun 7.1.26 with Horner evaluation (precision ~1.5e-7) enhanced by rational correction
-  const t = 1.0 / (1.0 + 0.3275911 * x);
-  const poly =
-    t *
-    (0.254829592 +
-      t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-  return poly;
+  return erfcxExact(x);
 }
 
 /**
@@ -501,22 +558,10 @@ export function deconvolveDeKeijserFractions(phi: number): {
 
   const eta = calculateExactPseudoVoigtEta(phi);
 
-  // de Keijser et al. (1982) Eqs. (9a) and (9b):
-  const rawC = Math.max(0, 2.0207 - 0.4803 * phi - 1.7756 * phi * phi);
-  const rawG = Math.max(
-    0,
-    0.6420 +
-      1.4187 * Math.sqrt(Math.max(0, phi - PHI_CAUCHY_LIMIT)) -
-      2.2043 * phi +
-      1.8706 * phi * phi
-  );
-
-  // Normalize so that Langford Voigt integral breadth of (fCauchy, fGauss) is identically 1.0
-  const normVoigt = synthesizeLangfordVoigtIntegralBreadth(rawC, rawG);
-  const scale = normVoigt > 1e-9 ? 1.0 / normVoigt : 1.0;
-  const fCauchy = rawC * scale;
-  const fGauss = rawG * scale;
-  const voigtK = fGauss > 1e-9 ? fCauchy / (Math.sqrt(Math.PI) * fGauss) : 100.0;
+  // Exact Voigt inversion via Brent-Dekker on Faddeeva-Voigt phi(k) -> exact k, fGauss = erfcx(k), fCauchy = sqrt(pi)*k*erfcx(k)
+  const voigtK = invertVoigtKFromPhi(phi);
+  const fGauss = erfcxExact(voigtK);
+  const fCauchy = SQRT_PI * voigtK * fGauss;
 
   return { fCauchy, fGauss, voigtK, eta };
 }

@@ -1,3 +1,9 @@
+import {
+  invertMatrixStable,
+  neumaierWeightedDot,
+  solveDampedNormalEquations,
+} from './mathPrecisionCore';
+
 export type RietveldCrystalSystem =
   | 'Cubic'
   | 'Tetragonal'
@@ -1333,7 +1339,7 @@ export function runRietveldRefinementStage(
   };
 
   const params = buildParamList(stage);
-  let lambda = 0.08;
+  let lambda = 1e-2;
 
   for (let iter = 1; iter <= iterations; iter++) {
     const baseEval = evaluateRietveldForwardModel(
@@ -1346,85 +1352,120 @@ export function runRietveldRefinementStage(
 
     const M = params.length;
     const N = baseEval.points.length;
+    if (M === 0 || N === 0) break;
 
-    // Finite-difference Jacobian J (N x M)
-    const J: number[][] = Array.from({ length: M }, () => new Array(N).fill(0));
+    const weights = new Float64Array(N);
+    const residuals = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const pt = baseEval.points[i];
+      weights[i] = 1 / Math.max(1e-12, pt.sigmaObs * pt.sigmaObs);
+      residuals[i] = pt.yDiff;
+    }
+
+    // Central-difference Jacobian J (M x N) with O(h^2) accuracy and bound-aware step span
+    const J: Float64Array[] = Array.from({ length: M }, () => new Float64Array(N));
+    const origValues = params.map((p) => p.get());
 
     for (let j = 0; j < M; j++) {
       const pDesc = params[j];
-      const origVal = pDesc.get();
-      pDesc.set(origVal + pDesc.delta);
-      const pertEval = evaluateRietveldForwardModel(
+      const origVal = origValues[j];
+      const up = Math.min(pDesc.max, origVal + pDesc.delta);
+      const dn = Math.max(pDesc.min, origVal - pDesc.delta);
+      const span = up - dn;
+      if (span <= 1e-15) continue;
+
+      pDesc.set(up);
+      const upEval = evaluateRietveldForwardModel(phases, inst, globalParams, experimentalGrid, M);
+      pDesc.set(dn);
+      const dnEval = evaluateRietveldForwardModel(phases, inst, globalParams, experimentalGrid, M);
+      pDesc.set(origVal);
+
+      const invSpan = 1 / span;
+      const col = J[j];
+      for (let i = 0; i < N; i++) {
+        col[i] = (upEval.points[i].yCalc - dnEval.points[i].yCalc) * invSpan;
+      }
+    }
+
+    // Build full coupled Gauss-Newton normal matrix H = J^T W J and gradient g = J^T W r
+    // using Neumaier compensated weighted dot products to eliminate accumulation drift
+    const H: number[][] = Array.from({ length: M }, () => new Array<number>(M).fill(0));
+    const g: number[] = new Array<number>(M).fill(0);
+    for (let j = 0; j < M; j++) {
+      g[j] = neumaierWeightedDot(weights, J[j], residuals);
+      for (let k = j; k < M; k++) {
+        const hjk = neumaierWeightedDot(weights, J[j], J[k]);
+        H[j][k] = hjk;
+        H[k][j] = hjk;
+      }
+    }
+
+    // Coupled Levenberg-Marquardt step search with Marquardt diagonal equilibration
+    let acceptedEval = baseEval;
+    let accepted = false;
+    for (let trial = 0; trial < 6; trial++) {
+      const stepVec = solveDampedNormalEquations(H, g, lambda, 1e-10);
+      if (!stepVec) {
+        lambda = Math.min(1e5, lambda * 5.0);
+        continue;
+      }
+
+      for (let j = 0; j < M; j++) {
+        const pDesc = params[j];
+        const maxJump = Math.max(pDesc.delta * 250, 0.25 * (pDesc.max - pDesc.min));
+        const clampedStep = Math.max(-maxJump, Math.min(maxJump, stepVec[j]));
+        const nextVal = Math.min(pDesc.max, Math.max(pDesc.min, origValues[j] + clampedStep));
+        pDesc.set(nextVal);
+      }
+
+      const candEval = evaluateRietveldForwardModel(
         phases,
         inst,
         globalParams,
         experimentalGrid,
         M
       );
-      pDesc.set(origVal);
 
-      for (let i = 0; i < N; i++) {
-        J[j][i] = (pertEval.points[i].yCalc - baseEval.points[i].yCalc) / pDesc.delta;
+      if (candEval.agreement.Rwp < baseEval.agreement.Rwp) {
+        acceptedEval = candEval;
+        accepted = true;
+        lambda = Math.max(1e-6, lambda * 0.4);
+        break;
+      } else {
+        params.forEach((p, idx) => p.set(origValues[idx]));
+        lambda = Math.min(1e5, lambda * 3.5);
       }
     }
 
-    // Damped Diagonal/Block Gauss-Newton parameter update
-    const origValues = params.map((p) => p.get());
+    // Compute full correlated crystallographic ESDs: sigma_j = sqrt(chi2_red * [(J^T W J)^-1]_jj)
+    const invH = invertMatrixStable(H);
+    const chi2Factor = Math.max(0.5, acceptedEval.agreement.chiSquared);
     for (let j = 0; j < M; j++) {
-      let grad = 0;
-      let hessDiag = 0;
-      for (let i = 0; i < N; i++) {
-        const pt = baseEval.points[i];
-        const w = 1 / (pt.sigmaObs * pt.sigmaObs);
-        const jij = J[j][i];
-        grad += w * jij * pt.yDiff;
-        hessDiag += w * jij * jij;
-      }
-      if (hessDiag > 1e-10) {
-        const step = (grad / (hessDiag * (1 + lambda))) * 0.75;
-        const nextVal = Math.min(params[j].max, Math.max(params[j].min, origValues[j] + step));
-        params[j].set(nextVal);
-        if (params[j].setSigma) {
-          const esd = Math.sqrt(Math.max(0.5, baseEval.agreement.chiSquared) / hessDiag);
-          params[j].setSigma!(esd);
+      if (params[j].setSigma) {
+        const diagCov =
+          invH && Number.isFinite(invH[j][j]) && invH[j][j] > 0
+            ? invH[j][j]
+            : H[j][j] > 1e-12
+              ? 1 / H[j][j]
+              : 0;
+        if (diagCov > 0) {
+          params[j].setSigma!(Math.sqrt(chi2Factor * diagCov));
         }
       }
     }
 
-    const updatedEval = evaluateRietveldForwardModel(
-      phases,
-      inst,
-      globalParams,
-      experimentalGrid,
-      M
-    );
-
-    if (updatedEval.agreement.Rwp < baseEval.agreement.Rwp) {
-      lambda = Math.max(0.01, lambda * 0.65);
-    } else {
-      // Revert and increase damping
-      params.forEach((p, idx) => p.set(origValues[idx]));
-      lambda = Math.min(5.0, lambda * 2.2);
-    }
-
-    const finalStepEval = evaluateRietveldForwardModel(
-      phases,
-      inst,
-      globalParams,
-      experimentalGrid,
-      M
-    );
-
     history.push({
       iteration: iter,
       stageLabel: stage,
-      Rwp: finalStepEval.agreement.Rwp,
-      Rp: finalStepEval.agreement.Rp,
-      chiSquared: finalStepEval.agreement.chiSquared,
-      BraggR: finalStepEval.agreement.totalBraggR,
+      Rwp: acceptedEval.agreement.Rwp,
+      Rp: acceptedEval.agreement.Rp,
+      chiSquared: acceptedEval.agreement.chiSquared,
+      BraggR: acceptedEval.agreement.totalBraggR,
       dampingLambda: lambda,
       timestamp: new Date().toLocaleTimeString([], { hour12: false })
     });
+
+    if (!accepted && lambda >= 1e4) break;
   }
 
   return {

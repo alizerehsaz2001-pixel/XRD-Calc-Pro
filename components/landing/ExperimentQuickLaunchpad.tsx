@@ -1,17 +1,11 @@
 import React, { useState } from 'react';
-import {
-  Play,
-  Sparkles,
-  Layers,
-  Cpu,
-  Activity,
-  Compass,
-  Radio,
-  ArrowRight,
-  CheckCircle2,
-  Terminal,
-} from 'lucide-react';
+import { Play, ArrowRight } from 'lucide-react';
 import { AppSection } from '../../types';
+import {
+  CrystalHabitBadgeIcon,
+  ExperimentPresetSpectrumGraphic,
+  CrystalFacetDivider,
+} from './WelcomePageGraphics';
 
 export interface ExperimentPreset {
   id: string;
@@ -24,6 +18,7 @@ export interface ExperimentPreset {
   description: string;
   keyParameters: { label: string; value: string }[];
   accentColor: string;
+  habitIcon: 'octahedron' | 'prism' | 'hexagonal' | 'cubic' | 'amorphous' | 'multilayer';
   peaksPreview: { twoTheta: number; intensity: number; hkl: string }[];
 }
 
@@ -44,7 +39,8 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'FWHM (111)', value: '0.072°' },
       { label: 'Radiation', value: 'Cu Kα₁' },
     ],
-    accentColor: '#06B6D4',
+    accentColor: '#22D3EE',
+    habitIcon: 'octahedron',
     peaksPreview: [
       { twoTheta: 28.44, intensity: 100, hkl: '111' },
       { twoTheta: 47.3, intensity: 55, hkl: '220' },
@@ -69,7 +65,8 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'Goodness χ²', value: '1.34' },
       { label: 'Split Δ2θ', value: '0.46°' },
     ],
-    accentColor: '#10B981',
+    accentColor: '#34D399',
+    habitIcon: 'prism',
     peaksPreview: [
       { twoTheta: 22.18, intensity: 20, hkl: '100' },
       { twoTheta: 31.52, intensity: 100, hkl: '110' },
@@ -95,11 +92,12 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'Damping ξ', value: '18.5 Å' },
     ],
     accentColor: '#F59E0B',
+    habitIcon: 'amorphous',
     peaksPreview: [
       { twoTheta: 21.5, intensity: 95, hkl: 'FSDP' },
-      { twoTheta: 36.2, intensity: 48, hkl: 'r₁ Shell' },
-      { twoTheta: 53.0, intensity: 35, hkl: 'r₂ Shell' },
-      { twoTheta: 78.4, intensity: 22, hkl: 'High-Q' },
+      { twoTheta: 36.2, intensity: 48, hkl: 'r₁' },
+      { twoTheta: 53.0, intensity: 35, hkl: 'r₂' },
+      { twoTheta: 76.4, intensity: 22, hkl: 'High-Q' },
     ],
   },
   {
@@ -118,7 +116,8 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'c-Axis (002)', value: '34.42°' },
       { label: 'Anisotropy', value: 'c/a = 1.602' },
     ],
-    accentColor: '#8B5CF6',
+    accentColor: '#A78BFA',
+    habitIcon: 'hexagonal',
     peaksPreview: [
       { twoTheta: 31.77, intensity: 58, hkl: '100' },
       { twoTheta: 34.42, intensity: 44, hkl: '002' },
@@ -143,13 +142,14 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'Roughness σ', value: '0.45 nm' },
       { label: 'SLD ρₑ', value: '31.8×10⁻⁶ Å⁻²' },
     ],
-    accentColor: '#EC4899',
+    accentColor: '#F472B6',
+    habitIcon: 'multilayer',
     peaksPreview: [
-      { twoTheta: 18.0, intensity: 100, hkl: 'θc Edge' },
-      { twoTheta: 32.0, intensity: 74, hkl: 'm = 1' },
-      { twoTheta: 46.0, intensity: 52, hkl: 'm = 2' },
-      { twoTheta: 60.0, intensity: 34, hkl: 'm = 3' },
-      { twoTheta: 74.0, intensity: 20, hkl: 'm = 4' },
+      { twoTheta: 18.0, intensity: 100, hkl: 'θc' },
+      { twoTheta: 32.0, intensity: 74, hkl: 'm=1' },
+      { twoTheta: 46.0, intensity: 52, hkl: 'm=2' },
+      { twoTheta: 60.0, intensity: 34, hkl: 'm=3' },
+      { twoTheta: 74.0, intensity: 20, hkl: 'm=4' },
     ],
   },
   {
@@ -168,7 +168,8 @@ export const EXPERIMENT_PRESETS: ExperimentPreset[] = [
       { label: 'Inference', value: '12.4 ms' },
       { label: 'Latent Dim', value: 'ℝ¹²⁸ Manifold' },
     ],
-    accentColor: '#3B82F6',
+    accentColor: '#38BDF8',
+    habitIcon: 'cubic',
     peaksPreview: [
       { twoTheta: 32.42, intensity: 100, hkl: '110' },
       { twoTheta: 35.48, intensity: 64, hkl: '311' },
@@ -188,15 +189,17 @@ export const ExperimentQuickLaunchpad: React.FC<ExperimentQuickLaunchpadProps> =
   const activePreset = EXPERIMENT_PRESETS.find((p) => p.id === selectedId) || EXPERIMENT_PRESETS[0];
 
   return (
-    <section className="py-20 px-4 sm:px-6 lg:px-8 relative z-10 border-t border-slate-800/80 bg-[#070A12]">
-      <div className="max-w-7xl mx-auto">
+    <section className="py-18 px-4 sm:px-6 lg:px-8 relative z-10">
+      <CrystalFacetDivider label="Certified Crystal Benchmarks" />
+
+      <div className="max-w-7xl mx-auto mt-12">
         {/* Section Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-6 pb-6 border-b border-slate-800">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-9 gap-6 pb-6 border-b border-sky-400/15">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan-400 mb-2">
-              <span>● VERIFIED REFERENCE DATASETS</span>
-              <span className="text-slate-700">|</span>
-              <span className="text-slate-400">ZERO-CONFIG BENCHMARK LAUNCHPAD</span>
+            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan-300 mb-2">
+              <span>Verified Reference Datasets</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-slate-400">Zero-Config Benchmark Launchpad</span>
             </div>
             <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
               Instant Crystallographic Benchmark Suite
@@ -207,10 +210,10 @@ export const ExperimentQuickLaunchpad: React.FC<ExperimentQuickLaunchpadProps> =
           </p>
         </div>
 
-        {/* 12-Column Precision Split Matrix */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 border border-slate-800 bg-[#0B0F19] rounded-sm overflow-hidden shadow-2xl">
+        {/* 12-Column Crystalline Split Matrix */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 crystal-surface rounded-sm overflow-hidden">
           {/* Left Column: 6 Benchmark Preset Selectors */}
-          <div className="lg:col-span-5 divide-y divide-slate-800 border-b lg:border-b-0 lg:border-r border-slate-800 bg-[#070A12]">
+          <div className="lg:col-span-5 divide-y divide-sky-400/10 border-b lg:border-b-0 lg:border-r border-sky-400/15 bg-[#050914]/85">
             {EXPERIMENT_PRESETS.map((preset, index) => {
               const isSelected = preset.id === selectedId;
               return (
@@ -218,34 +221,49 @@ export const ExperimentQuickLaunchpad: React.FC<ExperimentQuickLaunchpadProps> =
                   key={preset.id}
                   type="button"
                   onClick={() => setSelectedId(preset.id)}
-                  className={`w-full text-left px-4 py-3.5 transition-colors flex items-start justify-between gap-3 ${
+                  className={`w-full text-left px-4 py-3.5 transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                     isSelected
-                      ? 'bg-[#0F172A] border-l-2 border-l-cyan-400'
-                      : 'hover:bg-slate-900/50 border-l-2 border-l-transparent'
+                      ? 'bg-gradient-to-r from-cyan-500/15 via-sky-500/8 to-transparent shadow-[inset_0_1px_0_rgba(224,242,254,0.12)]'
+                      : 'hover:bg-slate-900/50'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] font-mono text-slate-500 tabular-nums">
-                        0{index + 1}
-                      </span>
-                      <span
-                        className="text-[10px] font-mono font-bold uppercase tracking-wider"
-                        style={{ color: preset.accentColor }}
-                      >
-                        {preset.category}
-                      </span>
-                      <span className="text-slate-700">·</span>
-                      <span className="text-[10px] font-mono text-slate-400">{preset.spaceGroup}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`p-1.5 rounded-sm border shrink-0 transition-colors ${
+                        isSelected
+                          ? 'bg-cyan-950/60 border-cyan-400/50'
+                          : 'bg-[#080d1a] border-slate-800'
+                      }`}
+                    >
+                      <CrystalHabitBadgeIcon
+                        habit={preset.habitIcon}
+                        accentColor={preset.accentColor}
+                        className="w-6 h-6"
+                      />
                     </div>
-                    <h3 className={`text-sm font-semibold truncate ${isSelected ? 'text-white' : 'text-slate-300'}`}>
-                      {preset.title}
-                    </h3>
-                    <p className="text-xs font-mono text-slate-500 mt-0.5 truncate">{preset.material}</p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                          0{index + 1}
+                        </span>
+                        <span
+                          className="text-[10px] font-mono font-bold uppercase tracking-wider"
+                          style={{ color: preset.accentColor }}
+                        >
+                          {preset.category}
+                        </span>
+                        <span className="text-slate-700">·</span>
+                        <span className="text-[10px] font-mono text-slate-400 truncate">{preset.spaceGroup}</span>
+                      </div>
+                      <h3 className={`text-sm font-semibold truncate ${isSelected ? 'text-sky-50' : 'text-slate-300'}`}>
+                        {preset.title}
+                      </h3>
+                      <p className="text-xs font-mono text-slate-500 mt-0.5 truncate">{preset.material}</p>
+                    </div>
                   </div>
                   <ArrowRight
-                    className={`w-4 h-4 shrink-0 mt-1 transition-transform ${
-                      isSelected ? 'text-cyan-400 translate-x-0.5' : 'text-slate-600'
+                    className={`w-4 h-4 shrink-0 transition-transform ${
+                      isSelected ? 'text-cyan-300 translate-x-0.5' : 'text-slate-600'
                     }`}
                   />
                 </button>
@@ -254,100 +272,76 @@ export const ExperimentQuickLaunchpad: React.FC<ExperimentQuickLaunchpadProps> =
           </div>
 
           {/* Right Column: Active Benchmark Telemetry & Direct Launch Console */}
-          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between bg-[#0B0F19]">
+          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between bg-[#080e1c]/65">
             <div>
               {/* Top Status & Formula Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-slate-800">
-                <div>
-                  <div className="flex items-center gap-2 text-xs font-mono text-emerald-400 mb-1">
-                    <span>● READY FOR INITIALIZATION</span>
-                    <span className="text-slate-700">|</span>
-                    <span className="text-slate-400">MODULE: {activePreset.targetSection.toUpperCase()}</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-sky-400/15">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 crystal-cut-corner-sm bg-[#040812] border border-cyan-400/35">
+                    <CrystalHabitBadgeIcon
+                      habit={activePreset.habitIcon}
+                      accentColor={activePreset.accentColor}
+                      className="w-8 h-8"
+                    />
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-bold text-white">{activePreset.title}</h3>
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-mono text-cyan-300 mb-0.5">
+                      <span>Ready for Initialization</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-400">Module: {activePreset.targetSection.toUpperCase()}</span>
+                    </div>
+                    <h3 className="text-xl sm:text-2xl font-bold text-white">{activePreset.title}</h3>
+                  </div>
                 </div>
-                <div className="px-3 py-1.5 bg-[#070A12] border border-slate-800 rounded-sm text-right">
+                <div className="px-3 py-1.5 bg-[#040812] border border-sky-400/20 rounded-sm text-right">
                   <div className="text-[10px] font-mono uppercase text-slate-500">Chemical Phase</div>
                   <div className="text-xs font-mono font-bold text-cyan-300">{activePreset.formula}</div>
                 </div>
               </div>
 
-              <p className="text-slate-300 text-sm leading-relaxed mb-6">{activePreset.description}</p>
+              <p className="text-slate-300 text-sm leading-relaxed mb-5">{activePreset.description}</p>
 
               {/* 4-Column Parameter Readout */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
                 {activePreset.keyParameters.map((param, idx) => (
                   <div
                     key={idx}
-                    className="p-3 bg-[#070A12] border border-slate-800 rounded-sm"
+                    className="p-3 bg-[#040812]/90 border border-sky-400/15 rounded-sm shadow-[inset_0_1px_0_rgba(224,242,254,0.08)]"
                   >
                     <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider mb-1">
                       {param.label}
                     </div>
-                    <div className="text-sm font-mono font-bold text-white tabular-nums">{param.value}</div>
+                    <div className="text-sm font-mono font-bold text-sky-50 tabular-nums">{param.value}</div>
                   </div>
                 ))}
               </div>
 
-              {/* Synthetic Reflection Stick Pattern Preview */}
-              <div className="bg-[#070A12] border border-slate-800 rounded-sm p-4 mb-6">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-                    Primary Diagnostic Signatures &amp; (hkl) Stick Spectrum
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-500 tabular-nums">Cu Kα₁ Reference Scale</span>
-                </div>
-
-                <div className="relative h-28 border-b border-slate-800 flex items-end pt-4">
-                  {/* Subtle horizontal grid */}
-                  <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20">
-                    <div className="border-b border-dashed border-slate-600 w-full h-0" />
-                    <div className="border-b border-dashed border-slate-600 w-full h-0" />
-                    <div className="border-b border-dashed border-slate-600 w-full h-0" />
-                  </div>
-
-                  {activePreset.peaksPreview.map((peak, idx) => {
-                    const leftPercent = Math.min(94, Math.max(6, ((peak.twoTheta - 15) / 70) * 100));
-                    return (
-                      <div
-                        key={idx}
-                        className="absolute bottom-0 flex flex-col items-center group"
-                        style={{ left: `${leftPercent}%`, height: `${peak.intensity}%` }}
-                      >
-                        <span className="text-[9px] font-mono text-slate-300 mb-1 whitespace-nowrap bg-[#0B0F19]/90 px-1 border border-slate-800 rounded-sm">
-                          ({peak.hkl})
-                        </span>
-                        <div
-                          className="w-1 rounded-t-xs transition-all"
-                          style={{
-                            height: '100%',
-                            backgroundColor: activePreset.accentColor,
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1.5 tabular-nums">
-                  <span>15.0° 2θ</span>
-                  <span>35.0° 2θ</span>
-                  <span>55.0° 2θ</span>
-                  <span>85.0° 2θ</span>
-                </div>
+              {/* Upgraded Simulated Pseudo-Voigt Crystalline Diffraction Profile */}
+              <div className="mb-6">
+                <ExperimentPresetSpectrumGraphic
+                  peaks={activePreset.peaksPreview.map((p) => ({
+                    twoTheta: p.twoTheta,
+                    hkl: p.hkl,
+                    intensity: p.intensity,
+                    fwhm: activePreset.id === 'pdf_total_scattering' ? 1.6 : 0.42,
+                  }))}
+                  formula={activePreset.formula}
+                  crystalSystem={activePreset.spaceGroup}
+                  accentColor={activePreset.accentColor}
+                />
               </div>
             </div>
 
             {/* Bottom Launch Action Bar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-4 border-t border-slate-800">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-4 border-t border-sky-400/15">
               <div className="text-xs font-mono text-slate-400">
                 Target Engine:{' '}
-                <span className="text-white font-bold uppercase">{activePreset.category}</span>
+                <span className="text-sky-100 font-bold uppercase">{activePreset.category}</span>
               </div>
               <button
                 type="button"
                 onClick={() => onSelectPreset(activePreset)}
-                className="px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono font-bold text-xs uppercase tracking-wider rounded-sm transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-950/50"
+                className="px-5 py-2.5 crystal-cut-corner-sm bg-gradient-to-r from-cyan-400 to-sky-300 hover:from-cyan-300 hover:to-sky-200 text-slate-950 font-mono font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_-8px_rgba(34,211,238,0.6)]"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Load Benchmark &amp; Launch Workstation

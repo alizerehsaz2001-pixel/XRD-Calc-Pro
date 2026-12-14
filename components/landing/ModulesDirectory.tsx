@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AppSection } from '../../types';
+import { CrystalFacetDivider } from './WelcomePageGraphics';
 
 export interface ScientificModuleItem {
   id: AppSection;
@@ -44,7 +45,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Solve interplanar d-spacings, diffraction angles 2θ, scattering vectors Q = 4πsinθ/λ, and multi-anode wavelength conversions.',
     highlights: ['Cu/Mo/Co/Cr/Ag/Fe Anodes', 'Harmonic Order n = 1..5', 'Direct Q & sinθ/λ Matrix'],
     icon: Compass,
-    accentColor: '#06B6D4',
+    accentColor: '#22D3EE',
     badge: 'FUNDAMENTAL',
   },
   {
@@ -57,7 +58,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       '7-stage whole-powder-pattern least-squares engine refining Caglioti UVW, Pseudo-Voigt η, Chebyshev background, and atomic Wyckoff sites.',
     highlights: ['Rwp, Rp, Rexp & χ² GOF', 'Wyckoff Site Occupancy', 'Live Difference Plot Iobs−Icalc'],
     icon: Sliders,
-    accentColor: '#10B981',
+    accentColor: '#34D399',
     badge: 'FULL-PATTERN',
   },
   {
@@ -83,7 +84,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Optical recursion solver for multilayer thin films: critical angle mass density, Kiessig fringe FFT thickness, and Nevot–Croce roughness.',
     highlights: ['Parratt Exact Recursion', 'Electron SLD Depth Profile', 'Kiessig Fringe Linear Regression'],
     icon: Orbit,
-    accentColor: '#EC4899',
+    accentColor: '#F472B6',
     badge: 'THIN-FILM OPTICS',
   },
   {
@@ -96,7 +97,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Calculate volume-weighted crystallite sizes with Caglioti instrumental breadth subtraction and crystallographic habit K-factor calibration.',
     highlights: ['Gaussian / Lorentzian / Voigt Deconvolution', 'Morphology Shape Factor K', 'Multi-Peak Size Statistics'],
     icon: Microscope,
-    accentColor: '#3B82F6',
+    accentColor: '#38BDF8',
     badge: 'NANOCRYSTALS',
   },
   {
@@ -109,7 +110,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Separate finite crystallite size broadening from heterogeneous lattice microstrain ε using isotropic and anisotropic Hooke elasticity models.',
     highlights: ['UDM, USDM & Energy Density UDEDM', 'Outlier Reflection Masking', 'Slope & Intercept Error Bounds'],
     icon: TrendingUp,
-    accentColor: '#8B5CF6',
+    accentColor: '#A78BFA',
   },
   {
     id: 'warren',
@@ -121,7 +122,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Rigorous Fourier cosine series decomposition across multiple harmonic orders to extract column-length distributions and RMS strain ⟨ε²(L)⟩¹/².',
     highlights: ['Stokes Instrumental Deconvolution', 'Area-Weighted ⟨D⟩_A Distribution', 'Column Length L Dependence'],
     icon: Binary,
-    accentColor: '#6366F1',
+    accentColor: '#818CF8',
     badge: 'FOURIER SERIES',
   },
   {
@@ -134,7 +135,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Langford–Balzar Voigt convolution separating Lorentzian and Gaussian integral breadths into distinct size and distortion components.',
     highlights: ['Exact Voigt Breadth Algebra', 'Equivalent Warren–Averbach Curves', 'Multi-Order Harmonic Solver'],
     icon: Layers,
-    accentColor: '#14B8A6',
+    accentColor: '#2DD4BF',
   },
   {
     id: 'moments',
@@ -146,7 +147,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Asymptotic variance-range W(σ) and fourth-moment M₄(σ) tail analysis for dislocation density ρ_d and domain size without profile shape bias.',
     highlights: ['Linear Variance Slope k₁', 'Dislocation Screening Cutoff', 'Truncated Integration Range σ'],
     icon: BarChart3,
-    accentColor: '#F97316',
+    accentColor: '#FB923C',
   },
   {
     id: 'fwhm',
@@ -158,7 +159,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Precision single- and overlapping-peak fitting using Gaussian, Lorentzian, Pseudo-Voigt, and Split-Pearson VII kernels with Cu Kα₂ stripping.',
     highlights: ['Rachinger Kα₁/Kα₂ Doublet Strip', 'Shape Parameter φ = FWHM / β', 'Interactive Residual Subplot'],
     icon: Activity,
-    accentColor: '#0EA5E9',
+    accentColor: '#38BDF8',
   },
   {
     id: 'integral_breadth',
@@ -170,7 +171,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Evaluate true integral breadth β, Halder–Wagner parabolic approximations, and Size–Strain Plot (SSP) linearizations for isotropic powders.',
     highlights: ['Halder–Wagner Linearization', 'Size–Strain Plot (SSP)', 'Advanced HKL Anisotropy Matrix'],
     icon: Scale,
-    accentColor: '#22C55E',
+    accentColor: '#4ADE80',
   },
   {
     id: 'dl',
@@ -182,7 +183,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       '1D-ResNet + Multi-Head Attention workstation with space-group extinction masking, Grad-CAM reflection saliency, and Voigt parameter regression.',
     highlights: ['230 Space Group Extinction Mask', 'Grad-CAM 1D Reflection Saliency', '3D Latent Manifold Explorer'],
     icon: Cpu,
-    accentColor: '#3B82F6',
+    accentColor: '#60A5FA',
     badge: 'PINN ENGINE',
   },
   {
@@ -195,7 +196,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Multi-phase weight fraction quantification using Reference Intensity Ratios (I/Ic vs. Corundum α-Al₂O₃) and internal standard calibration.',
     highlights: ['Corundum I/Ic Matrix Flushing', 'Amorphous Content Internal Std', 'Uncertainty Propagation'],
     icon: Sparkles,
-    accentColor: '#EAB308',
+    accentColor: '#FACC15',
   },
   {
     id: 'symmetry',
@@ -207,7 +208,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Interactive 3D unit-cell projection, structure factor F(hkl) phase cancellation, systematic absence rules, and metric tensor d-spacing calculator.',
     highlights: ['7 Crystal Systems & 14 Bravais Lattices', 'Systematic Absence Inspector', 'Interactive Miller Plane (hkl)'],
     icon: Compass,
-    accentColor: '#A855F7',
+    accentColor: '#C084FC',
   },
   {
     id: 'compare',
@@ -219,7 +220,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Overlay multiple experimental or simulated diffractograms, measure thermal/chemical lattice shifts Δ2θ, and compute Pearson similarity matrices.',
     highlights: ['Waterfall & Difference Overlay', 'Solid-Solution Vegard Shift', 'Cross-Correlation Matrix'],
     icon: Layers,
-    accentColor: '#06B6D4',
+    accentColor: '#22D3EE',
   },
   {
     id: 'database',
@@ -231,7 +232,7 @@ export const SCIENTIFIC_MODULES: ScientificModuleItem[] = [
       'Searchable repository of verified crystallographic reference standards with unit cell constants, space groups, densities, and (hkl) sticks.',
     highlights: ['Instant Module Parameter Export', 'Custom Phase Builder', 'Space Group & Formula Filter'],
     icon: Database,
-    accentColor: '#10B981',
+    accentColor: '#34D399',
   },
   {
     id: 'learn',
@@ -296,16 +297,18 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
   return (
     <section
       id="modules-directory-section"
-      className="py-20 px-4 sm:px-6 lg:px-8 relative z-10 border-t border-slate-800/80 bg-[#070A12]"
+      className="py-18 px-4 sm:px-6 lg:px-8 relative z-10"
     >
-      <div className="max-w-7xl mx-auto">
+      <CrystalFacetDivider label="17 Analytical Workstations" />
+
+      <div className="max-w-7xl mx-auto mt-12">
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-6 pb-6 border-b border-slate-800">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-6 pb-6 border-b border-sky-400/15">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan-400 mb-2">
-              <span>● COMPLETE COMPUTATIONAL ARCHITECTURE</span>
-              <span className="text-slate-700">|</span>
-              <span className="text-slate-400">{SCIENTIFIC_MODULES.length} SPECIALIZED WORKSTATIONS</span>
+            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan-300 mb-2">
+              <span>Complete Computational Architecture</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-slate-400">{SCIENTIFIC_MODULES.length} Specialized Workstations</span>
             </div>
             <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight">
               Crystallographic &amp; Scattering Engine Directory
@@ -314,19 +317,19 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
 
           {/* Search Input */}
           <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-cyan-400/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter by equation, method, or metric..."
-              className="w-full pl-9 pr-8 py-2 bg-[#0B0F19] border border-slate-800 focus:border-cyan-500/60 rounded-sm text-xs font-mono text-white placeholder-slate-500 focus:outline-none transition-colors"
+              className="w-full pl-9 pr-8 py-2 bg-[#050914] border border-sky-400/20 focus:border-cyan-400/65 rounded-sm text-xs font-mono text-white placeholder-slate-500 focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 hover:text-white cursor-pointer"
               >
                 CLR
               </button>
@@ -345,14 +348,14 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`px-3.5 py-2 rounded-sm text-xs font-mono font-bold uppercase tracking-wider transition-colors flex items-center gap-2 border cursor-pointer ${
                   isActive
-                    ? 'bg-cyan-950/70 text-cyan-300 border-cyan-500/60'
-                    : 'bg-[#0B0F19] text-slate-400 border-slate-800 hover:border-slate-700 hover:text-slate-200'
+                    ? 'bg-cyan-500/15 text-sky-100 border-cyan-400/60 shadow-[inset_0_1px_0_rgba(224,242,254,0.2)]'
+                    : 'bg-[#060b16] text-slate-400 border-sky-400/15 hover:border-sky-400/35 hover:text-slate-200'
                 }`}
               >
                 <span>{cat.label}</span>
                 <span
                   className={`text-[10px] tabular-nums px-1.5 py-0.5 rounded-sm ${
-                    isActive ? 'bg-cyan-500/20 text-cyan-200' : 'bg-slate-900 text-slate-500'
+                    isActive ? 'bg-cyan-400/20 text-cyan-200' : 'bg-slate-900 text-slate-500'
                   }`}
                 >
                   {cat.count}
@@ -362,7 +365,7 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
           })}
         </div>
 
-        {/* Module Grid */}
+        {/* Faceted Crystal Module Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredModules.map((mod) => {
             const IconComponent = mod.icon;
@@ -370,35 +373,45 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
               <div
                 key={mod.id}
                 onClick={() => onSelectModule(mod.id)}
-                className="group relative bg-[#0B0F19] hover:bg-[#0F1626] border border-slate-800 hover:border-cyan-500/50 rounded-sm p-5 transition-all duration-200 flex flex-col justify-between cursor-pointer"
+                className="group crystal-facet-card rounded-sm p-5 flex flex-col justify-between cursor-pointer overflow-hidden"
               >
-                <div>
+                {/* Top-right miniature crystalline bevel accent */}
+                <svg
+                  viewBox="0 0 24 24"
+                  className="absolute top-0 right-0 w-6 h-6 pointer-events-none opacity-45 group-hover:opacity-90 transition-opacity"
+                  aria-hidden="true"
+                >
+                  <polygon points="24,0 24,24 0,0" fill={mod.accentColor} fillOpacity="0.16" />
+                  <line x1="0" y1="0" x2="24" y2="24" stroke={mod.accentColor} strokeWidth="0.7" strokeOpacity="0.5" />
+                </svg>
+
+                <div className="relative z-10">
                   {/* Card Top Bar */}
-                  <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800/80">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-sky-400/12">
+                    <div className="flex items-center gap-2 min-w-0">
                       <IconComponent className="w-4 h-4 shrink-0" style={{ color: mod.accentColor }} />
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 truncate">
                         {mod.categoryLabel}
                       </span>
                     </div>
                     {mod.badge && (
                       <span
-                        className="text-[9px] font-mono font-bold uppercase tracking-widest"
+                        className="text-[9.5px] font-mono font-bold uppercase tracking-widest shrink-0 pr-2"
                         style={{ color: mod.accentColor }}
                       >
-                        ● {mod.badge}
+                        {mod.badge}
                       </span>
                     )}
                   </div>
 
                   {/* Title */}
-                  <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition-colors mb-2 leading-snug">
+                  <h3 className="text-base font-bold text-white group-hover:text-sky-100 transition-colors mb-2 leading-snug">
                     {mod.title}
                   </h3>
 
-                  {/* Governing Equation Box */}
+                  {/* Governing Equation Plate */}
                   {mod.formula && (
-                    <div className="mb-3 px-2.5 py-1.5 bg-[#070A12] border border-slate-800/90 rounded-sm font-mono text-[11px] text-cyan-300 overflow-x-auto whitespace-nowrap">
+                    <div className="mb-3 px-2.5 py-1.5 bg-[#040812]/90 border border-sky-400/15 rounded-sm font-mono text-[11px] text-cyan-200 overflow-x-auto whitespace-nowrap shadow-[inset_0_1px_0_rgba(224,242,254,0.06)]">
                       {mod.formula}
                     </div>
                   )}
@@ -407,19 +420,19 @@ export const ModulesDirectory: React.FC<ModulesDirectoryProps> = ({ onSelectModu
                   <p className="text-slate-400 text-xs leading-relaxed mb-4">{mod.description}</p>
                 </div>
 
-                <div>
+                <div className="relative z-10">
                   {/* Technical Capability List */}
-                  <div className="space-y-1 pt-3 border-t border-slate-800/80 mb-4">
+                  <div className="space-y-1 pt-3 border-t border-sky-400/12 mb-4">
                     {mod.highlights.map((item, i) => (
                       <div key={i} className="flex items-center gap-2 text-[11px] font-mono text-slate-300">
-                        <span className="text-cyan-500">›</span>
+                        <span style={{ color: mod.accentColor }}>◇</span>
                         <span className="truncate">{item}</span>
                       </div>
                     ))}
                   </div>
 
                   {/* Launch Footer */}
-                  <div className="flex items-center justify-between text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 group-hover:text-cyan-400 transition-colors pt-2 border-t border-slate-800/50">
+                  <div className="flex items-center justify-between text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 group-hover:text-cyan-300 transition-colors pt-2 border-t border-sky-400/10">
                     <span>Open Workstation</span>
                     <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                   </div>

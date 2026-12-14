@@ -1,3 +1,13 @@
+import {
+  brentRoot,
+  invertMatrixStable,
+  lnGammaExact,
+  NeumaierAccumulator,
+  neumaierWeightedDot,
+  solveDampedNormalEquations,
+  solveWeightedLeastSquaresQR,
+} from './mathPrecisionCore';
+
 export type ProfileModelType =
   | 'Gaussian'
   | 'Lorentzian'
@@ -254,30 +264,9 @@ const K_LORENTZ = Math.PI / 2; // 1.57079632679
 const PHI_GAUSS = 1 / K_GAUSS; // 0.9394372787
 const PHI_LORENTZ = 1 / K_LORENTZ; // 0.6366197724
 
-/** Lanczos approximation for ln(Gamma(z)), accurate to ~1e-12 for z > 0.5 */
+/** 15-digit Lanczos ln(Gamma(z)) from mathPrecisionCore */
 function lnGamma(z: number): number {
-  const g = 7;
-  const p = [
-    0.99999999999980993,
-    676.5203681218851,
-    -1259.1392167224028,
-    771.32342877765313,
-    -176.61502916214059,
-    12.507343278686905,
-    -0.13857109526572012,
-    9.9843695780195716e-6,
-    1.5056327351493116e-7,
-  ];
-  if (z < 0.5) {
-    return Math.log(Math.PI / Math.sin(Math.PI * z)) - lnGamma(1 - z);
-  }
-  const zm = z - 1;
-  let x = p[0];
-  for (let i = 1; i < g + 2; i++) {
-    x += p[i] / (zm + i);
-  }
-  const t = zm + g + 0.5;
-  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
+  return lnGammaExact(z);
 }
 
 function mulberry32(seed: number): () => number {
@@ -405,45 +394,44 @@ export function shapeFactorToEquivalentEta(phi: number): number {
   return Math.max(0, Math.min(1, (k - K_GAUSS) / (K_LORENTZ - K_GAUSS)));
 }
 
-/** Map Pseudo-Voigt eta in [0, 1] to shape-factor-matched Pearson VII exponent m in [1, 25] */
+/** Map Pseudo-Voigt eta in [0, 1] to shape-factor-matched Pearson VII exponent m in [1, 25] via Brent-Dekker */
 export function etaToMatchedPearsonM(eta: number): number {
   const targetK = computeProfileAreaFactor('Pseudo-Voigt', eta, 2);
-  if (targetK >= K_LORENTZ - 1e-4) return 1.0;
-  if (targetK <= K_GAUSS + 1e-4) return 22.0;
-  let lo = 1.0;
-  let hi = 25.0;
-  for (let i = 0; i < 24; i++) {
-    const mid = 0.5 * (lo + hi);
-    const kMid = computeProfileAreaFactor('Pearson VII', 0.5, mid);
-    if (kMid > targetK) lo = mid;
-    else hi = mid;
-  }
-  return Number((0.5 * (lo + hi)).toFixed(3));
+  if (targetK >= K_LORENTZ - 1e-10) return 1.0;
+  if (targetK <= K_GAUSS + 1e-6) return 22.0;
+  return brentRoot(
+    (m) => computeProfileAreaFactor('Pearson VII', 0.5, m) - targetK,
+    1.0,
+    25.0,
+    1e-13,
+    60
+  );
 }
 
-/** Exact numerical/analytical FWTM / FWHM ratio for the given profile model */
+/** Exact numerical/analytical FWTM / FWHM ratio for the given profile model (Brent-Dekker < 1e-13) */
 export function computeFwtmRatio(
   model: ProfileModelType,
   eta: number,
   pearsonM: number
 ): number {
-  if (model === 'Gaussian') return Math.sqrt(Math.log(10) / LN2); // 1.822616
+  if (model === 'Gaussian') return Math.sqrt(Math.log(10) / LN2); // 1.8226157279...
   if (model === 'Lorentzian') return 3.0;
   if (model === 'Pearson VII') {
     const m = Math.max(0.65, Math.min(30, pearsonM));
     return Math.sqrt((Math.pow(10, 1 / m) - 1) / (Math.pow(2, 1 / m) - 1));
   }
   const e = Math.max(0, Math.min(1, eta));
-  let lo = 0.5;
-  let hi = 2.0;
-  for (let i = 0; i < 30; i++) {
-    const mid = 0.5 * (lo + hi);
-    const r2 = mid * mid;
-    const val = (1 - e) * Math.exp(-FOUR_LN2 * r2) + e / (1 + 4 * r2);
-    if (val > 0.1) lo = mid;
-    else hi = mid;
-  }
-  return lo + hi;
+  const halfRatio = brentRoot(
+    (r) => {
+      const r2 = r * r;
+      return (1 - e) * Math.exp(-FOUR_LN2 * r2) + e / (1 + 4 * r2) - 0.1;
+    },
+    0.5,
+    2.0,
+    1e-14,
+    60
+  );
+  return 2 * halfRatio;
 }
 
 export function evaluateBackground(
@@ -609,51 +597,14 @@ export function deconvolveInstrumentalBroadening(params: {
 // ============================================================================
 
 function invertMatrix(matrix: number[][]): number[][] | null {
-  const n = matrix.length;
-  if (n === 0) return [];
-  const aug: number[][] = matrix.map((row, i) => {
-    const id = new Array(n).fill(0);
-    id[i] = 1;
-    return [...row, ...id];
-  });
-
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(aug[col][col]);
-    for (let r = col + 1; r < n; r++) {
-      const v = Math.abs(aug[r][col]);
-      if (v > maxAbs) {
-        maxAbs = v;
-        pivotRow = r;
-      }
-    }
-    if (maxAbs < 1e-14) return null;
-    if (pivotRow !== col) {
-      const tmp = aug[col];
-      aug[col] = aug[pivotRow];
-      aug[pivotRow] = tmp;
-    }
-    const diag = aug[col][col];
-    for (let j = 0; j < 2 * n; j++) aug[col][j] /= diag;
-
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const factor = aug[r][col];
-      if (factor === 0) continue;
-      for (let j = 0; j < 2 * n; j++) {
-        aug[r][j] -= factor * aug[col][j];
-      }
-    }
-  }
-
-  return aug.map((row) => row.slice(n));
+  return invertMatrixStable(matrix);
 }
 
 /**
  * Stage-1 Variable Projection Pre-Conditioner:
  * Holding peak positions & widths fixed, solves the exact weighted linear least squares
- * for polynomial background (b0, b1, b2) and peak amplitudes (A1..Ak).
- * Eliminates bad initial height/baseline divergence before nonlinear LM begins.
+ * via column-equilibrated Householder QR for polynomial background (b0, b1, b2) and peak amplitudes (A1..Ak).
+ * Eliminates normal-equation condition squaring and bad initial height/baseline divergence before nonlinear LM.
  */
 function preConditionLinearAmplitudes(params: {
   data: RawXYPoint[];
@@ -679,47 +630,29 @@ function preConditionLinearAmplitudes(params: {
   const span = Math.max(1e-6, xMax - xMin);
   const { lambda1A, lambda2A } = getActiveWavelengthA(optics);
 
-  // Build basis columns X[j][i]
-  const X: number[][] = Array.from({ length: m }, () => new Array<number>(n).fill(0));
+  // Build row-major design matrix Xrows (n x m) and target vector yVec (n) for Householder QR
+  const Xrows: number[][] = new Array(n);
+  const yVec = new Array<number>(n);
   for (let i = 0; i < n; i++) {
     const x = data[i].x;
+    yVec[i] = data[i].y;
     const u = (2 * (x - xMin)) / span - 1;
-    X[0][i] = 1;
-    if (bgTerms >= 2) X[1][i] = u;
-    if (bgTerms >= 3) X[2][i] = u * u;
+    const row = new Array<number>(m);
+    row[0] = 1;
+    if (bgTerms >= 2) row[1] = u;
+    if (bgTerms >= 3) row[2] = u * u;
     for (let k = 0; k < enabledIndices.length; k++) {
       const pk = peaks[enabledIndices[k]];
       const unitPk: FitPeakParam = { ...pk, amplitude: 1 };
       const { primary, ka2 } = evaluateSinglePeakAt(x, unitPk, model, lambda1A, lambda2A, optics.ka2Ratio);
-      X[bgTerms + k][i] = primary + ka2;
+      row[bgTerms + k] = primary + ka2;
     }
+    Xrows[i] = row;
   }
 
-  // Normal equations (X^T W X) c = X^T W y
-  const A: number[][] = Array.from({ length: m }, () => new Array<number>(m).fill(0));
-  const b: number[] = new Array<number>(m).fill(0);
-  for (let j = 0; j < m; j++) {
-    let bj = 0;
-    for (let i = 0; i < n; i++) bj += weights[i] * X[j][i] * data[i].y;
-    b[j] = bj;
-    for (let k = j; k < m; k++) {
-      let s = 0;
-      for (let i = 0; i < n; i++) s += weights[i] * X[j][i] * X[k][i];
-      A[j][k] = s;
-      A[k][j] = s;
-    }
-    A[j][j] += 1e-8;
-  }
-
-  const inv = invertMatrix(A);
-  if (!inv) return { peaks, background };
-
-  const c = new Array<number>(m).fill(0);
-  for (let j = 0; j < m; j++) {
-    let s = 0;
-    for (let k = 0; k < m; k++) s += inv[j][k] * b[k];
-    c[j] = s;
-  }
+  const qr = solveWeightedLeastSquaresQR(Xrows, yVec, weights);
+  if (!qr) return { peaks, background };
+  const c = qr.beta;
 
   // Only accept linear precondition if it strictly improves weighted residual cost
   const nextBg: BackgroundConfig = {
@@ -737,16 +670,18 @@ function preConditionLinearAmplitudes(params: {
     }
   });
 
-  let oldCost = 0;
-  let newCost = 0;
+  const oldCostAcc = new NeumaierAccumulator();
+  const newCostAcc = new NeumaierAccumulator();
   for (let i = 0; i < n; i++) {
     const rOld = data[i].y - evaluateModelAt(data[i].x, xMin, xMax, peaks, background, model, optics);
     const rNew = data[i].y - evaluateModelAt(data[i].x, xMin, xMax, nextPeaks, nextBg, model, optics);
-    oldCost += weights[i] * rOld * rOld;
-    newCost += weights[i] * rNew * rNew;
+    oldCostAcc.add(weights[i] * rOld * rOld);
+    newCostAcc.add(weights[i] * rNew * rNew);
   }
 
-  return newCost < oldCost ? { peaks: nextPeaks, background: nextBg } : { peaks, background };
+  return newCostAcc.value() < oldCostAcc.value()
+    ? { peaks: nextPeaks, background: nextBg }
+    : { peaks, background };
 }
 
 interface ParamDescriptor {
@@ -1070,13 +1005,9 @@ export function fitMultiPeakLM(params: {
     const g: number[] = new Array<number>(m).fill(0);
     for (let j = 0; j < m; j++) {
       const Jj = J[j];
-      let gj = 0;
-      for (let i = 0; i < n; i++) gj += weights[i] * Jj[i] * currR[i];
-      g[j] = gj;
+      g[j] = neumaierWeightedDot(weights, Jj, currR);
       for (let k = j; k < m; k++) {
-        const Jk = J[k];
-        let sum = 0;
-        for (let i = 0; i < n; i++) sum += weights[i] * Jj[i] * Jk[i];
+        const sum = neumaierWeightedDot(weights, Jj, J[k]);
         A[j][k] = sum;
         A[k][j] = sum;
       }
@@ -1084,24 +1015,17 @@ export function fitMultiPeakLM(params: {
 
     let accepted = false;
     for (let attempt = 0; attempt < 9; attempt++) {
-      const damped: number[][] = A.map((row, j) => {
-        const copy = [...row];
-        const diagScale = Math.max(1e-8, Math.abs(copy[j]));
-        copy[j] += lambda * diagScale;
-        return copy;
-      });
-      const inv = invertMatrix(damped);
-      if (!inv) {
+      // Equilibrated Marquardt-damped linear solve with iterative refinement (avoids explicit inverse)
+      const rawStep = solveDampedNormalEquations(A, g, lambda, 1e-8);
+      if (!rawStep) {
         lambda *= 10;
         continue;
       }
       const delta = new Array<number>(m).fill(0);
       for (let j = 0; j < m; j++) {
-        let s = 0;
-        for (let k = 0; k < m; k++) s += inv[j][k] * g[k];
         // Trust-region step-size clamp to prevent overlapping peak swapping
         const maxJump = descriptors[j].maxStepJump;
-        delta[j] = Math.max(-maxJump, Math.min(maxJump, s));
+        delta[j] = Math.max(-maxJump, Math.min(maxJump, rawStep[j]));
       }
 
       const candVec = currVec.map((v, j) =>
@@ -1115,7 +1039,7 @@ export function fitMultiPeakLM(params: {
         currCost = candCost;
         lambda = Math.max(1e-7, lambda * 0.35);
         accepted = true;
-        if (relImprove < 1e-7) converged = true;
+        if (relImprove < 1e-8) converged = true;
         break;
       } else {
         lambda = Math.min(1e7, lambda * 4.0);
@@ -1157,12 +1081,11 @@ export function fitMultiPeakLM(params: {
   const infoMat: number[][] = Array.from({ length: m }, () => new Array<number>(m).fill(0));
   for (let j = 0; j < m; j++) {
     for (let k = j; k < m; k++) {
-      let sum = 0;
-      for (let i = 0; i < n; i++) sum += weights[i] * J[j][i] * J[k][i];
+      const sum = neumaierWeightedDot(weights, J[j], J[k]);
       infoMat[j][k] = sum;
       infoMat[k][j] = sum;
     }
-    infoMat[j][j] += 1e-10;
+    infoMat[j][j] += 1e-12;
   }
 
   const cov = invertMatrix(infoMat);

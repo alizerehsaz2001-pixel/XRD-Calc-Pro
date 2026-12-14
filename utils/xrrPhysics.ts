@@ -9,6 +9,15 @@
  * and multi-framework simulation export (Refnx, GenX, BornAgain, SciPy).
  */
 
+import {
+  complexAbs2,
+  complexDiv,
+  complexExp,
+  complexSqrt,
+  erfExact,
+  FWHM_OVER_SIGMA,
+} from './mathPrecisionCore';
+
 // ----------------------------------------------------------------------------
 // Core Interfaces & Types
 // ----------------------------------------------------------------------------
@@ -585,49 +594,23 @@ function cMul(a: Complex, b: Complex): Complex {
 }
 
 function cDiv(a: Complex, b: Complex): Complex {
-  const denom = b.re * b.re + b.im * b.im;
-  if (denom === 0) return { re: 0, im: 0 };
-  return {
-    re: (a.re * b.re + a.im * b.im) / denom,
-    im: (a.im * b.re - a.re * b.im) / denom
-  };
+  return complexDiv(a, b);
 }
 
 function cSqrt(z: Complex): Complex {
-  const r = Math.sqrt(Math.sqrt(z.re * z.re + z.im * z.im));
-  const phi = Math.atan2(z.im, z.re);
-  return {
-    re: r * Math.cos(phi / 2),
-    im: r * Math.sin(phi / 2)
-  };
+  return complexSqrt(z);
 }
 
 function cExp(z: Complex): Complex {
-  const scale = Math.exp(z.re);
-  return {
-    re: scale * Math.cos(z.im),
-    im: scale * Math.sin(z.im)
-  };
+  return complexExp(z);
 }
 
 function cAbs2(z: Complex): number {
-  return z.re * z.re + z.im * z.im;
+  return complexAbs2(z);
 }
 
 export function erf(x: number): number {
-  const a1 =  0.254829592;
-  const a2 = -0.284496736;
-  const a3 =  1.421413741;
-  const a4 = -1.453152027;
-  const a5 =  1.061405429;
-  const p  =  0.3275911;
-
-  const sign = x < 0 ? -1 : 1;
-  const absX = Math.abs(x);
-  const t = 1.0 / (1.0 + p * absX);
-  const y = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-absX * absX);
-
-  return sign * y;
+  return erfExact(x);
 }
 
 // ----------------------------------------------------------------------------
@@ -738,15 +721,13 @@ export function calculateReflectivityCurve(
     const thetaRad = (Math.max(0.0005, thetaDeg) * Math.PI) / 180;
     const twoThetaDeg = rawThetaDeg * 2;
     const sinTheta = Math.sin(thetaRad);
-    const cosTheta = Math.cos(thetaRad);
-    const cos2Theta = cosTheta * cosTheta;
+    const sin2Theta = sinTheta * sinTheta;
     const qz = (4 * Math.PI * sinTheta) / wavelength;
     const k0 = (2 * Math.PI) / wavelength;
 
-    // Exact Helmholtz / Snell wavevector inside each medium j:
+    // Exact cancellation-free Helmholtz / Snell wavevector inside each medium j:
     // n_j = 1 - δ_j + i·β_j
-    // k_{z,j} = k_0 * sqrt(n_j^2 - cos^2(θ_0))
-    // Re(n_j^2 - cos^2(θ_0)) = sin^2(θ_0) - 2δ_j + δ_j^2 - β_j^2
+    // Re(n_j^2 - cos^2(θ_0)) = sin^2(θ_0) - 2δ_j + δ_j^2 - β_j^2  (avoids 1 - cos^2 cancellation at grazing angles!)
     // Im(n_j^2 - cos^2(θ_0)) = 2β_j(1 - δ_j)
     const kzLayers: Complex[] = [];
     for (let j = 0; j < numLayers; j++) {
@@ -754,7 +735,7 @@ export function calculateReflectivityCurve(
       const betaVal = fullStack[j].beta * 1e-7;
       const nRe = 1.0 - deltaVal;
       const radicand: Complex = {
-        re: nRe * nRe - betaVal * betaVal - cos2Theta,
+        re: sin2Theta - 2.0 * deltaVal + deltaVal * deltaVal - betaVal * betaVal,
         im: 2.0 * nRe * betaVal
       };
 
@@ -901,47 +882,57 @@ function applyBeamDivergenceConvolution(
   divergenceDeg: number,
   stepDeg: number
 ): XRRDataPoint[] {
-  const sigmaDeg = divergenceDeg / (2 * Math.sqrt(2 * Math.log(2)));
-  const kernelHalfWidth = Math.min(25, Math.ceil((3.5 * sigmaDeg) / stepDeg));
-
+  const sigmaDeg = divergenceDeg / FWHM_OVER_SIGMA;
+  if (sigmaDeg <= 1e-12 || stepDeg <= 1e-12) return points;
+  const kernelHalfWidth = Math.min(120, Math.ceil((4.5 * sigmaDeg) / stepDeg));
   if (kernelHalfWidth <= 0) return points;
 
-  const result: XRRDataPoint[] = [];
+  // Precompute exact bin-integrated Gaussian kernel via Cody erfExact (aliasing-free even when sigma ~ stepDeg)
+  const invSqrt2Sigma = 1 / (Math.SQRT2 * sigmaDeg);
+  const kernel = new Float64Array(2 * kernelHalfWidth + 1);
+  for (let k = -kernelHalfWidth; k <= kernelHalfWidth; k++) {
+    const xHi = (k + 0.5) * stepDeg * invSqrt2Sigma;
+    const xLo = (k - 0.5) * stepDeg * invSqrt2Sigma;
+    kernel[k + kernelHalfWidth] = 0.5 * (erfExact(xHi) - erfExact(xLo));
+  }
 
-  for (let i = 0; i < points.length; i++) {
+  const n = points.length;
+  const result: XRRDataPoint[] = new Array(n);
+
+  for (let i = 0; i < n; i++) {
     let sumIntensity = 0;
     let sumFresnel = 0;
     let sumMin = 0;
     let sumMax = 0;
     let sumWeight = 0;
 
-    for (let k = -kernelHalfWidth; k <= kernelHalfWidth; k++) {
-      const idx = i + k;
-      if (idx >= 0 && idx < points.length) {
-        const deltaAngle = k * stepDeg;
-        const weight = Math.exp(-(deltaAngle * deltaAngle) / (2 * sigmaDeg * sigmaDeg));
-        sumIntensity += points[idx].rCalc * weight;
-        sumFresnel += (points[idx].fresnelR ?? points[idx].rCalc) * weight;
-        sumMin += (points[idx].rCalcMin ?? points[idx].rCalc) * weight;
-        sumMax += (points[idx].rCalcMax ?? points[idx].rCalc) * weight;
-        sumWeight += weight;
-      }
+    const kStart = Math.max(-kernelHalfWidth, -i);
+    const kEnd = Math.min(kernelHalfWidth, n - 1 - i);
+    for (let k = kStart; k <= kEnd; k++) {
+      const weight = kernel[k + kernelHalfWidth];
+      const pt = points[i + k];
+      sumIntensity += pt.rCalc * weight;
+      sumFresnel += (pt.fresnelR ?? pt.rCalc) * weight;
+      sumMin += (pt.rCalcMin ?? pt.rCalc) * weight;
+      sumMax += (pt.rCalcMax ?? pt.rCalc) * weight;
+      sumWeight += weight;
     }
 
-    const smoothedCalc = sumWeight > 0 ? sumIntensity / sumWeight : points[i].rCalc;
-    const smoothedFresnel = sumWeight > 0 ? sumFresnel / sumWeight : points[i].fresnelR;
-    const smoothedMin = sumWeight > 0 ? sumMin / sumWeight : points[i].rCalcMin;
-    const smoothedMax = sumWeight > 0 ? sumMax / sumWeight : points[i].rCalcMax;
+    const invW = sumWeight > 0 ? 1 / sumWeight : 0;
+    const smoothedCalc = invW > 0 ? sumIntensity * invW : points[i].rCalc;
+    const smoothedFresnel = invW > 0 ? sumFresnel * invW : points[i].fresnelR;
+    const smoothedMin = invW > 0 ? sumMin * invW : points[i].rCalcMin;
+    const smoothedMax = invW > 0 ? sumMax * invW : points[i].rCalcMax;
     const qz4 = Math.pow(Math.max(0.005, points[i].qz), 4);
 
-    result.push({
+    result[i] = {
       ...points[i],
       rCalc: smoothedCalc,
       rCalcCompensated: smoothedCalc * qz4,
       fresnelR: smoothedFresnel,
       rCalcMin: smoothedMin,
       rCalcMax: smoothedMax
-    });
+    };
   }
 
   return result;
@@ -952,27 +943,52 @@ function alignExperimentalData(
   expData: { angle: number; intensity: number }[],
   unit: 'theta' | 'twoTheta' | 'qz'
 ): XRRDataPoint[] {
+  if (expData.length === 0) return calcPoints;
+  const sortedExp = [...expData].sort((a, b) => a.angle - b.angle);
+  const m = sortedExp.length;
+  const threshold = 0.08;
+
   return calcPoints.map(pt => {
     let targetX = pt.theta;
     if (unit === 'twoTheta') targetX = pt.twoTheta;
     if (unit === 'qz') targetX = pt.qz;
 
-    let closestExp = expData[0];
-    let minDiff = Math.abs(expData[0].angle - targetX);
+    // O(log M) binary search for bracketing experimental points + log-linear interpolation
+    let lo = 0;
+    let hi = m - 1;
+    let rExpVal: number | undefined;
 
-    for (let j = 1; j < expData.length; j++) {
-      const diff = Math.abs(expData[j].angle - targetX);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closestExp = expData[j];
+    if (targetX <= sortedExp[0].angle) {
+      if (sortedExp[0].angle - targetX < threshold) rExpVal = sortedExp[0].intensity;
+    } else if (targetX >= sortedExp[m - 1].angle) {
+      if (targetX - sortedExp[m - 1].angle < threshold) rExpVal = sortedExp[m - 1].intensity;
+    } else {
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (sortedExp[mid].angle <= targetX) lo = mid;
+        else hi = mid;
+      }
+      const p0 = sortedExp[lo];
+      const p1 = sortedExp[hi];
+      const dist = Math.min(Math.abs(targetX - p0.angle), Math.abs(p1.angle - targetX));
+      if (dist < threshold) {
+        const span = p1.angle - p0.angle;
+        if (span <= 1e-12) {
+          rExpVal = p0.intensity;
+        } else {
+          const t = (targetX - p0.angle) / span;
+          if (p0.intensity > 0 && p1.intensity > 0) {
+            const log0 = Math.log10(p0.intensity);
+            const log1 = Math.log10(p1.intensity);
+            rExpVal = Math.pow(10, log0 + t * (log1 - log0));
+          } else {
+            rExpVal = p0.intensity + t * (p1.intensity - p0.intensity);
+          }
+        }
       }
     }
 
-    const threshold = 0.08;
-    const isMatched = minDiff < threshold;
-    const rExpVal = isMatched ? closestExp.intensity : undefined;
     const qz4 = Math.pow(Math.max(0.005, pt.qz), 4);
-
     return {
       ...pt,
       rExp: rExpVal,

@@ -1,53 +1,30 @@
 import { getActiveMaterials } from './materialsHelper';
 import { BraggResult, CrystalSystem, SelectionRuleResult, ScherrerInput, ScherrerResult, WHResult, WHPoint, MonshiScherrerResult, MonshiScherrerPoint, MonshiScherrerMethodBenchmark, MomentDataPoint, MethodOfMomentsResult, DoubleVoigtResult, DoubleVoigtPoint, IntegralBreadthInput, IntegralBreadthResult, IBAdvancedInput, IBAdvancedResult, IBModelComparisonItem, IBRegressionMethodKey, IBExactVoigtBenchmark, WAInputPoint, WAHarmonicDeconvolvedPoint, WAResult, WAColumnDistributionPoint, WAOrderPlotLine, WAMetrics, WAReciprocalOrderInfo, RietveldSetupInput, RietveldSetupResult, NeutronAtom, NeutronResult, MagneticAtom, MagneticResult, DLPhaseResult, DLPhaseCandidate, DLPhaseDiagnostics, FWHMResult, LatticeParameters, HKLPlaneSuggestion, SuggestHKLsResponse } from '../types';
+import {
+  complexDiv,
+  erfcxExact,
+  exactVoigtPhi,
+  invertMatrixStable,
+  invertVoigtKFromPhi,
+  NeumaierAccumulator,
+  neumaierDot,
+  solveWeightedLeastSquaresQR,
+  solveWeightedLinearRegressionStable,
+  voigtH,
+} from './mathPrecisionCore';
 
 // --- Signal Processing (Savitzky-Golay) ---
 
 function invertMatrix(matrix: number[][]): number[][] {
+  const inv = invertMatrixStable(matrix);
+  if (inv) return inv;
+  // Regularized fallback if caller passes near-singular matrix
   const n = matrix.length;
-  let a = matrix.map((row, i) => {
-    let newRow = row.slice();
-    for (let j = 0; j < n; j++) {
-      newRow.push(i === j ? 1 : 0);
-    }
-    return newRow;
-  });
-
-  for (let i = 0; i < n; i++) {
-    let maxEl = Math.abs(a[i][i]);
-    let maxRow = i;
-    for (let k = i + 1; k < n; k++) {
-      if (Math.abs(a[k][i]) > maxEl) {
-        maxEl = Math.abs(a[k][i]);
-        maxRow = k;
-      }
-    }
-
-    let temp = a[maxRow];
-    a[maxRow] = a[i];
-    a[i] = temp;
-
-    for (let k = 0; k < n; k++) {
-      if (k === i) continue;
-      let c = -a[k][i] / a[i][i];
-      for (let j = i; j < 2 * n; j++) {
-        if (i === j) {
-          a[k][j] = 0;
-        } else {
-          a[k][j] += c * a[i][j];
-        }
-      }
-    }
-  }
-
-  for (let i = 0; i < n; i++) {
-    let c = a[i][i];
-    for (let j = 0; j < 2 * n; j++) {
-      a[i][j] /= c;
-    }
-  }
-
-  return a.map(row => row.slice(n, 2 * n));
+  let maxDiag = 0;
+  for (let i = 0; i < n; i++) maxDiag = Math.max(maxDiag, Math.abs(matrix[i][i]));
+  const eps = Math.max(1e-12, maxDiag * 1e-10);
+  const reg = matrix.map((row, i) => row.map((v, j) => (i === j ? v + eps : v)));
+  return invertMatrixStable(reg) ?? matrix.map((_, i) => Array.from({ length: n }, (__, j) => (i === j ? 1 : 0)));
 }
 
 const sgCache = new Map<string, number[]>();
@@ -57,48 +34,35 @@ function sgCoefficients(m: number, degree: number): number[] {
   const cached = sgCache.get(cacheKey);
   if (cached) return cached;
 
-  let J: number[][] = [];
-  for (let i = -m; i <= m; i++) {
-    let row = [];
+  // Use normalized coordinates u = i / m in [-1, 1] + Householder QR to prevent Vandermonde ill-conditioning
+  const win = 2 * m + 1;
+  const invM = m > 0 ? 1 / m : 1;
+  const J: number[][] = new Array(win);
+  for (let idx = 0; idx < win; idx++) {
+    const u = (idx - m) * invM;
+    const row = new Array<number>(degree + 1);
+    let pow = 1;
     for (let j = 0; j <= degree; j++) {
-      row.push(Math.pow(i, j));
+      row[j] = pow;
+      pow *= u;
     }
-    J.push(row);
+    J[idx] = row;
   }
 
-  let JT: number[][] = [];
-  for (let j = 0; j <= degree; j++) {
-    let row = [];
-    for (let i = -m; i <= m; i++) {
-      row.push(J[i + m][j]);
+  const zeroY = new Array<number>(win).fill(0);
+  const qr = solveWeightedLeastSquaresQR(J, zeroY);
+  let coefs: number[];
+  if (qr) {
+    const row0 = qr.invXtWX[0];
+    coefs = new Array<number>(win);
+    for (let k = 0; k < win; k++) {
+      coefs[k] = neumaierDot(row0, J[k]);
     }
-    JT.push(row);
+  } else {
+    // Fallback to uniform boxcar if window/degree is degenerate
+    coefs = new Array<number>(win).fill(1 / win);
   }
 
-  let JTJ: number[][] = [];
-  for (let i = 0; i <= degree; i++) {
-    let row = [];
-    for (let j = 0; j <= degree; j++) {
-      let sum = 0;
-      for (let k = 0; k < 2 * m + 1; k++) {
-        sum += JT[i][k] * J[k][j];
-      }
-      row.push(sum);
-    }
-    JTJ.push(row);
-  }
-
-  let JTJ_inv = invertMatrix(JTJ);
-
-  let JTJ_inv_0 = JTJ_inv[0];
-  let coefs = [];
-  for (let k = 0; k < 2 * m + 1; k++) {
-    let sum = 0;
-    for (let i = 0; i <= degree; i++) {
-      sum += JTJ_inv_0[i] * JT[i][k];
-    }
-    coefs.push(sum);
-  }
   sgCache.set(cacheKey, coefs);
   return coefs;
 }
@@ -650,72 +614,22 @@ export const calculatePearsonVIIArea = (
 };
 
 /**
- * Invert an N x N matrix using Gauss-Jordan elimination with partial pivoting
- * and adaptive Tikhonov damping for near-singular normal equations.
+ * Invert an N x N matrix using row/column-equilibrated scaled-pivoting LU with iterative residual
+ * refinement, falling back to minimal relative Tikhonov damping only if rank-deficient.
  */
 export const invertMatrixGaussJordan = (A: number[][]): number[][] | null => {
   const n = A.length;
   if (n === 0 || A[0].length !== n) return null;
 
-  // Create augmented matrix [A | I]
-  const aug: number[][] = Array.from({ length: n }, (_, i) => {
-    const row = new Array(2 * n).fill(0);
-    for (let j = 0; j < n; j++) row[j] = A[i][j];
-    row[n + i] = 1.0;
-    return row;
-  });
+  const exact = invertMatrixStable(A);
+  if (exact) return exact;
 
-  // Regularize diagonal if values are degenerate
+  // Near-singular fallback with minimal relative diagonal Tikhonov damping
   let maxDiag = 0;
-  for (let i = 0; i < n; i++) maxDiag = Math.max(maxDiag, Math.abs(aug[i][i]));
-  const damping = Math.max(1e-15, maxDiag * 1e-12);
-  for (let i = 0; i < n; i++) aug[i][i] += damping;
-
-  for (let col = 0; col < n; col++) {
-    // Find pivot row
-    let maxRow = col;
-    let maxVal = Math.abs(aug[col][col]);
-    for (let row = col + 1; row < n; row++) {
-      if (Math.abs(aug[row][col]) > maxVal) {
-        maxVal = Math.abs(aug[row][col]);
-        maxRow = row;
-      }
-    }
-
-    if (maxVal < 1e-18) return null; // Singular matrix
-
-    // Swap pivot row
-    if (maxRow !== col) {
-      const temp = aug[col];
-      aug[col] = aug[maxRow];
-      aug[maxRow] = temp;
-    }
-
-    // Scale pivot row to 1
-    const pivot = aug[col][col];
-    for (let j = 0; j < 2 * n; j++) {
-      aug[col][j] /= pivot;
-    }
-
-    // Eliminate other rows
-    for (let row = 0; row < n; row++) {
-      if (row !== col) {
-        const factor = aug[row][col];
-        if (Math.abs(factor) > 1e-20) {
-          for (let j = 0; j < 2 * n; j++) {
-            aug[row][j] -= factor * aug[col][j];
-          }
-        }
-      }
-    }
-  }
-
-  // Extract right half of augmented matrix
-  const inv: number[][] = Array.from({ length: n }, (_, i) => {
-    return aug[i].slice(n, 2 * n);
-  });
-
-  return inv;
+  for (let i = 0; i < n; i++) maxDiag = Math.max(maxDiag, Math.abs(A[i][i]));
+  const damping = Math.max(1e-14, maxDiag * 1e-11);
+  const reg = A.map((row, i) => row.map((v, j) => (i === j ? v + damping : v)));
+  return invertMatrixStable(reg);
 };
 
 /**
@@ -2445,60 +2359,25 @@ export const calculateWilliamsonHall = (
   
   if (points.length < 2) return null;
   
-  // Linear regression routine with comprehensive OLS covariance diagnostics
+  // Centered two-pass Neumaier-compensated OLS regression (zero catastrophic cancellation)
   const runRegression = (pts: { x: number; y: number }[]) => {
-    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
-    for (const p of pts) {
-      sumX += p.x; sumY += p.y; sumXY += p.x * p.y; sumX2 += p.x * p.x;
-    }
-    const n = pts.length;
-    const denom = n * sumX2 - sumX * sumX;
-    const slope = Math.abs(denom) > 1e-18 ? (n * sumXY - sumX * sumY) / denom : 0;
-    const intercept = (sumY - slope * sumX) / n;
-    
-    const meanY = sumY / n;
-    const meanX = sumX / n;
-    let ssTot = 0, ssRes = 0, sxx = 0;
-    for (const p of pts) {
-      const yPred = slope * p.x + intercept;
-      ssTot += Math.pow(p.y - meanY, 2);
-      ssRes += Math.pow(p.y - yPred, 2);
-      sxx += Math.pow(p.x - meanX, 2);
-    }
-    const rSquared = ssTot === 0 ? 0 : Math.max(0, Math.min(1, 1 - (ssRes / ssTot)));
-    const adjustedRSquared = n > 2 ? 1 - ((1 - rSquared) * (n - 1) / (n - 2)) : rSquared;
-    const pearsonR = (slope >= 0 ? 1 : -1) * Math.sqrt(rSquared);
-
-    // Unbiased residual standard error (df = n - 2) & covariance standard errors
-    const sResidual = n > 2 ? Math.sqrt(ssRes / (n - 2)) : 0;
-    const stdErrorSlope = sxx > 1e-18 ? sResidual / Math.sqrt(sxx) : 0;
-    const stdErrorIntercept = (n > 0 && sxx > 1e-18) ? sResidual * Math.sqrt((1 / n) + (meanX * meanX / sxx)) : 0;
-    const rmse = Math.sqrt(ssRes / n);
-
-    // Durbin-Watson statistic (tests for autocorrelation in residuals)
-    let dwNum = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const resI = pts[i].y - (slope * pts[i].x + intercept);
-      const resPrev = pts[i - 1].y - (slope * pts[i - 1].x + intercept);
-      dwNum += Math.pow(resI - resPrev, 2);
-    }
-    const durbinWatson = ssRes > 0 ? dwNum / ssRes : 2.0;
-    const fStatistic = (n > 2 && ssRes > 0) ? (ssTot - ssRes) / (ssRes / (n - 2)) : undefined;
-
+    const xs = pts.map(p => p.x);
+    const ys = pts.map(p => p.y);
+    const reg = solveWeightedLinearRegressionStable(xs, ys);
     return {
-      slope,
-      intercept,
-      rSquared,
-      adjustedRSquared,
-      pearsonR,
-      stdErrorSlope,
-      stdErrorIntercept,
-      rmse,
-      durbinWatson,
-      fStatistic,
-      meanX,
-      sxx,
-      sResidual
+      slope: reg.slope,
+      intercept: reg.intercept,
+      rSquared: reg.rSquared,
+      adjustedRSquared: reg.adjustedRSquared,
+      pearsonR: reg.pearsonR,
+      stdErrorSlope: reg.stdErrorSlope,
+      stdErrorIntercept: reg.stdErrorIntercept,
+      rmse: reg.rmse,
+      durbinWatson: reg.durbinWatson,
+      fStatistic: reg.fStatistic,
+      meanX: reg.meanX,
+      sxx: reg.sxx,
+      sResidual: reg.sResidual
     };
   };
 
@@ -3001,106 +2880,21 @@ const VOIGT_GL_PANELS = [0, 1.2, 2.8, 4.8, 7.2, 10.0, 13.5];
 
 /**
  * Scaled complementary error function erfcx(k) = exp(k^2) * erfc(k)
- * Used for Langford (1978) exact Voigt integral breadth synthesis: beta_V = beta_G / erfcx(k)
+ * Cody (1969) full IEEE-754 double-precision rational Chebyshev algorithm (< 1e-15 rel. error).
  */
-export const computeErfcx = (x: number): number => {
-  if (x < 0) {
-    return 2 * Math.exp(x * x) - computeErfcx(-x);
-  }
-  if (x > 26.0) {
-    const invX2 = 1 / (x * x);
-    return (1 / (SQRT_PI * x)) * (1 - 0.5 * invX2 * (1 - 1.5 * invX2 * (1 - 2.5 * invX2)));
-  }
-  const t = 1.0 / (1.0 + 0.3275911 * x);
-  return (
-    t *
-    (0.254829592 +
-      t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
-  );
-};
+export const computeErfcx = (x: number): number => erfcxExact(x);
 
 /**
  * High-precision Faddeeva-Voigt line-shape function H(a, u) = Re[w(u + i*a)]
- * Evaluates (1 / sqrt(pi)) * integral_0^inf exp(-t^2/4 - a*t) * cos(u*t) dt
- * to ~10^-10 accuracy across the entire (a >= 0, u in R) domain.
+ * Weideman (1994) N=32 rational expansion + Laplace continued fraction (< 1e-13 across all (a >= 0, u)).
  */
-export const computeVoigtH = (a: number, u: number): number => {
-  const safeA = Math.max(0, a);
-  const absU = Math.abs(u);
-  if (safeA <= 1e-12) {
-    return Math.exp(-absU * absU);
-  }
-  if (absU <= 1e-12) {
-    return computeErfcx(safeA);
-  }
-
-  const r2 = absU * absU + safeA * safeA;
-  // Asymptotic expansion of w(z) = (i / (sqrt(pi)*z)) * (1 + 1/(2z^2) + 3/(4z^4) + 15/(8z^6)) for |z| >= 10
-  if (r2 >= 100) {
-    const invR2 = 1 / r2;
-    const p = absU * invR2;
-    const q = -safeA * invR2;
-    // z^-2 = (p + i*q)^2
-    const z2r = p * p - q * q;
-    const z2i = 2 * p * q;
-    // Horner evaluation: S = 1 + z^-2 * (0.5 + z^-2 * (0.75 + 1.875 * z^-2))
-    let sr = 0.75 + 1.875 * z2r;
-    let si = 1.875 * z2i;
-    let tr = 0.5 + (z2r * sr - z2i * si);
-    let ti = z2r * si + z2i * sr;
-    sr = 1.0 + (z2r * tr - z2i * ti);
-    si = z2r * ti + z2i * tr;
-    // Re[(i / z) * S] = Re[((a + i*u) / r^2) * (sr + i*si)] = (a*sr - u*si) / r^2
-    return Math.max(0, ((safeA * sr - absU * si) * invR2) / SQRT_PI);
-  }
-
-  // Composite 6-panel 8-point Gauss-Legendre quadrature on [0, 13.5]
-  let integral = 0;
-  for (let p = 0; p < VOIGT_GL_PANELS.length - 1; p++) {
-    const left = VOIGT_GL_PANELS[p];
-    const right = VOIGT_GL_PANELS[p + 1];
-    const half = 0.5 * (right - left);
-    const mid = 0.5 * (right + left);
-    let panelSum = 0;
-    for (let j = 0; j < 8; j++) {
-      const t = mid + half * GL8_NODES[j];
-      const exponent = -0.25 * t * t - safeA * t;
-      if (exponent > -45) {
-        panelSum += GL8_WEIGHTS[j] * Math.exp(exponent) * Math.cos(absU * t);
-      }
-    }
-    integral += half * panelSum;
-  }
-  return Math.max(0, integral / SQRT_PI);
-};
+export const computeVoigtH = (a: number, u: number): number => voigtH(a, u);
 
 /**
- * Exact Voigt shape factor phi(k) = FWHM_V / beta_V for Langford Voigt parameter k = beta_C / (sqrt(pi) * beta_G)
+ * Exact Voigt shape factor phi(k) = FWHM_V / beta_V for Langford parameter k = beta_C / (sqrt(pi) * beta_G)
+ * Solved via safeguarded Newton-Raphson with exact Faddeeva derivative dH/du = 2*(a*L - u*H) (< 1e-14).
  */
-export const computeExactVoigtPhi = (k: number): number => {
-  if (k <= 1e-6) return IB_PHI_GAUSS;
-  if (k >= 1e4) return IB_PHI_CAUCHY;
-
-  const h0 = computeErfcx(k);
-  const target = 0.5 * h0;
-
-  let lo = 0;
-  let hi = Math.max(1.2, 1.35 * k + 1.0);
-  while (computeVoigtH(k, hi) > target && hi < 1e6) {
-    hi *= 2;
-  }
-
-  for (let iter = 0; iter < 34; iter++) {
-    const mid = 0.5 * (lo + hi);
-    if (computeVoigtH(k, mid) > target) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  const uHalf = 0.5 * (lo + hi);
-  return (2 / SQRT_PI) * uHalf * h0;
-};
+export const computeExactVoigtPhi = (k: number): number => exactVoigtPhi(k);
 
 /**
  * Langford (1978) J. Appl. Cryst. 11, 10-14 Exact Voigt Integral Breadth Synthesis
@@ -3160,21 +2954,8 @@ export const computeDeKeijserVoigtFractions = (phi: number): {
       1.8706 * phi * phi
   );
 
-  // Exact monotonic inversion of phi_Voigt(k) = phi via bisection in ln(k)
-  // phi_Voigt(k) is strictly decreasing from phi_G (k -> 0) to phi_C (k -> inf)
-  let loLogK = -10.5;
-  let hiLogK = 8.5;
-  for (let iter = 0; iter < 32; iter++) {
-    const midLogK = 0.5 * (loLogK + hiLogK);
-    const phiMid = computeExactVoigtPhi(Math.exp(midLogK));
-    if (phiMid > phi) {
-      loLogK = midLogK;
-    } else {
-      hiLogK = midLogK;
-    }
-  }
-
-  const voigtK = Math.exp(0.5 * (loLogK + hiLogK));
+  // Exact Brent-Dekker inversion of Faddeeva-Voigt phi_Voigt(k) = phi (< 1e-12 precision)
+  const voigtK = invertVoigtKFromPhi(phi);
   const fGauss = computeErfcx(voigtK);
   const fCauchy = SQRT_PI * voigtK * fGauss;
 
@@ -5607,28 +5388,49 @@ export const computeFourierFromBraggProfile = (params: {
       };
     });
 
-    // Total integrated area in ds_nm
-    let area = 0;
+    // Total integrated area in ds_nm with Neumaier compensated summation
+    const areaAcc = new NeumaierAccumulator();
     for (let i = 0; i < sGrid.length - 1; i++) {
       const dS = sGrid[i + 1].ds_nm - sGrid[i].ds_nm;
-      area += 0.5 * (sGrid[i].net + sGrid[i + 1].net) * dS;
+      areaAcc.add(0.5 * (sGrid[i].net + sGrid[i + 1].net) * dS);
     }
+    let area = areaAcc.value();
     if (area <= 1e-12) {
       warnings.push(`${label} net intensity area is near zero after linear background subtraction.`);
       area = 1;
     }
 
     const computeAB = (L_nm: number) => {
-      let cosInt = 0;
-      let sinInt = 0;
+      const cosAcc = new NeumaierAccumulator();
+      const sinAcc = new NeumaierAccumulator();
+      const omega = 2 * Math.PI * L_nm;
       for (let i = 0; i < sGrid.length - 1; i++) {
-        const dS = sGrid[i + 1].ds_nm - sGrid[i].ds_nm;
-        const ph0 = 2 * Math.PI * L_nm * sGrid[i].ds_nm;
-        const ph1 = 2 * Math.PI * L_nm * sGrid[i + 1].ds_nm;
-        cosInt += 0.5 * (sGrid[i].net * Math.cos(ph0) + sGrid[i + 1].net * Math.cos(ph1)) * dS;
-        sinInt += 0.5 * (sGrid[i].net * Math.sin(ph0) + sGrid[i + 1].net * Math.sin(ph1)) * dS;
+        const s0 = sGrid[i].ds_nm;
+        const s1 = sGrid[i + 1].ds_nm;
+        const dS = s1 - s0;
+        if (Math.abs(dS) < 1e-15) continue;
+        const f0 = sGrid[i].net;
+        const f1 = sGrid[i + 1].net;
+        const wds = omega * dS;
+        if (Math.abs(wds) < 1e-3) {
+          const ph0 = omega * s0;
+          const ph1 = omega * s1;
+          cosAcc.add(0.5 * (f0 * Math.cos(ph0) + f1 * Math.cos(ph1)) * dS);
+          sinAcc.add(0.5 * (f0 * Math.sin(ph0) + f1 * Math.sin(ph1)) * dS);
+        } else {
+          // Exact piecewise-linear Filon oscillatory integral on non-uniform reciprocal-space panel
+          const slope = (f1 - f0) / dS;
+          const ph0 = omega * s0;
+          const ph1 = omega * s1;
+          const c0 = Math.cos(ph0), s0v = Math.sin(ph0);
+          const c1 = Math.cos(ph1), s1v = Math.sin(ph1);
+          const invW = 1 / omega;
+          const invW2 = invW * invW;
+          cosAcc.add((f1 * s1v - f0 * s0v) * invW + slope * (c1 - c0) * invW2);
+          sinAcc.add((-f1 * c1 + f0 * c0) * invW + slope * (s1v - s0v) * invW2);
+        }
       }
-      return { A: cosInt / area, B: sinInt / area };
+      return { A: cosAcc.value() / area, B: sinAcc.value() / area };
     };
 
     return {
@@ -5667,15 +5469,13 @@ export const computeFourierFromBraggProfile = (params: {
 
     if (inst) {
       const fi = inst.computeAB(L);
-      const denomI = fi.A * fi.A + fi.B * fi.B;
-      if (denomI > 0.01) {
-        // Exact Complex Stokes deconvolution: F_sample = F_obs / F_inst
-        const r1 = (f1.A * fi.A + f1.B * fi.B) / denomI;
-        const i1 = (f1.B * fi.A - f1.A * fi.B) / denomI;
-        const r2 = (f2.A * fi.A + f2.B * fi.B) / denomI;
-        const i2 = (f2.B * fi.A - f2.A * fi.B) / denomI;
-        a1 = Math.hypot(r1, i1);
-        a2 = Math.hypot(r2, i2);
+      const instMag = Math.hypot(fi.A, fi.B);
+      if (instMag > 0.1) {
+        // Overflow-safe Smith complex Stokes deconvolution: F_sample = F_obs / F_inst
+        const q1 = complexDiv({ re: f1.A, im: f1.B }, { re: fi.A, im: fi.B });
+        const q2 = complexDiv({ re: f2.A, im: f2.B }, { re: fi.A, im: fi.B });
+        a1 = Math.hypot(q1.re, q1.im);
+        a2 = Math.hypot(q2.re, q2.im);
       }
     }
 
@@ -10105,50 +9905,14 @@ export const parseDoubleVoigtInput = (raw: string): DoubleVoigtPeakInput[] => {
   return results.filter(p => p.twoTheta > 0 && p.fwhmObs > 0);
 };
 
-// Overflow-safe scaled complementary error function: erfcx(x) = exp(x^2) * erfc(x) for x >= 0
+// Full IEEE-754 double-precision Cody (1969) scaled complementary error function erfcx(x)
 function erfcx(x: number): number {
-  const absX = Math.max(0, x);
-  if (absX > 25) {
-    const invX2 = 1 / (absX * absX);
-    return (1 / (Math.sqrt(Math.PI) * absX)) * (1 - 0.5 * invX2 + 0.75 * invX2 * invX2 - 1.875 * invX2 * invX2 * invX2);
-  }
-  // Abramowitz & Stegun 7.1.26 (exp(x^2) and exp(-x^2) cancel analytically -> zero overflow)
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-  const p = 0.3275911;
-  const t = 1.0 / (1.0 + p * absX);
-  return (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t;
+  return erfcxExact(Math.max(0, x));
 }
 
-// Invert Langford Voigt shape factor phi = FWHM / beta in [2/pi, 2*sqrt(ln2/pi)] -> exact Voigt k = beta_C / (sqrt(pi)*beta_G)
+// Exact Brent-Dekker inversion of Langford Voigt shape factor phi = FWHM / beta -> exact k = beta_C / (sqrt(pi)*beta_G)
 function invertLangfordVoigtK(targetPhi: number): number {
-  const phiMin = 2 / Math.PI + 1e-6;
-  const phiMax = 2 * Math.sqrt(Math.LN2 / Math.PI) - 1e-6;
-  const phi = Math.min(phiMax, Math.max(phiMin, targetPhi));
-  const hGUnit = 2 * Math.sqrt(Math.LN2 / Math.PI); // H_G when beta_G = 1
-  const twoOverSqrtPi = 2 / Math.sqrt(Math.PI);
-
-  // Map u in [0, 1) -> k = u / (1 - u); phi(u) is strictly decreasing from phiMax to phiMin
-  let lo = 0.0;
-  let hi = 0.9999;
-  for (let iter = 0; iter < 30; iter++) {
-    const mid = 0.5 * (lo + hi);
-    const k = mid / (1 - mid);
-    const hL = twoOverSqrtPi * k;
-    // Olivero-Longbothum (1977) Voigt FWHM approximation (<0.02% max error)
-    const hV = 0.5346 * hL + Math.sqrt(0.2166 * hL * hL + hGUnit * hGUnit);
-    const phiMid = hV * erfcx(k);
-    if (phiMid > phi) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  const uBest = 0.5 * (lo + hi);
-  return uBest / Math.max(1e-6, 1 - uBest);
+  return invertVoigtKFromPhi(targetPhi);
 }
 
 export const calculateDoubleVoigt = (
