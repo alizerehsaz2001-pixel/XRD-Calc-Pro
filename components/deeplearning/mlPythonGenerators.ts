@@ -57,9 +57,23 @@ export function getMLPythonScript(
     device = 'cuda'
   } = options;
 
-  const formattedPeaksJson = JSON.stringify(
+  const topCleanPeaks =
     experimentalPeaks.length > 0
-      ? experimentalPeaks.slice(0, 12).map(p => ({ two_theta: Number(p.twoTheta.toFixed(2)), intensity: Number(p.intensity.toFixed(1)) }))
+      ? [...experimentalPeaks]
+          .filter((p) => Number.isFinite(p.twoTheta) && Number.isFinite(p.intensity) && p.intensity > 0)
+          .sort((a, b) => b.intensity - a.intensity)
+          .slice(0, 12)
+          .sort((a, b) => a.twoTheta - b.twoTheta)
+      : [];
+
+  const maxPeakI = topCleanPeaks.length > 0 ? Math.max(1, ...topCleanPeaks.map((p) => p.intensity)) : 100;
+
+  const formattedPeaksJson = JSON.stringify(
+    topCleanPeaks.length > 0
+      ? topCleanPeaks.map((p) => ({
+          two_theta: Number(p.twoTheta.toFixed(2)),
+          intensity: Number(((p.intensity / maxPeakI) * 100).toFixed(1))
+        }))
       : [
           { two_theta: 20.85, intensity: 28.0 },
           { two_theta: 26.64, intensity: 100.0 },

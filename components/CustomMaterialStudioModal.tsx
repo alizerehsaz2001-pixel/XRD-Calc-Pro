@@ -24,6 +24,11 @@ import {
   useCustomMaterials,
   UserCustomMaterial,
 } from './CustomMaterialContext';
+import {
+  FormattedFormula,
+  InteractiveDiffractogramViewport,
+  UnitCellProjectionGraphic,
+} from './CustomMaterialVisuals';
 
 const CRYSTAL_SYSTEMS: CustomCrystalSystem[] = [
   'Cubic',
@@ -261,6 +266,10 @@ export const CustomMaterialStudioModal: React.FC = () => {
   const [rawPeakText, setRawPeakText] = useState('');
   const [newPeak, setNewPeak] = useState({ twoTheta: '', intensity: '80', fwhm: '0.28', h: '1', k: '0', l: '0' });
   const [copiedJson, setCopiedJson] = useState(false);
+  const [cellYaw, setCellYaw] = useState(34);
+  const [cellPitch, setCellPitch] = useState(22);
+  const [previewPlaneIdx, setPreviewPlaneIdx] = useState<number>(0);
+  const [selectedPeakIdx, setSelectedPeakIdx] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -519,8 +528,8 @@ export const CustomMaterialStudioModal: React.FC = () => {
             <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate">
               {editorMode === 'create' ? 'Create Custom Material' : `Customize Material: ${draft.name}`}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5">
-              {draft.formula || '—'} · {draft.crystalSystem} ({draft.centering}) · V = {cellVolume.toFixed(2)} Å³ · ρ = {draft.density.toFixed(2)} g/cm³ · {draft.peaks.length} peaks
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5 tabular-nums">
+              {draft.formula ? <FormattedFormula formula={draft.formula} className="text-slate-800 dark:text-cyan-300 font-semibold" /> : '—'} · {draft.crystalSystem} ({draft.centering}) · V = {cellVolume.toFixed(2)} Å³ · ρ = {draft.density.toFixed(2)} g/cm³ · {draft.peaks.length} peaks
             </p>
           </div>
           <button
@@ -582,181 +591,273 @@ export const CustomMaterialStudioModal: React.FC = () => {
         {/* Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
           {tab === 'identity' && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Material Name</span>
-                  <input
-                    type="text"
-                    value={draft.name}
-                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                    placeholder="e.g. Custom Doped Perovskite"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-cyan-500"
-                  />
-                </label>
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Chemical Formula</span>
-                  <input
-                    type="text"
-                    value={draft.formula}
-                    onChange={(e) => setDraft({ ...draft, formula: e.target.value })}
-                    placeholder="e.g. La0.8Sr0.2MnO3"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-mono outline-none focus:border-cyan-500"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Crystal System</span>
-                  <select
-                    value={draft.crystalSystem}
-                    onChange={(e) => handleSystemChange(e.target.value as CustomCrystalSystem)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
-                  >
-                    {CRYSTAL_SYSTEMS.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Bravais Centering</span>
-                  <select
-                    value={draft.centering}
-                    onChange={(e) => setDraft({ ...draft, centering: e.target.value as CustomCentering })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono outline-none focus:border-cyan-500"
-                  >
-                    {CENTERINGS.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Space Group</span>
-                  <input
-                    type="text"
-                    value={draft.spaceGroup}
-                    onChange={(e) => setDraft({ ...draft, spaceGroup: e.target.value })}
-                    placeholder="Fm-3m"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono outline-none focus:border-cyan-500"
-                  />
-                </label>
-
-                <label className="space-y-1.5 block">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Category</span>
-                  <select
-                    value={draft.category}
-                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Unit Cell Parameters (Å & Degrees)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleRegeneratePeaks}
-                    className="px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-cyan-500/20"
-                  >
-                    <RefreshCw size={12} /> Auto-Generate Bragg Peaks from Lattice
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-                  {(['a', 'b', 'c'] as const).map((axis) => (
-                    <label key={axis} className="space-y-1 block">
-                      <span className="text-[11px] font-mono text-slate-500">{axis} (Å)</span>
-                      <input
-                        type="number"
-                        step="0.001"
-                        min="1"
-                        max="50"
-                        value={draft.lattice[axis]}
-                        onChange={(e) => updateLattice(axis, Math.max(0.5, parseFloat(e.target.value) || 1))}
-                        className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums outline-none focus:border-cyan-500"
-                      />
-                    </label>
-                  ))}
-                  {(['alpha', 'beta', 'gamma'] as const).map((ang) => (
-                    <label key={ang} className="space-y-1 block">
-                      <span className="text-[11px] font-mono text-slate-500">
-                        {ang === 'alpha' ? 'α' : ang === 'beta' ? 'β' : 'γ'} (°)
-                      </span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="30"
-                        max="150"
-                        value={draft.lattice[ang]}
-                        onChange={(e) => updateLattice(ang, Math.max(30, Math.min(150, parseFloat(e.target.value) || 90)))}
-                        className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums outline-none focus:border-cyan-500"
-                      />
-                    </label>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 font-mono text-xs">
-                  <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-500">Cell Volume V</span>
-                    <span className="font-bold tabular-nums">{cellVolume.toFixed(2)} Å³</span>
-                  </div>
-                  <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-500">Calc. Density ρ</span>
-                    <button
-                      type="button"
-                      onClick={() => setDraft((p) => ({ ...p, density: Number(calcDensity.toFixed(3)) }))}
-                      className="font-bold tabular-nums text-cyan-600 dark:text-cyan-400 hover:underline"
-                      title="Click to copy calculated theoretical density to density field"
-                    >
-                      {calcDensity.toFixed(3)} g/cm³
-                    </button>
-                  </div>
-                  <label className="px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Z / SG #</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="1"
-                        max="64"
-                        value={draft.zValue}
-                        onChange={(e) => setDraft({ ...draft, zValue: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                        className="w-12 px-1.5 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-right tabular-nums"
-                      />
-                      <span className="text-slate-400">/</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="230"
-                        value={draft.spaceGroupNumber}
-                        onChange={(e) =>
-                          setDraft({ ...draft, spaceGroupNumber: Math.max(1, Math.min(230, parseInt(e.target.value, 10) || 1)) })
-                        }
-                        className="w-14 px-1.5 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-right tabular-nums"
-                      />
-                    </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Identity, Symmetry & Unit-Cell Controls */}
+              <div className="lg:col-span-8 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Material Name</span>
+                    <input
+                      type="text"
+                      value={draft.name}
+                      onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                      placeholder="e.g. Custom Doped Perovskite"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-cyan-500"
+                    />
+                  </label>
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Chemical Formula</span>
+                    <input
+                      type="text"
+                      value={draft.formula}
+                      onChange={(e) => setDraft({ ...draft, formula: e.target.value })}
+                      placeholder="e.g. La0.8Sr0.2MnO3"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-mono outline-none focus:border-cyan-500"
+                    />
                   </label>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Crystal System</span>
+                    <select
+                      value={draft.crystalSystem}
+                      onChange={(e) => handleSystemChange(e.target.value as CustomCrystalSystem)}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
+                    >
+                      {CRYSTAL_SYSTEMS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Bravais Centering</span>
+                    <select
+                      value={draft.centering}
+                      onChange={(e) => setDraft({ ...draft, centering: e.target.value as CustomCentering })}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono outline-none focus:border-cyan-500"
+                    >
+                      {CENTERINGS.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Space Group</span>
+                    <input
+                      type="text"
+                      value={draft.spaceGroup}
+                      onChange={(e) => setDraft({ ...draft, spaceGroup: e.target.value })}
+                      placeholder="Fm-3m"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono outline-none focus:border-cyan-500"
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Category</span>
+                    <select
+                      value={draft.category}
+                      onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Unit Cell Parameters (Å &amp; Degrees)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRegeneratePeaks}
+                      className="px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-cyan-500/20 cursor-pointer"
+                    >
+                      <RefreshCw size={12} /> Auto-Generate Bragg Peaks
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                    {(['a', 'b', 'c'] as const).map((axis) => (
+                      <label key={axis} className="space-y-1 block">
+                        <span className="text-[11px] font-mono text-slate-500">{axis} (Å)</span>
+                        <input
+                          type="number"
+                          step="0.001"
+                          min="1"
+                          max="50"
+                          value={draft.lattice[axis]}
+                          onChange={(e) => updateLattice(axis, Math.max(0.5, parseFloat(e.target.value) || 1))}
+                          className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums outline-none focus:border-cyan-500"
+                        />
+                      </label>
+                    ))}
+                    {(['alpha', 'beta', 'gamma'] as const).map((ang) => (
+                      <label key={ang} className="space-y-1 block">
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {ang === 'alpha' ? 'α' : ang === 'beta' ? 'β' : 'γ'} (°)
+                        </span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="30"
+                          max="150"
+                          value={draft.lattice[ang]}
+                          onChange={(e) => updateLattice(ang, Math.max(30, Math.min(150, parseFloat(e.target.value) || 90)))}
+                          className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums outline-none focus:border-cyan-500"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 font-mono text-xs">
+                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                      <span className="text-slate-500">Volume V</span>
+                      <span className="font-bold tabular-nums">{cellVolume.toFixed(2)} Å³</span>
+                    </div>
+                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                      <span className="text-slate-500">Calc. ρ</span>
+                      <button
+                        type="button"
+                        onClick={() => setDraft((p) => ({ ...p, density: Number(calcDensity.toFixed(3)) }))}
+                        className="font-bold tabular-nums text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        title="Click to copy calculated theoretical density to density field"
+                      >
+                        {calcDensity.toFixed(3)} g/cm³
+                      </button>
+                    </div>
+                    <label className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <span className="text-slate-500">Z / SG#</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="1"
+                          max="64"
+                          value={draft.zValue}
+                          onChange={(e) => setDraft({ ...draft, zValue: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                          className="w-10 px-1 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-right tabular-nums"
+                        />
+                        <span className="text-slate-400">/</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="230"
+                          value={draft.spaceGroupNumber}
+                          onChange={(e) =>
+                            setDraft({ ...draft, spaceGroupNumber: Math.max(1, Math.min(230, parseInt(e.target.value, 10) || 1)) })
+                          }
+                          className="w-12 px-1 py-0.5 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-right tabular-nums"
+                        />
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <label className="space-y-1.5 block">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Notes / Synthesis Description</span>
+                  <textarea
+                    value={draft.description}
+                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                    rows={2}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
+                  />
+                </label>
               </div>
 
-              <label className="space-y-1.5 block">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Notes / Synthesis Description</span>
-                <textarea
-                  value={draft.description}
-                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                  rows={2}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs outline-none focus:border-cyan-500"
-                />
-              </label>
+              {/* Right Column: Live Interactive 3D Crystallographic Graphics Card */}
+              <div className="lg:col-span-4 rounded-xl bg-[#070B14] border border-slate-800 p-4 text-slate-100 space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">Live Unit-Cell Projection</span>
+                  <span className="font-mono text-[10px] text-slate-400">Drag to rotate</span>
+                </div>
+
+                <div className="flex items-center justify-center rounded-lg bg-[#050810] border border-slate-800/80 py-2">
+                  <UnitCellProjectionGraphic
+                    material={draft}
+                    size={184}
+                    interactive
+                    yawDeg={cellYaw}
+                    pitchDeg={cellPitch}
+                    onRotateChange={(y, p) => {
+                      setCellYaw(y);
+                      setCellPitch(p);
+                    }}
+                    millerPlane={
+                      previewPlaneIdx >= 0 && draft.peaks[previewPlaneIdx]
+                        ? {
+                            h: draft.peaks[previewPlaneIdx].h,
+                            k: draft.peaks[previewPlaneIdx].k,
+                            l: draft.peaks[previewPlaneIdx].l,
+                          }
+                        : null
+                    }
+                  />
+                </div>
+
+                {/* Orientation Preset Buttons */}
+                <div className="flex items-center justify-between gap-1">
+                  {[
+                    { label: 'Iso', yaw: 34, pitch: 22 },
+                    { label: '[100]', yaw: 90, pitch: 0 },
+                    { label: '[010]', yaw: 0, pitch: 0 },
+                    { label: '[001]', yaw: 0, pitch: 89 },
+                    { label: '[111]', yaw: 45, pitch: 35 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setCellYaw(preset.yaw);
+                        setCellPitch(preset.pitch);
+                      }}
+                      className="flex-1 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-cyan-500/60 text-[10px] font-mono text-slate-300 hover:text-cyan-300 transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Miller (hkl) Plane Slice Selector */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="text-slate-400">Bragg Plane Slice</span>
+                    <span className="text-amber-400">
+                      {previewPlaneIdx >= 0 && draft.peaks[previewPlaneIdx]
+                        ? `(${draft.peaks[previewPlaneIdx].h} ${draft.peaks[previewPlaneIdx].k} ${draft.peaks[previewPlaneIdx].l})`
+                        : 'Hidden'}
+                    </span>
+                  </div>
+                  <select
+                    aria-label="Preview Miller plane slice"
+                    value={previewPlaneIdx}
+                    onChange={(e) => setPreviewPlaneIdx(parseInt(e.target.value, 10))}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono text-slate-200 outline-none focus:border-cyan-500"
+                  >
+                    <option value={-1}>None (Lattice Only)</option>
+                    {draft.peaks.slice(0, 8).map((pk, idx) => (
+                      <option key={idx} value={idx}>
+                        ({pk.h} {pk.k} {pk.l}) — 2θ = {pk.twoTheta.toFixed(2)}°
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Legend & Aspect Ratio Readout */}
+                <div className="pt-2 border-t border-slate-800 grid grid-cols-2 gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+                  <div>
+                    c / a ratio: <span className="text-slate-200">{(draft.lattice.c / Math.max(0.1, draft.lattice.a)).toFixed(3)}</span>
+                  </div>
+                  <div className="text-right">
+                    Centering: <span className="text-cyan-400">{draft.centering}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -859,31 +960,12 @@ export const CustomMaterialStudioModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Live SVG Spectrum Preview */}
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1">
-                  <span>SYNTHETIC POWDER DIFFRACTION PREVIEW ({draft.formula})</span>
-                  <span>10° – 120° 2θ</span>
-                </div>
-                <svg viewBox="0 0 480 96" className="w-full h-24">
-                  <line x1="20" y1="80" x2="465" y2="80" stroke="#334155" strokeWidth="1" />
-                  {draft.peaks.map((pk, idx) => {
-                    const x = 20 + ((Math.max(10, Math.min(120, pk.twoTheta)) - 10) / 110) * 445;
-                    const hPx = Math.max(6, (pk.intensity / 100) * 62);
-                    return (
-                      <g key={idx}>
-                        <line x1={x} y1="80" x2={x} y2={80 - hPx} stroke="#22d3ee" strokeWidth="2.2" />
-                        <text x={x} y={Math.max(10, 76 - hPx)} fontSize="7" fontFamily="monospace" fill="#94a3b8" textAnchor="middle">
-                          ({pk.h}{pk.k}{pk.l})
-                        </text>
-                      </g>
-                    );
-                  })}
-                  <text x="20" y="92" fontSize="8" fontFamily="monospace" fill="#64748b">10°</text>
-                  <text x="242" y="92" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="middle">65°</text>
-                  <text x="465" y="92" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="end">120° 2θ</text>
-                </svg>
-              </div>
+              {/* Live Interactive Continuous Pseudo-Voigt Spectrum Preview */}
+              <InteractiveDiffractogramViewport
+                material={draft}
+                selectedPeakIdx={selectedPeakIdx}
+                onSelectPeak={(idx) => setSelectedPeakIdx(idx)}
+              />
 
               {rawPeakMode ? (
                 <div className="space-y-2">
@@ -950,7 +1032,15 @@ export const CustomMaterialStudioModal: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-slate-200 dark:divide-slate-800 tabular-nums">
                         {draft.peaks.map((pk, idx) => (
-                          <tr key={idx}>
+                          <tr
+                            key={idx}
+                            onClick={() => setSelectedPeakIdx(idx)}
+                            className={`cursor-pointer transition-colors ${
+                              selectedPeakIdx === idx
+                                ? 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                            }`}
+                          >
                             <td className="py-1.5 px-3">{pk.twoTheta.toFixed(3)}</td>
                             <td className="py-1.5 px-3">{pk.intensity.toFixed(1)}</td>
                             <td className="py-1.5 px-3">{pk.fwhm.toFixed(3)}</td>

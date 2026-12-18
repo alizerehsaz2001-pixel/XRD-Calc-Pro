@@ -6,7 +6,6 @@ import {
   BookOpen,
   CheckCircle2,
   LifeBuoy,
-  MessageSquare,
   RotateCcw,
   Search,
   Send,
@@ -18,6 +17,7 @@ import {
   Topic,
 } from './protocolData';
 import { ProtocolHeader, StatusIndicator } from './ProtocolShared';
+import { DiagnosticArtifactSignatureSVG, XrdWorkflowPipelineSVG } from './GuideVisualGraphics';
 
 export const SystemManualSection: React.FC<{ onJumpTopic: (t: Topic) => void }> = ({
   onJumpTopic,
@@ -59,13 +59,15 @@ export const SystemManualSection: React.FC<{ onJumpTopic: (t: Topic) => void }> 
         }
       />
 
+      <XrdWorkflowPipelineSVG />
+
       <div className="flex flex-wrap gap-1.5">
         {(['All', 'Fundamentals', 'Size & Strain', 'Advanced Sim', 'Intelligence'] as const).map((g) => (
           <button
             key={g}
             type="button"
             onClick={() => setGroupFilter(g)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
               groupFilter === g
                 ? 'bg-slate-900 dark:bg-indigo-600 text-white border-transparent'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-400'
@@ -80,8 +82,9 @@ export const SystemManualSection: React.FC<{ onJumpTopic: (t: Topic) => void }> 
         {filtered.map((sec) => (
           <div
             key={sec.id}
-            className="p-5 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4"
+            className="p-5 bg-slate-50 dark:bg-[#050914] rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4 relative overflow-hidden"
           >
+            <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/45 dark:via-cyan-400/45 to-transparent pointer-events-none" />
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
@@ -161,29 +164,30 @@ export const DiagnosticHelpdeskSection: React.FC = () => {
         {items.map((item, idx) => (
           <div
             key={idx}
-            className="bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
+            className="bg-slate-50 dark:bg-[#050914] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 relative overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="px-2.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-[10px] font-mono font-bold uppercase text-rose-700 dark:text-rose-400">
-                {item.category}
-              </span>
-              <div className="flex flex-wrap gap-1">
-                {item.tags.slice(0, 4).map((t) => (
-                  <span
-                    key={t}
-                    className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[10px] text-slate-500"
-                  >
-                    #{t}
+            <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-rose-400/45 to-transparent pointer-events-none" />
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                  <span className="font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    {item.category}
                   </span>
-                ))}
-              </div>
-            </div>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {item.tags.slice(0, 4).join(' / ')}
+                  </span>
+                </div>
 
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-start gap-2">
-              <LifeBuoy size={16} className="text-rose-500 shrink-0 mt-0.5" />
-              <span>{item.q}</span>
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{item.a}</p>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-start gap-2">
+                  <LifeBuoy size={16} className="text-rose-500 shrink-0 mt-0.5" />
+                  <span>{item.q}</span>
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{item.a}</p>
+              </div>
+
+              <DiagnosticArtifactSignatureSVG category={item.category} />
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
               <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -285,13 +289,23 @@ export const PhysicsAdvisorSection: React.FC = () => {
         ))}
       </div>
 
-      <div className="bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 min-h-[260px] max-h-[460px] overflow-y-auto">
+      <div className="bg-slate-50 dark:bg-[#050914] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 min-h-[260px] max-h-[460px] overflow-y-auto relative">
         {history.length === 0 ? (
-          <div className="h-52 flex flex-col items-center justify-center text-center text-slate-500 space-y-2">
-            <MessageSquare className="w-7 h-7 text-cyan-500" />
-            <p className="text-xs font-mono">
-              Select a diagnostic preset above or submit a technical diffraction query below.
-            </p>
+          <div className="h-52 flex flex-col items-center justify-center text-center text-slate-500 space-y-3">
+            <svg viewBox="0 0 64 64" className="w-14 h-14" fill="none">
+              <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" stroke="#06b6d4" strokeWidth="1.4" fill="#06b6d4" fillOpacity="0.08" />
+              <polyline points="10,19 32,32 54,19" stroke="#38bdf8" strokeWidth="1.1" opacity="0.7" />
+              <line x1="32" y1="32" x2="32" y2="58" stroke="#38bdf8" strokeWidth="1.1" opacity="0.7" />
+              <polygon points="32,27 37,32 32,37 27,32" fill="#facc15" />
+            </svg>
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Diffraction Knowledge Console Ready
+              </p>
+              <p className="text-xs font-mono text-slate-500 max-w-md">
+                Select a diagnostic preset above or submit a technical diffraction query below.
+              </p>
+            </div>
           </div>
         ) : (
           history.map((turn, i) => (

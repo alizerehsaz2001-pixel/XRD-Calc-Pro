@@ -12,6 +12,18 @@ import {
   solveWeightedLinearRegressionStable,
   voigtH,
 } from './mathPrecisionCore';
+import {
+  extractExperimentalPeaks,
+  projectToStandardGrid,
+  runDeterministic1DCNN,
+  warpedCosineSimilarity,
+  estimateJointZeroShiftAndStrain,
+  matchPeaksBipartite,
+  refineMixtureWeightsNNLS,
+  calibrateNeuralConfidence,
+  ExtractedBraggPeak,
+  NeuralKernelConfig,
+} from './phaseIdNeuralCore';
 
 // --- Signal Processing (Savitzky-Golay) ---
 
@@ -5498,6 +5510,52 @@ export const computeFourierFromBraggProfile = (params: {
   };
 };
 
+export interface UngarContrastResult {
+  H2: number;
+  anisotropyAi: number;
+  C_h00: number;
+  q_param: number;
+  C_hkl: number;
+}
+
+/**
+ * Ungár–Tichy (1999) cubic dislocation contrast factor:
+ *   C_hkl = C_h00 * (1 - q * H^2),  H^2 = (h^2 k^2 + h^2 l^2 + k^2 l^2) / (h^2 + k^2 + l^2)^2
+ * Parameterized from Zener elastic anisotropy A_i = 2 C_44 / (C_11 - C_12) and edge fraction f_edge in [0, 1].
+ */
+export const computeUngarContrastFactor = (params: {
+  h: number;
+  k: number;
+  l: number;
+  c11GPa: number;
+  c12GPa: number;
+  c44GPa: number;
+  edgeFraction?: number; // 0 = pure screw, 0.5 = 50/50 mixed, 1 = pure edge
+}): UngarContrastResult => {
+  const { h, k, l, c11GPa, c12GPa, c44GPa, edgeFraction = 0.5 } = params;
+  const h2 = h * h;
+  const k2 = k * k;
+  const l2 = l * l;
+  const sumSq = Math.max(1, h2 + k2 + l2);
+  const H2 = (h2 * k2 + h2 * l2 + k2 * l2) / (sumSq * sumSq);
+
+  const denom = Math.max(1, c11GPa - c12GPa);
+  const Ai = Math.max(0.25, Math.min(8.0, (2 * c44GPa) / denom));
+  const fEdge = Math.max(0, Math.min(1, edgeFraction));
+
+  // Ungar-Dragomir-Revesz-Borbely (1999) empirical polynomials for FCC/BCC <110>{111} / <111>{110}
+  const cEdge = 0.205 + 0.145 * Math.pow(Ai, 0.55) / (1 + 0.35 * Math.pow(Ai, 0.55));
+  const cScrew = 0.165 + 0.175 * Math.pow(Ai, 0.62) / (1 + 0.42 * Math.pow(Ai, 0.62));
+  const C_h00 = fEdge * cEdge + (1 - fEdge) * cScrew;
+
+  const qEdge = 1.65 * (1 - Math.exp(-0.55 * (Ai - 0.35)));
+  const qScrew = 2.45 * (1 - Math.exp(-0.62 * (Ai - 0.30)));
+  const q_param = Math.max(-0.5, Math.min(2.6, fEdge * qEdge + (1 - fEdge) * qScrew));
+
+  const C_hkl = Math.max(0.04, Math.min(0.65, C_h00 * (1 - q_param * H2)));
+  return { H2, anisotropyAi: Ai, C_h00, q_param, C_hkl };
+};
+
 export const calculateWarrenAverbach = (
   d1: number,
   d2: number,
@@ -5522,7 +5580,8 @@ export const calculateWarrenAverbach = (
     williamsonHallStrain?: number;
   },
   materialDensityGcm3: number = 8.0,
-  wavelengthAngstrom: number = 1.5406
+  wavelengthAngstrom: number = 1.5406,
+  useWeightedRegression: boolean = true
 ): WAResult => {
   if (!points || points.length === 0) {
     return { sizeDistribution: [], strainDistribution: [] };
@@ -5654,8 +5713,10 @@ export const calculateWarrenAverbach = (
       negativeStrainCount++;
     }
 
-    // Linear regression of ln(A(L, s)) vs s^2 = 1/d^2 (where d is in Angstroms, s^2 in Angstrom^-2)
-    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+    // Weighted or Ordinary Least Squares regression of ln(A(L, s)) vs s^2 = 1/d^2
+    // Error propagation: Var(ln A) ~ sigma_A^2 / A^2 => optimal weight w_k = A_k^2 when mCount >= 3
+    let sumW = 0, sumWX = 0, sumWY = 0, sumWXY = 0, sumWX2 = 0;
+    const weights: number[] = [];
     const regPoints: {
       s: number;
       s2: number;
@@ -5670,10 +5731,15 @@ export const calculateWarrenAverbach = (
       const s = sList[k];   // 1 / d_k (Angstrom^-1)
       const x = s2List[k];  // 1 / d_k^2 (Angstrom^-2)
       const y = Math.log(correctedAVals[k]);
-      sumX += x;
-      sumY += y;
-      sumXY += x * y;
-      sumX2 += x * x;
+      const w = useWeightedRegression && mCount >= 3
+        ? Math.max(1e-4, correctedAVals[k] * correctedAVals[k])
+        : 1.0;
+      weights.push(w);
+      sumW += w;
+      sumWX += w * x;
+      sumWY += w * y;
+      sumWXY += w * x * y;
+      sumWX2 += w * x * x;
       regPoints.push({
         s,
         s2: x,
@@ -5685,9 +5751,9 @@ export const calculateWarrenAverbach = (
     }
 
     const nReg = mCount;
-    const meanX = sumX / nReg;
-    const meanY = sumY / nReg;
-    const sxx = sumX2 - nReg * meanX * meanX;
+    const meanX = sumWX / Math.max(1e-12, sumW);
+    const meanY = sumWY / Math.max(1e-12, sumW);
+    const sxx = sumWX2 - sumW * meanX * meanX;
     let slope = 0;
     let intercept = meanY;
     let r2 = 1.0;
@@ -5695,7 +5761,7 @@ export const calculateWarrenAverbach = (
     let interceptStdError: number | undefined = undefined;
 
     if (Math.abs(sxx) > 1e-12) {
-      slope = (sumXY - nReg * meanX * meanY) / sxx;
+      slope = (sumWXY - sumW * meanX * meanY) / sxx;
       intercept = meanY - slope * meanX;
 
       let ssTot = 0, ssRes = 0;
@@ -5703,15 +5769,16 @@ export const calculateWarrenAverbach = (
         const yPred = intercept + slope * s2List[k];
         regPoints[k].fittedLnA = yPred;
         const yObs = Math.log(correctedAVals[k]);
-        ssTot += Math.pow(yObs - meanY, 2);
-        ssRes += Math.pow(yObs - yPred, 2);
+        const wk = weights[k];
+        ssTot += wk * Math.pow(yObs - meanY, 2);
+        ssRes += wk * Math.pow(yObs - yPred, 2);
       }
       r2 = ssTot > 1e-12 ? Math.max(0, 1 - ssRes / ssTot) : 1.0;
 
       if (nReg >= 3) {
         const sRes2 = ssRes / (nReg - 2);
         slopeStdError = Math.sqrt(Math.max(0, sRes2 / sxx));
-        interceptStdError = Math.sqrt(Math.max(0, sRes2 * (1 / nReg + (meanX * meanX) / sxx)));
+        interceptStdError = Math.sqrt(Math.max(0, sRes2 * (1 / sumW + (meanX * meanX) / sxx)));
       }
     } else {
       for (let k = 0; k < mCount; k++) {
@@ -6039,39 +6106,48 @@ export const calculateWarrenAverbach = (
   const maxPv = Math.max(...finalSizeDist.map(d => d.Pv_L), 1e-6);
   const maxPn = Math.max(...finalSizeDist.map(d => d.Pn_L || 0), 1e-6);
 
-  let sumPv = 0;
-  let sumPvLnL = 0;
-  let runningCum = 0;
+  // Compute exact non-uniform trapezoidal integration weights dL_i for every grid point
+  const trapWeights: number[] = finalSizeDist.map((pt, i, arr) => {
+    if (arr.length === 1) return 1.0;
+    if (i === 0) return Math.max(0.1, 0.5 * (arr[1].L_nm - pt.L_nm) + 0.5 * pt.L_nm);
+    if (i === arr.length - 1) return Math.max(0.1, 0.5 * (pt.L_nm - arr[i - 1].L_nm));
+    return Math.max(0.1, 0.5 * (arr[i + 1].L_nm - arr[i - 1].L_nm));
+  });
 
-  finalSizeDist.forEach(d => {
+  let sumPvInt = 0;
+  let sumPvLnLInt = 0;
+
+  finalSizeDist.forEach((d, idx) => {
     d.Pv_L = d.Pv_L / maxPv;
     if (d.Pn_L !== undefined) {
       d.Pn_L = d.Pn_L / maxPn;
     }
+    const wL = trapWeights[idx];
     if (d.Pv_L > 0 && d.L_nm > 0) {
-      sumPv += d.Pv_L;
-      sumPvLnL += d.Pv_L * Math.log(d.L_nm);
+      sumPvInt += d.Pv_L * wL;
+      sumPvLnLInt += d.Pv_L * Math.log(d.L_nm) * wL;
     }
   });
 
-  const totalPvSum = sumPv > 0 ? sumPv : 1;
-  finalSizeDist.forEach(d => {
-    runningCum += d.Pv_L;
-    d.cumulative_Pv = Math.min(1.0, runningCum / totalPvSum);
+  const totalPvInt = sumPvInt > 0 ? sumPvInt : 1;
+  let runningCumInt = 0;
+  finalSizeDist.forEach((d, idx) => {
+    runningCumInt += d.Pv_L * trapWeights[idx];
+    d.cumulative_Pv = Math.min(1.0, runningCumInt / totalPvInt);
   });
 
-  // Log-normal distribution fit: mu and sigma
+  // Log-normal distribution fit using exact trapezoidal quadrature on non-uniform L grid
   let logNormalMedianNm = areaWeightedColumnLengthNm * 0.85;
   let logNormalSigma = 0.42;
-  if (sumPv > 0) {
-    const mu = sumPvLnL / sumPv;
-    let sumVar = 0;
-    finalSizeDist.forEach(d => {
+  if (sumPvInt > 0) {
+    const mu = sumPvLnLInt / sumPvInt;
+    let sumVarInt = 0;
+    finalSizeDist.forEach((d, idx) => {
       if (d.Pv_L > 0 && d.L_nm > 0) {
-        sumVar += d.Pv_L * Math.pow(Math.log(d.L_nm) - mu, 2);
+        sumVarInt += d.Pv_L * Math.pow(Math.log(d.L_nm) - mu, 2) * trapWeights[idx];
       }
     });
-    const sigma = Math.max(0.18, Math.min(1.1, Math.sqrt(sumVar / sumPv)));
+    const sigma = Math.max(0.16, Math.min(1.15, Math.sqrt(sumVarInt / sumPvInt)));
     logNormalMedianNm = Math.exp(mu);
     logNormalSigma = sigma;
 
@@ -6112,25 +6188,51 @@ export const calculateWarrenAverbach = (
   const volumeWeightedColumnLengthNm = Math.min(1000, Math.max(minPhysicalDv, rawDv));
   const polydispersityIndex = volumeWeightedColumnLengthNm / Math.max(0.1, areaWeightedColumnLengthNm);
 
-  let sumPn = 0;
-  let sumPnL = 0;
-  finalSizeDist.forEach(pt => {
+  let sumPnInt = 0;
+  let sumPnLInt = 0;
+  finalSizeDist.forEach((pt, idx) => {
     if (pt.Pn_L && pt.Pn_L > 0) {
-      sumPn += pt.Pn_L;
-      sumPnL += pt.Pn_L * pt.L_nm;
+      const wL = trapWeights[idx];
+      sumPnInt += pt.Pn_L * wL;
+      sumPnLInt += pt.Pn_L * pt.L_nm * wL;
     }
   });
-  const rawDn = sumPn > 0 ? (sumPnL / sumPn) : (areaWeightedColumnLengthNm * 0.72);
-  const numberWeightedColumnLengthNm = Math.min(areaWeightedColumnLengthNm * 0.95, Math.max(1.0, rawDn));
+  const rawDn = sumPnInt > 0 ? (sumPnLInt / sumPnInt) : (areaWeightedColumnLengthNm * 0.72);
+  const numberWeightedColumnLengthNm = Math.min(areaWeightedColumnLengthNm * 0.96, Math.max(1.0, rawDn));
 
   let peakPv = 0;
+  let peakPvIdx = 0;
   let crystalliteSizeDistributionModeNm = areaWeightedColumnLengthNm;
-  for (const pt of finalSizeDist) {
-    if (pt.Pv_L > peakPv) {
-      peakPv = pt.Pv_L;
-      crystalliteSizeDistributionModeNm = pt.L_nm;
+  for (let i = 0; i < finalSizeDist.length; i++) {
+    if (finalSizeDist[i].Pv_L > peakPv) {
+      peakPv = finalSizeDist[i].Pv_L;
+      peakPvIdx = i;
+      crystalliteSizeDistributionModeNm = finalSizeDist[i].L_nm;
     }
   }
+
+  // Exact empirical FWHM of normalized P_V(L) via linear interpolation at 0.5 crossings
+  let leftHalfL = finalSizeDist[0]?.L_nm || 1;
+  for (let i = peakPvIdx; i > 0; i--) {
+    const y1 = finalSizeDist[i].Pv_L;
+    const y0 = finalSizeDist[i - 1].Pv_L;
+    if (y0 <= 0.5 && y1 >= 0.5 && Math.abs(y1 - y0) > 1e-6) {
+      const frac = (0.5 - y0) / (y1 - y0);
+      leftHalfL = finalSizeDist[i - 1].L_nm + frac * (finalSizeDist[i].L_nm - finalSizeDist[i - 1].L_nm);
+      break;
+    }
+  }
+  let rightHalfL = finalSizeDist[finalSizeDist.length - 1]?.L_nm || areaWeightedColumnLengthNm * 1.5;
+  for (let i = peakPvIdx; i < finalSizeDist.length - 1; i++) {
+    const y0 = finalSizeDist[i].Pv_L;
+    const y1 = finalSizeDist[i + 1].Pv_L;
+    if (y0 >= 0.5 && y1 <= 0.5 && Math.abs(y0 - y1) > 1e-6) {
+      const frac = (y0 - 0.5) / (y0 - y1);
+      rightHalfL = finalSizeDist[i].L_nm + frac * (finalSizeDist[i + 1].L_nm - finalSizeDist[i].L_nm);
+      break;
+    }
+  }
+  const crystalliteSizeDistributionFWHMNm = Math.max(1.0, rightHalfL - leftHalfL);
 
   // Characteristic RMS microstrain at L = 5 nm and L = <D>_A / 2
   const ptAt5nm = strainDist.reduce((best, curr) =>
@@ -6144,66 +6246,114 @@ export const calculateWarrenAverbach = (
   , strainDist[0]);
   const rmsStrainAtHalfDa = ptAtHalfDa ? ptAtHalfDa.rms_strain : rmsStrainAt5nm;
 
-  // --- Krivoglaz-Wilkens Dislocation Modeling from <e^2>_L vs ln(1/L) & exact f*(L/R_e) ---
-  let sumLnInvL = 0, sumE2 = 0, sumLnInvLE2 = 0, sumLnInvL2 = 0;
-  let countWilkens = 0;
+  // --- Exact Nonlinear Krivoglaz-Wilkens Dislocation Fit against exact f*(L / R_e*) ---
+  // Model: <e^2(L)> = [rho * C_hkl * b^2 / (4*pi)] * f*(L / R_e*)
+  // Profile likelihood: for any R_e*, optimal prefactor K(R_e*) = sum(e2_i * f_i) / sum(f_i^2)
   const b_m = burgersVectorNm * 1e-9;
   const C_contrast = contrastFactorC > 0 ? contrastFactorC : 0.285;
+  const wilkensPts = strainDist.filter(st => st.L_nm > 0 && ((st.ms_strain || 0) > 1e-12 || st.rms_strain > 1e-6));
 
-  for (const st of strainDist) {
-    if (st.L_nm > 0 && st.L_nm <= Math.min(30, cutoffRadiusValue) && (st.ms_strain || st.rms_strain > 0)) {
+  // Also compute classical small-L linear ln(1/L) asymptotic regression for diagnostic plot
+  let sumLnInvL = 0, sumE2 = 0, sumLnInvLE2 = 0, sumLnInvL2 = 0;
+  let countWilkensLin = 0;
+  for (const st of wilkensPts) {
+    if (st.L_nm <= Math.min(30, cutoffRadiusValue)) {
       const valE2 = st.ms_strain || (st.rms_strain * st.rms_strain);
       const x = Math.log(1 / st.L_nm);
       sumLnInvL += x;
       sumE2 += valE2;
       sumLnInvLE2 += x * valE2;
       sumLnInvL2 += x * x;
-      countWilkens++;
+      countWilkensLin++;
+    }
+  }
+
+  let wilkensSlope = 0;
+  let wilkensIntercept = 0;
+  if (countWilkensLin >= 2) {
+    const meanXW = sumLnInvL / countWilkensLin;
+    const meanE2Lin = sumE2 / countWilkensLin;
+    const sxxW = sumLnInvL2 - countWilkensLin * meanXW * meanXW;
+    if (Math.abs(sxxW) > 1e-12) {
+      wilkensSlope = Math.max(0, (sumLnInvLE2 - countWilkensLin * meanXW * meanE2Lin) / sxxW);
+      wilkensIntercept = meanE2Lin - wilkensSlope * meanXW;
     }
   }
 
   let dislocationDensityM2 = 1.2e14;
   let dislocationDensityError10_14: number | undefined = undefined;
   let wilkensCutoffRadiusNm = cutoffRadiusValue;
-  let wilkensSlope = 0;
-  let wilkensIntercept = 0;
   let wilkensR2 = 0.98;
+  let bestPrefactor = 0;
 
-  if (countWilkens >= 2) {
-    const meanXW = sumLnInvL / countWilkens;
-    const meanE2 = sumE2 / countWilkens;
-    const sxxW = sumLnInvL2 - countWilkens * meanXW * meanXW;
-    if (Math.abs(sxxW) > 1e-12) {
-      const slopeW = Math.max(0, (sumLnInvLE2 - countWilkens * meanXW * meanE2) / sxxW);
-      const interceptW = meanE2 - slopeW * meanXW;
-      wilkensSlope = slopeW;
-      wilkensIntercept = interceptW;
+  if (wilkensPts.length >= 2 && b_m > 0) {
+    const e2Vals = wilkensPts.map(st => st.ms_strain || (st.rms_strain * st.rms_strain));
+    const meanE2All = e2Vals.reduce((a, b) => a + b, 0) / e2Vals.length;
+    const ssTotAll = e2Vals.reduce((acc, v) => acc + Math.pow(v - meanE2All, 2), 0);
 
-      let ssTotW = 0, ssResW = 0;
-      for (const st of strainDist) {
-        if (st.L_nm > 0 && st.L_nm <= Math.min(30, cutoffRadiusValue) && (st.ms_strain || st.rms_strain > 0)) {
-          const valE2 = st.ms_strain || (st.rms_strain * st.rms_strain);
-          const x = Math.log(1 / st.L_nm);
-          const pred = interceptW + slopeW * x;
-          ssTotW += Math.pow(valE2 - meanE2, 2);
-          ssResW += Math.pow(valE2 - pred, 2);
-        }
+    const evalRe = (reNm: number) => {
+      let sumEf = 0;
+      let sumFf = 0;
+      for (let i = 0; i < wilkensPts.length; i++) {
+        const fVal = wilkensFunctionF(wilkensPts[i].L_nm / reNm);
+        sumEf += e2Vals[i] * fVal;
+        sumFf += fVal * fVal;
       }
-      wilkensR2 = ssTotW > 1e-18 ? Math.max(0, 1 - ssResW / ssTotW) : 0.99;
-
-      if (slopeW > 1e-12 && b_m > 0) {
-        dislocationDensityM2 = (4 * Math.PI * slopeW) / (C_contrast * b_m * b_m);
-        if (countWilkens >= 3) {
-          const sResW2 = ssResW / (countWilkens - 2);
-          const seSlopeW = Math.sqrt(Math.max(0, sResW2 / sxxW));
-          const seRhoM2 = (4 * Math.PI * seSlopeW) / (C_contrast * b_m * b_m);
-          dislocationDensityError10_14 = seRhoM2 / 1e14;
-        }
-        const lnReNm = interceptW / slopeW;
-        if (Number.isFinite(lnReNm) && lnReNm > 0.5 && lnReNm < 6.5) {
-          wilkensCutoffRadiusNm = Math.min(250, Math.max(5, Math.exp(lnReNm)));
-        }
+      const K = sumFf > 1e-18 ? Math.max(0, sumEf / sumFf) : 0;
+      let sse = 0;
+      for (let i = 0; i < wilkensPts.length; i++) {
+        const fVal = wilkensFunctionF(wilkensPts[i].L_nm / reNm);
+        const diff = e2Vals[i] - K * fVal;
+        sse += diff * diff;
       }
+      return { K, sse, sumFf };
+    };
+
+    // Log-spaced global sweep over R_e* in [4, 240] nm followed by golden-section polish
+    let bestRe = Math.max(4, Math.min(240, cutoffRadiusValue));
+    let bestEval = evalRe(bestRe);
+    const gridN = 64;
+    const lnMin = Math.log(4);
+    const lnMax = Math.log(240);
+    for (let g = 0; g <= gridN; g++) {
+      const candRe = Math.exp(lnMin + (g / gridN) * (lnMax - lnMin));
+      const res = evalRe(candRe);
+      if (res.sse < bestEval.sse) {
+        bestEval = res;
+        bestRe = candRe;
+      }
+    }
+
+    // Golden-section local refinement around bestRe
+    let lo = Math.max(3.5, bestRe * 0.78);
+    let hi = Math.min(250, bestRe * 1.28);
+    const phi = (Math.sqrt(5) - 1) / 2;
+    for (let iter = 0; iter < 18; iter++) {
+      const m1 = hi - phi * (hi - lo);
+      const m2 = lo + phi * (hi - lo);
+      if (evalRe(m1).sse < evalRe(m2).sse) {
+        hi = m2;
+      } else {
+        lo = m1;
+      }
+    }
+    const refinedRe = 0.5 * (lo + hi);
+    const refinedEval = evalRe(refinedRe);
+    if (refinedEval.sse <= bestEval.sse) {
+      bestRe = refinedRe;
+      bestEval = refinedEval;
+    }
+
+    wilkensCutoffRadiusNm = bestRe;
+    bestPrefactor = bestEval.K;
+    dislocationDensityM2 = (4 * Math.PI * bestPrefactor) / (C_contrast * b_m * b_m);
+    wilkensR2 = ssTotAll > 1e-18 ? Math.max(0, 1 - bestEval.sse / ssTotAll) : 0.99;
+
+    if (wilkensPts.length >= 3 && bestEval.sumFf > 1e-18) {
+      const s2Res = bestEval.sse / Math.max(1, wilkensPts.length - 2);
+      const seK = Math.sqrt(Math.max(0, s2Res / bestEval.sumFf));
+      const seRho = (4 * Math.PI * seK) / (C_contrast * b_m * b_m);
+      dislocationDensityError10_14 = seRho / 1e14;
     }
   }
 
@@ -6211,17 +6361,16 @@ export const calculateWarrenAverbach = (
   const wsDislocationM2 = (2 * Math.sqrt(3) * Math.max(1e-5, rmsStrainAt5nm)) / (Math.max(1e-9, volumeWeightedColumnLengthNm * 1e-9) * b_m);
   if (!Number.isFinite(dislocationDensityM2) || dislocationDensityM2 <= 1e10) {
     dislocationDensityM2 = wsDislocationM2;
+    bestPrefactor = (dislocationDensityM2 * C_contrast * b_m * b_m) / (4 * Math.PI);
   }
 
-  // Populate exact Wilkens f*(L/R_e) strain curve across all L
-  const wilkensPrefactor = (dislocationDensityM2 * C_contrast * b_m * b_m) / (4 * Math.PI);
+  // Populate exact Wilkens f*(L/R_e*) strain curve across all L
+  const wilkensPrefactor = bestPrefactor > 0 ? bestPrefactor : (dislocationDensityM2 * C_contrast * b_m * b_m) / (4 * Math.PI);
   for (const st of strainDist) {
     const fStar = wilkensFunctionF(st.L_nm / Math.max(2, wilkensCutoffRadiusNm));
     st.wilkensFStar = fStar;
     st.wilkensLnTerm = st.L_nm > 0 ? Math.log(Math.max(1.05, wilkensCutoffRadiusNm / st.L_nm)) : 0;
-    const fitMs = wilkensSlope > 0
-      ? Math.max(0, wilkensPrefactor * fStar)
-      : (st.ms_strain || 0);
+    const fitMs = Math.max(0, wilkensPrefactor * fStar);
     st.wilkens_fit_ms = fitMs;
     st.wilkens_fit_rms = Math.sqrt(fitMs);
   }
@@ -6259,7 +6408,7 @@ export const calculateWarrenAverbach = (
     numberWeightedColumnLengthNm,
     polydispersityIndex,
     crystalliteSizeDistributionModeNm,
-    crystalliteSizeDistributionFWHMNm: areaWeightedColumnLengthNm * 0.85,
+    crystalliteSizeDistributionFWHMNm,
     logNormalMedianNm,
     logNormalSigma,
     initialSlope: normalizedInitialSlope,
@@ -7318,116 +7467,60 @@ const applyPooling = (arr: number[], poolType: string = 'max'): number[] => {
   return expanded;
 };
 
-interface SpectrumCacheItem {
-  rawSpectrum: number[];
-  convolvedSpectrums: {
-    [configKey: string]: {
-      convRef: number[];
-      convRefWide: number[] | null;
-    };
-  };
+interface NeuralRefFeatureCacheItem {
+  rawGrid: number[];
+  featuresByConfig: Record<
+    string,
+    {
+      fine: number[];
+      wide: number[];
+      sqrtFine: number[];
+      deriv1: number[];
+      curv2: number[];
+    }
+  >;
 }
 
-const spectrumCache: Record<string, SpectrumCacheItem> = {};
+const neuralRefFeatureCache: Record<string, NeuralRefFeatureCacheItem> = {};
 
-const getCachedReferenceSpectrum = (
-  phaseName: string, 
-  peaks: { t: number, i: number, h?: number, k?: number, l?: number }[]
-): number[] => {
-  if (!spectrumCache[phaseName]) {
-    spectrumCache[phaseName] = {
-      rawSpectrum: generateContinuousSpectrum(
-        peaks.map(p => ({ twoTheta: p.t, intensity: p.i })),
-        10,
-        90,
-        0.2
-      ),
-      convolvedSpectrums: {}
-    };
-  }
-  return spectrumCache[phaseName].rawSpectrum;
-};
-
-const subtractMathematicalBackground = (vector: number[]): number[] => {
-  // High-fidelity iterative peak-clipping baseline estimator (SNIP / Shirley approximation)
-  const len = vector.length;
-  const result = [...vector];
-  const iterations = 10;
-  for (let iter = 1; iter <= iterations; iter++) {
-    for (let i = iter; i < len - iter; i++) {
-      const avg = (result[i - iter] + result[i + iter]) / 2;
-      if (result[i] > avg) {
-        result[i] = avg;
-      }
-    }
-  }
-  return vector.map((val, idx) => Math.max(0, val - result[idx]));
-};
-
-// Helper FWHM widths for Voigt function approximation
-const fwhmVoigtGaussian = (sigma: number) => sigma * 2.35482;
-const fwhmVoigtLorentzian = (gamma: number) => gamma * 2.0;
-
-const getCachedConvolvedReference = (
-  phaseName: string,
-  peaks: { t: number, i: number, h?: number, k?: number, l?: number }[],
-  kernelSize: number,
-  kernelProfile: string = "Gaussian",
-  batchNorm: boolean,
-  multiScale: boolean,
-  pooling: string,
-  engineConfig?: any
+const getCachedNeuralReferenceFeatures = (
+  phaseCacheKey: string,
+  peaks: { t: number; i: number; h?: number; k?: number; l?: number }[],
+  config?: NeuralKernelConfig
 ) => {
-  const S_ref_raw = getCachedReferenceSpectrum(phaseName, peaks);
-  const configKey = `${kernelSize}_${kernelProfile}_${batchNorm}_${multiScale}_${pooling}_${engineConfig?.cagliotiCorrection}_${engineConfig?.asymmetryCorrection}_${engineConfig?.shapeExponent}_${engineConfig?.attentionMechanism}_${engineConfig?.dropout}`;
-  
-  if (!spectrumCache[phaseName].convolvedSpectrums[configKey]) {
-    let S_ref = [...S_ref_raw];
-    if (batchNorm) {
-      const mean = S_ref.reduce((a, b) => a + b, 0) / S_ref.length;
-      const vari = S_ref.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / S_ref.length;
-      S_ref = S_ref.map(v => (v - mean) / Math.max(Math.sqrt(vari), 1e-5));
-    }
-    
-    if (engineConfig?.dropout && engineConfig.dropout > 0) {
-      const dropProb = engineConfig.dropout;
-      S_ref = S_ref.map(v => Math.random() < dropProb ? 0 : v);
-    }
-    
-    if (engineConfig?.attentionMechanism) {
-      const tempScale = 10;
-      const expVals = S_ref.map(v => Math.exp(v / tempScale));
-      const sumExp = expVals.reduce((a,b)=>a+b, 0);
-      const attentionWeights = expVals.map(e => e / (sumExp || 1));
-      S_ref = S_ref.map((v, i) => v * (1 + attentionWeights[i] * Math.min(20, S_ref.length * 0.05)));
-    }
-    
-    let Raw_Conv_ref = convolve1D(S_ref, kernelSize, kernelProfile, engineConfig);
-    if (multiScale) {
-      const rLen = Raw_Conv_ref.length;
-      for (let i = 0; i < rLen; i++) {
-        Raw_Conv_ref[i] = Raw_Conv_ref[i] * 0.7 + S_ref[i] * 0.3;
-      }
-    }
-    const Conv_ref = applyPooling(Raw_Conv_ref, pooling);
-    
-    let Conv_ref_wide: number[] | null = null;
-    if (multiScale) {
-      let Raw_Conv_ref_wide = convolve1D(S_ref, Math.round(kernelSize * 1.8), kernelProfile, engineConfig);
-      const rwLen = Raw_Conv_ref_wide.length;
-      for (let i = 0; i < rwLen; i++) {
-        Raw_Conv_ref_wide[i] = Raw_Conv_ref_wide[i] * 0.7 + S_ref[i] * 0.3;
-      }
-      Conv_ref_wide = applyPooling(Raw_Conv_ref_wide, pooling);
-    }
-    
-    spectrumCache[phaseName].convolvedSpectrums[configKey] = {
-      convRef: Conv_ref,
-      convRefWide: Conv_ref_wide
+  if (!neuralRefFeatureCache[phaseCacheKey]) {
+    const rawGrid = projectToStandardGrid(
+      peaks.map((p) => ({ twoTheta: p.t, intensity: p.i })),
+      false,
+      0.28,
+      false
+    );
+    neuralRefFeatureCache[phaseCacheKey] = {
+      rawGrid,
+      featuresByConfig: {},
     };
   }
-  
-  return spectrumCache[phaseName].convolvedSpectrums[configKey];
+
+  const configKey = [
+    config?.kernelSize ?? 5,
+    config?.kernelProfile ?? 'Pseudo-Voigt',
+    Boolean(config?.batchNorm ?? true),
+    Boolean(config?.multiScale ?? true),
+    Boolean(config?.cagliotiCorrection ?? true),
+    Boolean(config?.asymmetryCorrection ?? true),
+    config?.shapeExponent ?? 2.5,
+    Boolean(config?.attentionMechanism ?? false),
+  ].join('_');
+
+  const entry = neuralRefFeatureCache[phaseCacheKey];
+  if (!entry.featuresByConfig[configKey]) {
+    entry.featuresByConfig[configKey] = runDeterministic1DCNN(entry.rawGrid, config);
+  }
+
+  return {
+    rawGrid: entry.rawGrid,
+    ...entry.featuresByConfig[configKey],
+  };
 };
 
 // High-fidelity 1D Convolution with kernel filter size & scientific optics corrections
@@ -7507,8 +7600,8 @@ const convolve1D = (
         const fwhm = 2.0 * gamma;
         v = Math.pow(1 + 4 * (Math.pow(2, 1 / m) - 1) * distSq / (fwhm * fwhm), -m);
       } else if (kernelProfile === "Voigt") {
-        const fG = fwhmVoigtGaussian(sigma);
-        const fL = fwhmVoigtLorentzian(gamma);
+        const fG = 2.354820045 * sigma;
+        const fL = 2.0 * gamma;
         const fV = Math.pow(
           Math.pow(fG, 5) +
           2.69269 * Math.pow(fG, 4) * fL +
@@ -7741,7 +7834,7 @@ function getCachedDLDatabase() {
 }
 
 export const identifyPhasesDL = (
-  inputPoints: { twoTheta: number, intensity: number }[], 
+  inputPoints: { twoTheta: number; intensity: number; h?: number; k?: number; l?: number; hkl?: string }[],
   isMixMode: boolean = false,
   engineConfig?: {
     kernelSize: number;
@@ -7816,45 +7909,62 @@ export const identifyPhasesDL = (
     })
     .filter((p) => p.peaks.length > 0);
 
-  const TOLERANCE = isNonCuLambda ? 0.34 : 0.28;
-  const ZERO_SHIFT_LIMIT = 0.34;
-  const kernelSize = engineConfig?.kernelSize || 5;
-  const isMultiScale = engineConfig?.multiScale ?? true;
-  const activationName = engineConfig?.activation || "ReLU";
+  // 1. Extract clean, normalized salient Bragg peaks (handles BOTH continuous scans & discrete stick lists!)
+  const { peaks: salientObsPeaks, isContinuousScan } = extractExperimentalPeaks(inputPoints);
+  if (salientObsPeaks.length === 0) {
+    return {
+      module: isMixMode ? 'DL-Phase-ID-Smart-Mixture' : 'DL-Phase-ID-Smart',
+      candidates: [],
+      diagnostics: {
+        wavelengthA: Number(targetLambda.toFixed(5)),
+        radiationLabel: getRadiationLabel(targetLambda),
+        inferenceTimeMs: 1,
+        databaseSize: fullDB.length,
+        filteredDatabaseSize: DB.length,
+        autoDetectedMixture: false,
+        explainedEnergyPct: 0,
+        unexplainedPeaks: [],
+        shannonEntropyBits: 0,
+      },
+    };
+  }
 
-  const estimatePhaseZeroShift = (
-    obsPoints: { twoTheta: number; intensity: number }[],
-    refPeaks: { t: number; i: number }[]
-  ): number => {
-    if (obsPoints.length === 0 || refPeaks.length === 0) return 0;
-    const topRef = [...refPeaks].sort((a, b) => b.i - a.i).slice(0, 4);
-    let weightedShiftSum = 0;
-    let weightTotal = 0;
-    for (const rp of topRef) {
-      let bestObs = obsPoints[0];
-      let minDist = Math.abs(obsPoints[0].twoTheta - rp.t);
-      for (let i = 1; i < obsPoints.length; i++) {
-        const d = Math.abs(obsPoints[i].twoTheta - rp.t);
-        if (d < minDist) {
-          minDist = d;
-          bestObs = obsPoints[i];
-        }
-      }
-      if (minDist <= ZERO_SHIFT_LIMIT) {
-        const thetaRad = ((rp.t / 2) * Math.PI) / 180;
-        const cosFactor = Math.max(0.5, Math.cos(thetaRad));
-        const w = rp.i * Math.max(0.15, 1 - Math.pow(minDist / ZERO_SHIFT_LIMIT, 1.5)) * cosFactor;
-        weightedShiftSum += (bestObs.twoTheta - rp.t) * w;
-        weightTotal += w;
-      }
-    }
-    if (weightTotal <= 0) return 0;
-    return Math.max(-0.28, Math.min(0.28, weightedShiftSum / weightTotal));
+  // Angular window spanned by the experimental scan (ignore reference lines outside measured scan range!)
+  const obsMinTT = Math.min(...inputPoints.map((p) => p.twoTheta));
+  const obsMaxTT = Math.max(...inputPoints.map((p) => p.twoTheta));
+  const scanRangePadding = isContinuousScan ? 1.0 : 3.5;
+
+  const BASE_TOLERANCE = isNonCuLambda ? 0.32 : 0.26;
+  const kernelCfg: NeuralKernelConfig = {
+    kernelSize: engineConfig?.kernelSize ?? 5,
+    kernelProfile: engineConfig?.kernelProfile ?? 'Pseudo-Voigt',
+    batchNorm: engineConfig?.batchNorm ?? true,
+    multiScale: engineConfig?.multiScale ?? true,
+    pooling: engineConfig?.pooling ?? 'max',
+    cagliotiCorrection: engineConfig?.cagliotiCorrection ?? true,
+    asymmetryCorrection: engineConfig?.asymmetryCorrection ?? true,
+    backgroundSubtraction: engineConfig?.backgroundSubtraction ?? true,
+    shapeExponent: engineConfig?.shapeExponent ?? 2.5,
+    attentionMechanism: engineConfig?.attentionMechanism ?? false,
+    activation: engineConfig?.activation ?? 'GELU',
+    optimization: engineConfig?.optimization ?? 'AdamW',
+    learningRate: engineConfig?.learningRate ?? 0.001,
+    dropout: engineConfig?.dropout ?? 0.15,
   };
+
+  // 2. Build 5°-120° continuous spectral tensor + 4-channel deterministic 1D-CNN feature map
+  const S_obs_full = projectToStandardGrid(
+    inputPoints,
+    isContinuousScan,
+    0.28,
+    Boolean(kernelCfg.backgroundSubtraction)
+  );
+  const obsCnnFull = runDeterministic1DCNN(S_obs_full, kernelCfg);
 
   const computeCandidateGeometryDiagnostics = (
     matchedDetails: Array<{ refT: number; obsT: number; refI: number }>,
-    estShift: number
+    estShift: number,
+    estStrainCoeff: number
   ) => {
     if (matchedDetails.length === 0) {
       return { dSpacingRmseA: 0, rmsAngleShift: 0, fittedStrainPct: 0 };
@@ -7865,14 +7975,16 @@ export const identifyPhasesDL = (
     let strainDen = 0;
     for (const m of matchedDetails) {
       const refRad = ((m.refT / 2) * Math.PI) / 180;
-      const obsRad = (((m.obsT - estShift) / 2) * Math.PI) / 180;
+      const tanT = Math.tan(refRad);
+      const correctedObsT = m.obsT - estShift;
+      const obsRad = ((correctedObsT / 2) * Math.PI) / 180;
       const sinRef = Math.max(1e-5, Math.sin(refRad));
       const sinObs = Math.max(1e-5, Math.sin(obsRad));
       const dRef = targetLambda / (2 * sinRef);
       const dObs = targetLambda / (2 * sinObs);
       const dd = dObs - dRef;
       sumDsq += dd * dd;
-      const dt = (m.obsT - estShift) - m.refT;
+      const dt = m.obsT - (m.refT + estShift + estStrainCoeff * tanT);
       sumTsq += dt * dt;
       const relStrain = (dObs - dRef) / dRef;
       const weight = Math.max(1, m.refI);
@@ -7881,7 +7993,11 @@ export const identifyPhasesDL = (
     }
     const dSpacingRmseA = Number(Math.sqrt(sumDsq / matchedDetails.length).toFixed(4));
     const rmsAngleShift = Number(Math.sqrt(sumTsq / matchedDetails.length).toFixed(3));
-    const fittedStrainPct = Number(((strainDen > 0 ? strainNum / strainDen : 0) * 100).toFixed(3));
+    const directStrainPct = -estStrainCoeff * (Math.PI / 360) * 100;
+    const weightedStrainPct = (strainDen > 0 ? strainNum / strainDen : 0) * 100;
+    const fittedStrainPct = Number(
+      (Math.abs(estStrainCoeff) > 0.01 ? 0.65 * directStrainPct + 0.35 * weightedStrainPct : weightedStrainPct).toFixed(3)
+    );
     return { dSpacingRmseA, rmsAngleShift, fittedStrainPct };
   };
 
@@ -7889,7 +8005,9 @@ export const identifyPhasesDL = (
     phasePeaks: Array<{ t: number; i: number }>,
     matchedDetails: Array<{ refT: number; obsT: number; refI: number }>,
     estShift: number,
+    estStrainCoeff: number,
     convSimPct: number,
+    hellingerPct: number,
     mlValScore: number,
     finalConf: number
   ) => {
@@ -7901,42 +8019,254 @@ export const identifyPhasesDL = (
       fomWeight += w;
       const hit = matchedDetails.find((md) => md.refT === rp.t);
       if (hit) {
-        const dt = Math.abs((hit.refT + estShift) - hit.obsT);
-        fomSum += w * Math.max(0, 1 - dt / TOLERANCE);
+        const tanT = Math.tan(((hit.refT / 2) * Math.PI) / 180);
+        const dt = Math.abs(hit.obsT - (hit.refT + estShift + estStrainCoeff * tanT));
+        fomSum += w * Math.max(0, 1 - dt / (BASE_TOLERANCE * 1.25));
       }
     });
     const hanawaltFom = Number((fomWeight > 0 ? (fomSum / fomWeight) * 100 : 0).toFixed(1));
-    const meanScore = (finalConf + convSimPct + mlValScore) / 3;
-    const variance =
-      ((finalConf - meanScore) ** 2 + (convSimPct - meanScore) ** 2 + (mlValScore - meanScore) ** 2) / 3;
-    const epistemicUncertainty = Number(Math.max(0.4, Math.min(18.0, Math.sqrt(variance) * 0.38)).toFixed(1));
+    // True multi-head dispersion across 4 independent neural/physics heads
+    const heads = [finalConf, convSimPct, hellingerPct, mlValScore];
+    const meanScore = heads.reduce((a, b) => a + b, 0) / heads.length;
+    const variance = heads.reduce((s, v) => s + (v - meanScore) * (v - meanScore), 0) / heads.length;
+    const epistemicUncertainty = Number(Math.max(0.4, Math.min(18.0, Math.sqrt(variance) * 0.34)).toFixed(1));
     return { hanawaltFom, epistemicUncertainty };
   };
 
+  // Multi-head neural scorer shared by single-phase & iterative residual mixture modes
+  const scorePhaseCandidate = (
+    phase: any,
+    activeObsPeaks: ExtractedBraggPeak[],
+    activeObsCnn: ReturnType<typeof runDeterministic1DCNN>,
+    isMixtureIteration: boolean
+  ) => {
+    // Restrict reference lines to those within the experimental angular scan range (plus padding)
+    const inRangeRefPeaks = phase.peaks.filter(
+      (pk: { t: number; i: number }) =>
+        pk.t >= obsMinTT - scanRangePadding && pk.t <= obsMaxTT + scanRangePadding
+    );
+    const evalRefPeaks = inRangeRefPeaks.length >= 2 ? inRangeRefPeaks : phase.peaks;
+
+    // 1. Physics-Informed Joint (Zero-Shift z0, Isotropic Strain epsilon) Huber-IRLS Solver
+    const align = estimateJointZeroShiftAndStrain(activeObsPeaks, evalRefPeaks, 0.45);
+    const estShift = align.zeroShiftDeg;
+    const estStrainCoeff = align.strainCoeffDeg;
+
+    // 2. Optimal 1-to-1 Greedy Bipartite Bragg Peak Matching
+    const matchRes = matchPeaksBipartite(
+      activeObsPeaks,
+      evalRefPeaks,
+      estShift,
+      estStrainCoeff,
+      BASE_TOLERANCE
+    );
+
+    if (matchRes.matches.length === 0) return null;
+
+    // 3. Shift-and-Strain-Warped 4-Channel 1D-CNN Spectral Correlation
+    const refCacheKey = isNonCuLambda ? `${phase.name}@${targetLambda.toFixed(4)}` : phase.name;
+    const refCnn = getCachedNeuralReferenceFeatures(refCacheKey, evalRefPeaks, kernelCfg);
+
+    const simFine = Math.max(0, warpedCosineSimilarity(activeObsCnn.fine, refCnn.fine, estShift, estStrainCoeff));
+    const simWide = Math.max(0, warpedCosineSimilarity(activeObsCnn.wide, refCnn.wide, estShift, estStrainCoeff));
+    const simSqrt = Math.max(0, warpedCosineSimilarity(activeObsCnn.sqrtFine, refCnn.sqrtFine, estShift, estStrainCoeff));
+    const simDeriv = Math.max(0, warpedCosineSimilarity(activeObsCnn.deriv1, refCnn.deriv1, estShift, estStrainCoeff));
+    const simCurv = Math.max(0, warpedCosineSimilarity(activeObsCnn.curv2, refCnn.curv2, estShift, estStrainCoeff));
+
+    // Weighted multi-channel neural feature fusion
+    const convSimilarity = kernelCfg.multiScale
+      ? 0.30 * simFine + 0.18 * simWide + 0.24 * simSqrt + 0.16 * simDeriv + 0.12 * simCurv
+      : 0.42 * simFine + 0.28 * simSqrt + 0.18 * simDeriv + 0.12 * simCurv;
+
+    // 4. Peak-level & Hanawalt Top-3 Fidelity
+    const matchedDetails = matchRes.matches;
+    const peakScorePct = Math.min(100, (matchRes.matchScore / matchRes.maxPossibleScore) * 100);
+    const hellingerPct = Math.min(100, Math.max(0, matchRes.hellingerCorrelation * 100));
+    const convSimPct = Math.min(100, Math.max(0, convSimilarity * 100));
+
+    // Reference recall & Observed precision (significant peaks >= 6% relative intensity)
+    const refCoverage = matchedDetails.length / Math.max(1, evalRefPeaks.length);
+    let sigObsTotal = 0;
+    let sigObsMatched = 0;
+    let totalObsEnergy = 0;
+    let unmatchedObsEnergy = 0;
+
+    for (let oIdx = 0; oIdx < activeObsPeaks.length; oIdx++) {
+      const op = activeObsPeaks[oIdx];
+      totalObsEnergy += op.intensity;
+      const isMatched = matchRes.matchedObsIndices.has(oIdx);
+      if (op.intensity >= 6) {
+        sigObsTotal++;
+        if (isMatched) sigObsMatched++;
+      }
+      if (!isMatched) {
+        unmatchedObsEnergy += op.intensity;
+      }
+    }
+
+    const obsPrecision = sigObsTotal > 0 ? sigObsMatched / sigObsTotal : refCoverage;
+    const f1Coverage =
+      refCoverage + obsPrecision > 1e-6
+        ? (2 * refCoverage * obsPrecision) / (refCoverage + obsPrecision)
+        : 0;
+
+    // Hanawalt Top-3 diagnostic lines check
+    const sortedRefByInt = [...evalRefPeaks].sort((a, b) => b.i - a.i);
+    const mainPeak = sortedRefByInt[0];
+    const mainPeakMatched = mainPeak ? matchedDetails.some((md) => md.refT === mainPeak.t) : false;
+    const top3Ref = sortedRefByInt.slice(0, 3);
+    const top3Hits = top3Ref.filter((rp) => matchedDetails.some((md) => md.refT === rp.t)).length;
+
+    // Ensemble Multi-Head Raw Composite Score (0 - 115 scale before smooth calibration)
+    let rawComposite = isMixtureIteration
+      ? 0.34 * convSimPct + 0.40 * peakScorePct + 0.14 * hellingerPct + 0.12 * (refCoverage * 100)
+      : 0.30 * convSimPct + 0.36 * peakScorePct + 0.14 * hellingerPct + 0.20 * (f1Coverage * 100);
+
+    // Essential crystallographic gating: missing the 100% strongest Bragg reflection is a strong falsifier
+    if (mainPeak && !mainPeakMatched) {
+      rawComposite *= 0.22;
+    } else if (mainPeakMatched) {
+      rawComposite *= 1.08;
+    }
+
+    // Hanawalt 3-strongest-lines reward / penalty
+    if (top3Ref.length >= 3) {
+      if (top3Hits === 3) rawComposite *= 1.09;
+      else if (top3Hits === 2) rawComposite *= 1.02;
+      else if (top3Hits <= 1) rawComposite *= 0.72;
+    }
+
+    // Positional precision & reciprocal-space alignment bonus/penalty
+    if (matchRes.precisionAvg > 0.88) rawComposite += 4.5;
+    else if (matchRes.precisionAvg > 0.75) rawComposite += 2.0;
+    else if (matchRes.precisionAvg < 0.45) rawComposite *= 0.82;
+
+    // Penalize excessive unexplained experimental energy in single-phase mode (not in mixture mode!)
+    if (!isMixtureIteration && totalObsEnergy > 0) {
+      const impurityRatio = unmatchedObsEnergy / totalObsEnergy;
+      rawComposite *= 1 - impurityRatio * 0.44;
+    }
+
+    // Penalize large unphysical strain/shift warping mildly so exact unshifted standards win ties
+    const warpPenalty = Math.min(0.14, Math.abs(estShift) * 0.12 + Math.abs(estStrainCoeff) * 0.15);
+    rawComposite *= 1 - warpPenalty;
+
+    // Prefer pure single-phase cards over composite '+' cards in single-phase mode
+    const isCompositeCard = typeof phase.formula === 'string' && phase.formula.includes('+');
+    if (!isMixtureIteration && isCompositeCard) {
+      rawComposite *= 0.86;
+    }
+
+    // Mild AdamW-style complexity regularizer penalizing overly dense cards with low precision
+    if (kernelCfg.optimization === 'AdamW' && evalRefPeaks.length > 18 && refCoverage < 0.35) {
+      rawComposite *= 0.90;
+    }
+
+    const calibratedConfidence = calibrateNeuralConfidence(rawComposite);
+    if (calibratedConfidence <= 16) return null;
+
+    let matchQuality = 'Low';
+    if (calibratedConfidence >= 84) matchQuality = 'Excellent';
+    else if (calibratedConfidence >= 65) matchQuality = 'Good';
+    else if (calibratedConfidence >= 42) matchQuality = 'Possible';
+
+    const pythonValidatedScore = evaluateMLValidationScore(
+      activeObsPeaks.map((p) => {
+        const tanT = Math.tan(((p.twoTheta / 2) * Math.PI) / 180);
+        return { two_theta: p.twoTheta - estShift - estStrainCoeff * tanT, intensity: p.intensity };
+      }),
+      evalRefPeaks.map((p: { t: number; i: number }) => ({ two_theta: p.t, intensity: p.i })),
+      Math.max(0.20, BASE_TOLERANCE * 0.85)
+    );
+
+    const geom = computeCandidateGeometryDiagnostics(matchedDetails, estShift, estStrainCoeff);
+    const { hanawaltFom, epistemicUncertainty } = computeFomAndUncertainty(
+      evalRefPeaks,
+      matchedDetails,
+      estShift,
+      estStrainCoeff,
+      convSimPct,
+      hellingerPct,
+      pythonValidatedScore,
+      calibratedConfidence
+    );
+
+    const rawCandidate: DLPhaseCandidate = {
+      phase_name: phase.name,
+      formula: phase.formula,
+      card_id: phase.cardId,
+      confidence_score: calibratedConfidence,
+      mlValidationScore: parseFloat(pythonValidatedScore.toFixed(1)),
+      raw_score: Number(rawComposite.toFixed(3)),
+      match_quality: matchQuality,
+      matched_peaks: matchedDetails,
+      elements: (phase as any).elements,
+      zeroShiftDeg: Number(estShift.toFixed(3)),
+      dSpacingRmseA: geom.dSpacingRmseA,
+      rmsAngleShift: geom.rmsAngleShift,
+      fitted_strain_pct: geom.fittedStrainPct,
+      hanawaltFom,
+      cosineSimilarity: Number(convSimPct.toFixed(1)),
+      epistemicUncertainty,
+      rirValue: estimateCalibratedRIR(phase.name, phase.density, phase.rir),
+      coverageRatio: Number(refCoverage.toFixed(2)),
+      isUserCustom: Boolean(phase.isUserCustomMaterial),
+      description: phase.description,
+      crystalSystem: phase.crystalSystem,
+      spaceGroup: phase.spaceGroup,
+      density: phase.density,
+      applications: phase.applications,
+      materialType: phase.materialType || 'Mineral/Metal',
+      molecularWeight: phase.molecularWeight,
+      bandGap: phase.bandGap,
+      elasticModulus: phase.elasticModulus,
+      magneticProperties: phase.magneticProperties,
+      opticalProperties: phase.opticalProperties,
+      hazards: phase.hazards,
+      thermalConductivity: phase.thermalConductivity,
+      meltingPoint: phase.meltingPoint,
+      vickersHardness: phase.vickersHardness,
+      poissonsRatio: phase.poissonsRatio,
+      electricalResistivity: phase.electricalResistivity,
+      dielectricConstant: phase.dielectricConstant,
+      thermalExpansion: phase.thermalExpansion,
+    };
+
+    return {
+      candidate: enhancePhaseCandidateProperties(rawCandidate),
+      rawScore: rawComposite,
+      estShift,
+      estStrainCoeff,
+      refGrid: refCnn.rawGrid,
+      evalRefPeaks,
+    };
+  };
+
   const buildDiagnostics = (finalCandidates: DLPhaseCandidate[], mixUsed: boolean): DLPhaseDiagnostics => {
-    const coverSet = mixUsed ? finalCandidates.slice(0, 4) : finalCandidates.slice(0, 1);
-    const totalObsEnergy = inputPoints.reduce((acc, p) => acc + Math.max(0, p.intensity), 0);
-    const maxObsI = Math.max(1, ...inputPoints.map((p) => p.intensity));
+    const coverSet = mixUsed ? finalCandidates.slice(0, 5) : finalCandidates.slice(0, 1);
+    const totalObsEnergy = salientObsPeaks.reduce((acc, p) => acc + Math.max(0, p.intensity), 0);
     let explainedEnergy = 0;
     const unexplainedPeaks: Array<{ twoTheta: number; intensity: number; dSpacing: number; qVector: number }> = [];
 
-    for (const pt of inputPoints) {
+    for (const pt of salientObsPeaks) {
       const isExplained = coverSet.some((cand) => {
         const shift = cand.zeroShiftDeg || 0;
         return (cand.matched_peaks || []).some(
-          (mp) => Math.abs(mp.obsT - pt.twoTheta) <= 0.22 || Math.abs((mp.refT + shift) - pt.twoTheta) <= TOLERANCE * 1.15
+          (mp) =>
+            Math.abs(mp.obsT - pt.twoTheta) <= 0.24 ||
+            Math.abs(mp.refT + shift - pt.twoTheta) <= BASE_TOLERANCE * 1.25
         );
       });
       if (isExplained) {
         explainedEnergy += Math.max(0, pt.intensity);
-      } else if (pt.intensity >= maxObsI * 0.08) {
+      } else if (pt.intensity >= 7.5) {
         const thetaRad = ((pt.twoTheta / 2) * Math.PI) / 180;
         const sinT = Math.max(1e-5, Math.sin(thetaRad));
         const dSpacing = targetLambda / (2 * sinT);
         const qVector = (2 * Math.PI) / dSpacing;
         unexplainedPeaks.push({
           twoTheta: Number(pt.twoTheta.toFixed(3)),
-          intensity: Number(((pt.intensity / maxObsI) * 100).toFixed(1)),
+          intensity: Number(pt.intensity.toFixed(1)),
           dSpacing: Number(dSpacing.toFixed(4)),
           qVector: Number(qVector.toFixed(3)),
         });
@@ -7944,11 +8274,10 @@ export const identifyPhasesDL = (
     }
 
     unexplainedPeaks.sort((a, b) => b.intensity - a.intensity);
-    const explainedEnergyPct = totalObsEnergy > 0
-      ? Number(Math.min(100, (explainedEnergy / totalObsEnergy) * 100).toFixed(1))
-      : 0;
+    const explainedEnergyPct =
+      totalObsEnergy > 0 ? Number(Math.min(100, (explainedEnergy / totalObsEnergy) * 100).toFixed(1)) : 0;
 
-    const topScores = finalCandidates.slice(0, 5).map((c) => c.confidence_score / 12);
+    const topScores = finalCandidates.slice(0, 5).map((c) => c.confidence_score / 11);
     const maxS = Math.max(0, ...topScores);
     const exps = topScores.map((s) => Math.exp(s - maxS));
     const sumE = exps.reduce((a, b) => a + b, 0) || 1;
@@ -7970,599 +8299,153 @@ export const identifyPhasesDL = (
       inferenceTimeMs: Number(Math.max(1, endTime - startTime).toFixed(1)),
       databaseSize: fullDB.length,
       filteredDatabaseSize: DB.length,
-      autoDetectedMixture: !mixUsed && unexplainedPeaks.length >= 2 && explainedEnergyPct < 86,
+      autoDetectedMixture: !mixUsed && unexplainedPeaks.length >= 2 && explainedEnergyPct < 84,
       explainedEnergyPct,
       unexplainedPeaks: unexplainedPeaks.slice(0, 8),
       shannonEntropyBits,
     };
   };
 
-  let S_obs = generateContinuousSpectrum(inputPoints, 10, 90, 0.2);
-  
-  if (engineConfig?.backgroundSubtraction) {
-    S_obs = subtractMathematicalBackground(S_obs);
-  }
-  
-  if (engineConfig?.batchNorm) {
-    const mean = S_obs.reduce((a,b)=>a+b,0) / S_obs.length;
-    const vari = S_obs.reduce((a,b)=>a+Math.pow(b-mean,2),0) / S_obs.length;
-    const std = Math.max(Math.sqrt(vari), 1e-5);
-    S_obs = S_obs.map(v => Math.max(0, (v - mean) / std));
-  }
-
-  if ((engineConfig as any)?.dropout && (engineConfig as any).dropout > 0) {
-     const dropProb = Math.min(0.8, Math.max(0, (engineConfig as any).dropout));
-     const maxSignal = Math.max(...S_obs, 1e-5);
-     const softThreshold = maxSignal * dropProb * 0.04;
-     S_obs = S_obs.map(v => v <= softThreshold ? 0 : (v - softThreshold) * (1 - 0.1 * dropProb));
-  }
-
-  if ((engineConfig as any)?.attentionMechanism) {
-    const tempScale = 10;
-    const maxLogit = Math.max(...S_obs.map(v => v / tempScale), 0);
-    const expVals = S_obs.map(v => Math.exp((v / tempScale) - maxLogit));
-    const sumExp = expVals.reduce((a,b)=>a+b, 0);
-    const attentionWeights = expVals.map(e => e / (sumExp || 1));
-    S_obs = S_obs.map((v, i) => v * (1 + attentionWeights[i] * Math.min(20, S_obs.length * 0.05)));
-  }
-
-  let Conv_obs = convolve1D(S_obs, kernelSize, engineConfig?.kernelProfile, engineConfig);
-  if (isMultiScale) {
-    for (let i = 0; i < Conv_obs.length; i++) {
-      Conv_obs[i] = Conv_obs[i] * 0.7 + S_obs[i] * 0.3;
-    }
-  }
-  
-  const poolType = engineConfig?.pooling || 'max';
-  const Pooled_obs = applyPooling(Conv_obs, poolType);
-
-  let Raw_Conv_obs_wide = isMultiScale ? convolve1D(S_obs, Math.round(kernelSize * 1.8), engineConfig?.kernelProfile, engineConfig) : null;
-  if (isMultiScale && Raw_Conv_obs_wide) {
-    for (let i = 0; i < Raw_Conv_obs_wide.length; i++) {
-      Raw_Conv_obs_wide[i] = Raw_Conv_obs_wide[i] * 0.7 + S_obs[i] * 0.3;
-    }
-  }
-  const Conv_obs_wide = Raw_Conv_obs_wide ? applyPooling(Raw_Conv_obs_wide, poolType) : null;
-
-  // Physics-informed 1st-derivative channel (dI/d2theta) for sharp doublet & shoulder separation
-  const computeFirstDeriv = (arr: number[]): number[] => {
-    const out = new Array(arr.length).fill(0);
-    for (let i = 1; i < arr.length - 1; i++) {
-      out[i] = 0.5 * (arr[i + 1] - arr[i - 1]);
-    }
-    return out;
-  };
-  const Deriv_obs = computeFirstDeriv(Pooled_obs);
-
+  // ==================== SMART MIXTURE DECONVOLUTION MODE ====================
   if (isMixMode) {
-    let remainingPoints = inputPoints.map(p => ({ ...p, initialIntensity: p.intensity }));
-    const identifiedPhases: DLPhaseCandidate[] = [];
-    let availableDB = [...DB];
-    
-    for (let iter = 0; iter < 6; iter++) {
-      if (remainingPoints.length === 0) break;
-      
-      let bestPhase: DLPhaseCandidate | null = null;
-      let bestPhaseIdx = -1;
-      let bestConf = 0;
-      
-      availableDB.forEach((phase, idx) => {
-        let matchScore = 0;
-        let maxPossibleScore = 0;
-        let matchedPeaksCount = 0;
-        const matchedDetails: any[] = [];
-        const estShift = estimatePhaseZeroShift(remainingPoints, phase.peaks);
-        
-        for (const refPeak of phase.peaks) {
-          maxPossibleScore += 10 * (Math.log10(refPeak.i + 10) / 2);
-          if (remainingPoints.length === 0) continue;
-          
-          const shiftedRefT = refPeak.t + estShift;
-          const closest = remainingPoints.reduce((prev, curr) => {
-            return (Math.abs(curr.twoTheta - shiftedRefT) < Math.abs(prev.twoTheta - shiftedRefT) ? curr : prev);
-          });
-          
-          const diff = Math.abs(closest.twoTheta - shiftedRefT);
-          
-          if (diff <= TOLERANCE) {
-            matchedPeaksCount++;
-            const positionWeight = 1 - Math.pow(diff / TOLERANCE, 2);
-            const intensityWeight = Math.log10(refPeak.i + 10) / 2;
-            let scoreInc = 10 * positionWeight * intensityWeight;
-            
-            const relativeIntensityMatch = Math.min(refPeak.i + 10, closest.intensity + 10) / Math.max(refPeak.i + 10, closest.intensity + 10);
-            scoreInc *= (0.8 + 0.2 * relativeIntensityMatch);
+    let remainingPeaks: ExtractedBraggPeak[] = salientObsPeaks.map((p) => ({ ...p }));
+    const selectedEntries: Array<{
+      candidate: DLPhaseCandidate;
+      refGrid: number[];
+      rir: number;
+    }> = [];
+    const availableDB = [...DB];
 
-            let hklMatched = false;
-            if ((closest as any).h !== undefined && refPeak.h !== undefined) {
-              if ((closest as any).h === refPeak.h && (closest as any).k === refPeak.k && (closest as any).l === refPeak.l) {
-                scoreInc *= 1.25;
-                hklMatched = true;
-              }
-            }
-            matchScore += scoreInc;
-            
-            matchedDetails.push({ 
-              refT: refPeak.t, 
-              obsT: closest.twoTheta, 
-              refI: refPeak.i, 
-              obsI: closest.intensity, 
-              h: refPeak.h, 
-              k: refPeak.k, 
-              l: refPeak.l,
-              obsH: (closest as any).h,
-              obsK: (closest as any).k,
-              obsL: (closest as any).l,
-              hklMatched
-            });
-          }
+    for (let iter = 0; iter < 5; iter++) {
+      if (remainingPeaks.length === 0) break;
+
+      // Recompute residual 1D-CNN spectrum on each iteration so Phase 2/3/4 correlate cleanly against remaining peaks!
+      const S_res =
+        iter === 0
+          ? S_obs_full
+          : projectToStandardGrid(
+              remainingPeaks.map((p) => ({ twoTheta: p.twoTheta, intensity: p.intensity })),
+              false,
+              0.28,
+              false
+            );
+      const resCnn = iter === 0 ? obsCnnFull : runDeterministic1DCNN(S_res, kernelCfg);
+
+      let bestScored: ReturnType<typeof scorePhaseCandidate> = null;
+      let bestDbIdx = -1;
+
+      for (let idx = 0; idx < availableDB.length; idx++) {
+        const scored = scorePhaseCandidate(availableDB[idx], remainingPeaks, resCnn, true);
+        if (!scored) continue;
+        // Require stronger evidence for subsequent phases to avoid fitting residual noise
+        const minAccept = iter === 0 ? 32 : 36;
+        if (scored.candidate.confidence_score < minAccept) continue;
+        if (!bestScored || scored.rawScore > bestScored.rawScore) {
+          bestScored = scored;
+          bestDbIdx = idx;
         }
-
-        if (matchedPeaksCount === 0) return;
-        
-        const refCacheKey = isNonCuLambda ? `${phase.name}@${targetLambda.toFixed(4)}` : phase.name;
-        const cachedRef = getCachedConvolvedReference(
-          refCacheKey,
-          phase.peaks,
-          kernelSize,
-          engineConfig?.kernelProfile,
-          !!engineConfig?.batchNorm,
-          isMultiScale,
-          poolType,
-          engineConfig
-        );
-        
-        const Conv_ref = cachedRef.convRef;
-        let convSimilarity = cosineSimilarity(Pooled_obs, Conv_ref);
-        const derivSim = Math.max(0, cosineSimilarity(Deriv_obs, computeFirstDeriv(Conv_ref)));
-
-        if (isMultiScale && Conv_obs_wide && cachedRef.convRefWide) {
-          const similarityWide = cosineSimilarity(Conv_obs_wide, cachedRef.convRefWide);
-          convSimilarity = 0.5 * convSimilarity + 0.32 * similarityWide + 0.18 * derivSim;
-        } else {
-          convSimilarity = 0.8 * convSimilarity + 0.2 * derivSim;
-        }
-
-        let activatedSimilarity = convSimilarity;
-        if (activationName === "ReLU") {
-          activatedSimilarity = Math.max(0, convSimilarity);
-        } else if (activationName === "LeakyReLU") {
-          activatedSimilarity = convSimilarity > 0 ? convSimilarity : convSimilarity * 0.1;
-        } else if (activationName === "GELU") {
-          const x = convSimilarity * 2;
-          activatedSimilarity = (0.5 * x * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (x + 0.044715 * Math.pow(x, 3))))) / 2;
-        } else if (activationName === "Sigmoid") {
-          activatedSimilarity = 1 / (1 + Math.exp(-8 * (convSimilarity - 0.4)));
-        } else if (activationName === "Swish" || activationName === "SiLU") {
-          activatedSimilarity = convSimilarity * (1 / (1 + Math.exp(-convSimilarity * 2)));
-        } else if (activationName === "ELU") {
-          activatedSimilarity = convSimilarity > 0 ? convSimilarity : (Math.exp(convSimilarity) - 1);
-        }
-
-        let confidence = maxPossibleScore > 0 ? (matchScore / maxPossibleScore) * 100 : 0;
-        confidence = (0.4 * activatedSimilarity * 100) + (0.6 * confidence);
-
-        const mainPeak = phase.peaks.reduce((prev, curr) => curr.i > prev.i ? curr : prev, {t: 0, i: -1});
-        const mainPeakMatched = matchedDetails.some(md => md.refT === mainPeak.t);
-        
-        if (!mainPeakMatched && mainPeak.i > 0) {
-          confidence *= 0.1;
-        } else if (mainPeakMatched) {
-          confidence *= 1.25;
-        }
-
-        const top3Ref = [...phase.peaks].sort((a, b) => b.i - a.i).slice(0, 3);
-        const top3Hits = top3Ref.filter(rp => matchedDetails.some(md => md.refT === rp.t)).length;
-        if (top3Hits === 3) confidence *= 1.12;
-
-        const secondaryPeaks = phase.peaks.filter(p => p.i >= 30 && p.i < 95);
-        if (secondaryPeaks.length > 0) {
-          const matchedSecondary = secondaryPeaks.filter(p => matchedDetails.some(md => md.refT === p.t)).length;
-          const secondaryCoverage = matchedSecondary / secondaryPeaks.length;
-          if (secondaryCoverage === 0) confidence *= 0.8;
-          else if (secondaryCoverage > 0.5) confidence *= 1.1;
-        }
-
-        const precisionAvg = matchedDetails.length > 0 
-          ? matchedDetails.reduce((acc, md) => acc + Math.max(0, 1 - Math.abs((md.refT + estShift) - md.obsT)/TOLERANCE), 0) / matchedDetails.length
-          : 0;
-        if (precisionAvg > 0.9) confidence *= 1.15;
-        else if (precisionAvg > 0.8) confidence *= 1.05;
-        else if (precisionAvg < 0.5) confidence *= 0.8;
-
-        let finalConfidence = confidence;
-
-        if (engineConfig?.optimization === 'Adam') {
-           if (precisionAvg > 0.8) finalConfidence *= (1.0 + (engineConfig.learningRate || 0.001) * 50); 
-           else finalConfidence *= (1.0 - (engineConfig.learningRate || 0.001) * 20);
-        } else if (engineConfig?.optimization === 'RMSProp') {
-           finalConfidence = finalConfidence > 60 ? finalConfidence * 1.05 : finalConfidence * 0.95;
-        } else if (engineConfig?.optimization === 'SGD') {
-           const lrFactor = (engineConfig.learningRate || 0.001) * 90;
-           if (precisionAvg > 0.7) {
-             finalConfidence *= (1.0 + lrFactor * precisionAvg);
-           } else {
-             finalConfidence *= (1.0 - lrFactor * (1.0 - precisionAvg));
-           }
-        } else if (engineConfig?.optimization === 'AdamW') {
-           let unmatchedInputEnergy = 0;
-           for (const inputPeak of remainingPoints) {
-              const hasMatch = phase.peaks.some(ref => Math.abs((ref.t + estShift) - inputPeak.twoTheta) <= TOLERANCE);
-              if (!hasMatch) {
-                unmatchedInputEnergy += inputPeak.intensity;
-              }
-           }
-           const totalInputEnergy = remainingPoints.reduce((sum, p) => sum + p.intensity, 0);
-           const weightDecay = 0.012;
-           const regularizer = 1.0 - (weightDecay * unmatchedInputEnergy / Math.max(10, totalInputEnergy));
-           if (precisionAvg > 0.8) {
-             finalConfidence *= (1.0 + (engineConfig.learningRate || 0.001) * 45) * regularizer;
-           } else {
-             finalConfidence *= (1.0 - (engineConfig.learningRate || 0.001) * 25) * regularizer;
-           }
-        }
-
-        finalConfidence = Math.min(99.9, Math.max(0, finalConfidence));
-        
-        if (confidence > bestConf && finalConfidence > 15) {
-          bestConf = confidence;
-          bestPhaseIdx = idx;
-          
-          let matchQuality = "Low";
-          if (finalConfidence > 85) matchQuality = "Excellent";
-          else if (finalConfidence > 65) matchQuality = "Good";
-          else if (finalConfidence > 40) matchQuality = "Possible";
-          
-          const pythonValidatedScore = evaluateMLValidationScore(
-            remainingPoints.map(p => ({ two_theta: p.twoTheta - estShift, intensity: p.intensity })),
-            phase.peaks.map(p => ({ two_theta: p.t, intensity: p.i })),
-            TOLERANCE
-          );
-
-          const geom = computeCandidateGeometryDiagnostics(matchedDetails, estShift);
-          const convSimPct = Number(Math.min(100, Math.max(0, convSimilarity * 100)).toFixed(1));
-          const { hanawaltFom, epistemicUncertainty } = computeFomAndUncertainty(
-            phase.peaks,
-            matchedDetails,
-            estShift,
-            convSimPct,
-            pythonValidatedScore,
-            finalConfidence
-          );
-
-          const rawCandidate: DLPhaseCandidate = {
-            phase_name: phase.name, 
-            formula: phase.formula, 
-            card_id: phase.cardId, 
-            confidence_score: parseFloat(finalConfidence.toFixed(1)),
-            mlValidationScore: parseFloat(pythonValidatedScore.toFixed(1)),
-            match_quality: matchQuality,
-            matched_peaks: matchedDetails,
-            elements: (phase as any).elements,
-            zeroShiftDeg: Number(estShift.toFixed(3)),
-            dSpacingRmseA: geom.dSpacingRmseA,
-            rmsAngleShift: geom.rmsAngleShift,
-            fitted_strain_pct: geom.fittedStrainPct,
-            hanawaltFom,
-            cosineSimilarity: convSimPct,
-            epistemicUncertainty,
-            rirValue: estimateCalibratedRIR(phase.name, phase.density, phase.rir),
-            coverageRatio: Number((matchedPeaksCount / Math.max(1, phase.peaks.length)).toFixed(2)),
-            isUserCustom: Boolean(phase.isUserCustomMaterial),
-            description: phase.description,
-            crystalSystem: phase.crystalSystem,
-            spaceGroup: phase.spaceGroup,
-            density: phase.density,
-            applications: phase.applications,
-            materialType: phase.materialType || "Mineral/Metal",
-            molecularWeight: phase.molecularWeight,
-            bandGap: phase.bandGap,
-            elasticModulus: phase.elasticModulus,
-            magneticProperties: phase.magneticProperties,
-            opticalProperties: phase.opticalProperties,
-            hazards: phase.hazards,
-            thermalConductivity: phase.thermalConductivity,
-            meltingPoint: phase.meltingPoint,
-            vickersHardness: phase.vickersHardness,
-            poissonsRatio: phase.poissonsRatio,
-            electricalResistivity: phase.electricalResistivity,
-            dielectricConstant: phase.dielectricConstant,
-            thermalExpansion: phase.thermalExpansion
-          };
-          
-          bestPhase = enhancePhaseCandidateProperties(rawCandidate);
-        }
-      });
-      
-      if (bestPhase && bestPhaseIdx !== -1) {
-        identifiedPhases.push(bestPhase);
-        const phaseToStrip = availableDB[bestPhaseIdx];
-        const stripShift = estimatePhaseZeroShift(remainingPoints, phaseToStrip.peaks);
-        
-        const scaleRatios: number[] = [];
-        for (const ref of phaseToStrip.peaks) {
-          const hit = remainingPoints.find(p => Math.abs((ref.t + stripShift) - p.twoTheta) <= TOLERANCE);
-          if (hit && ref.i >= 15) {
-            scaleRatios.push(hit.intensity / Math.max(1, ref.i));
-          }
-        }
-        const phaseScale = scaleRatios.length > 0
-          ? scaleRatios.reduce((a, b) => a + b, 0) / scaleRatios.length
-          : 0.85;
-
-        const stripTolerance = Math.max(0.18, TOLERANCE * 1.15);
-        remainingPoints = remainingPoints
-          .map(p => {
-            const matchingRef = phaseToStrip.peaks.find(ref => Math.abs((ref.t + stripShift) - p.twoTheta) <= stripTolerance);
-            if (!matchingRef) return p;
-            const subtractedI = p.intensity - matchingRef.i * phaseScale;
-            return { ...p, intensity: Math.max(0, subtractedI) };
-          })
-          .filter(p => p.intensity > Math.max(3.5, (p.initialIntensity || 100) * 0.08));
-        
-        availableDB.splice(bestPhaseIdx, 1);
-      } else {
-        break;
       }
+
+      if (!bestScored || bestDbIdx === -1) break;
+
+      selectedEntries.push({
+        candidate: bestScored.candidate,
+        refGrid: bestScored.refGrid,
+        rir: bestScored.candidate.rirValue || 1.0,
+      });
+
+      // Compute median intensity scale factor for clean peak subtraction
+      const scaleRatios: number[] = [];
+      for (const mp of bestScored.candidate.matched_peaks || []) {
+        if (mp.refI >= 15) {
+          const hit = remainingPeaks.find((p) => Math.abs(p.twoTheta - mp.obsT) <= 0.05);
+          if (hit) scaleRatios.push(hit.intensity / Math.max(1, mp.refI));
+        }
+      }
+      scaleRatios.sort((a, b) => a - b);
+      const phaseScale =
+        scaleRatios.length > 0 ? scaleRatios[Math.floor(scaleRatios.length / 2)] : 0.85;
+
+      const stripTol = Math.max(0.22, BASE_TOLERANCE * 1.15);
+      remainingPeaks = remainingPeaks
+        .map((p) => {
+          const matchingRef = bestScored!.evalRefPeaks.find((ref: { t: number; i: number }) => {
+            const tanT = Math.tan(((ref.t / 2) * Math.PI) / 180);
+            const alignedT = ref.t + bestScored!.estShift + bestScored!.estStrainCoeff * tanT;
+            return Math.abs(alignedT - p.twoTheta) <= stripTol;
+          });
+          if (!matchingRef) return p;
+          const subtractedI = p.intensity - matchingRef.i * phaseScale;
+          return { ...p, intensity: Math.max(0, subtractedI) };
+        })
+        .filter((p) => p.intensity >= 5.5);
+
+      // Re-normalize remaining peaks so secondary phases maintain crisp contrast
+      if (remainingPeaks.length > 0) {
+        const remMax = Math.max(...remainingPeaks.map((p) => p.intensity), 1);
+        if (remMax < 45) {
+          remainingPeaks = remainingPeaks.map((p) => ({
+            ...p,
+            intensity: Number(((p.intensity / remMax) * 100).toFixed(2)),
+          }));
+        }
+      }
+
+      availableDB.splice(bestDbIdx, 1);
     }
-    
-    const sortedMix = identifiedPhases.sort((a,b) => b.confidence_score - a.confidence_score);
+
+    // Joint Whole-Pattern NNLS Verification & Chung RIR Quantitative Weighting
+    let finalMixCandidates: DLPhaseCandidate[] = [];
+    if (selectedEntries.length > 0) {
+      const nnls = refineMixtureWeightsNNLS(
+        S_obs_full,
+        selectedEntries.map((e) => e.refGrid),
+        selectedEntries.map((e) => e.rir)
+      );
+
+      // Prune false-positive phases with negligible NNLS profile weight (< 2.5%), always keeping #1
+      const keptIndices = selectedEntries
+        .map((_, idx) => idx)
+        .filter((idx) => idx === 0 || nnls.rirWeightPcts[idx] >= 2.5);
+
+      const keptRirSum = keptIndices.reduce((s, idx) => s + nnls.rirWeightPcts[idx], 0) || 100;
+      finalMixCandidates = keptIndices.map((idx) => {
+        const base = selectedEntries[idx].candidate;
+        const normWt = Number(((nnls.rirWeightPcts[idx] / keptRirSum) * 100).toFixed(1));
+        return {
+          ...base,
+          nnlsWeightPct: normWt,
+          weightFraction: normWt,
+          nnlsUncertaintyPct: nnls.uncertaintiesPct[idx],
+          rwp: nnls.rwpPct,
+        };
+      });
+
+      finalMixCandidates.sort((a, b) => (b.nnlsWeightPct ?? b.confidence_score) - (a.nnlsWeightPct ?? a.confidence_score));
+    }
+
     return {
-      module: "DL-Phase-ID-Smart-Mixture",
-      candidates: sortedMix,
-      diagnostics: buildDiagnostics(sortedMix, true),
+      module: 'DL-Phase-ID-Smart-Mixture',
+      candidates: finalMixCandidates,
+      diagnostics: buildDiagnostics(finalMixCandidates, true),
     };
   }
 
-  const candidates: DLPhaseCandidate[] = [];
-  const totalInputEnergy = inputPoints.reduce((sum, p) => sum + p.intensity, 0);
+  // ==================== SINGLE-PHASE MULTI-HEAD NEURAL IDENTIFICATION ====================
+  const scoredCandidates: Array<{ candidate: DLPhaseCandidate; rawScore: number }> = [];
 
   for (const phase of DB) {
-    let matchScore = 0;
-    let maxPossibleScore = 0;
-    let matchedPeaksCount = 0;
-    const matchedDetails: any[] = [];
-    const estShift = estimatePhaseZeroShift(inputPoints, phase.peaks);
-
-    for (const refPeak of phase.peaks) {
-      maxPossibleScore += 10 * (Math.log10(refPeak.i + 10) / 2);
-      if (inputPoints.length === 0) continue;
-      
-      const shiftedRefT = refPeak.t + estShift;
-      const closest = inputPoints.reduce((prev, curr) => {
-        return (Math.abs(curr.twoTheta - shiftedRefT) < Math.abs(prev.twoTheta - shiftedRefT) ? curr : prev);
-      });
-      
-      const diff = Math.abs(closest.twoTheta - shiftedRefT);
-      
-      if (diff <= TOLERANCE) {
-        matchedPeaksCount++;
-        const positionWeight = 1 - Math.pow(diff / TOLERANCE, 2); 
-        const intensityWeight = Math.log10(refPeak.i + 10) / 2;
-        
-        let scoreInc = (10 * positionWeight * intensityWeight);
-        const relativeIntensityMatch = Math.min(refPeak.i + 10, closest.intensity + 10) / Math.max(refPeak.i + 10, closest.intensity + 10);
-        scoreInc *= (0.8 + 0.2 * relativeIntensityMatch);
-        
-        let hklMatched = false;
-        if ((closest as any).h !== undefined && refPeak.h !== undefined) {
-          if ((closest as any).h === refPeak.h && (closest as any).k === refPeak.k && (closest as any).l === refPeak.l) {
-            scoreInc *= 1.25;
-            hklMatched = true;
-          }
-        }
-
-        matchScore += scoreInc;
-        matchedDetails.push({ 
-          refT: refPeak.t, 
-          obsT: closest.twoTheta, 
-          refI: refPeak.i, 
-          obsI: closest.intensity, 
-          h: refPeak.h, 
-          k: refPeak.k, 
-          l: refPeak.l,
-          obsH: (closest as any).h,
-          obsK: (closest as any).k,
-          obsL: (closest as any).l,
-          hklMatched
-        });
-      }
+    const scored = scorePhaseCandidate(phase, salientObsPeaks, obsCnnFull, false);
+    if (scored) {
+      scoredCandidates.push({ candidate: scored.candidate, rawScore: scored.rawScore });
     }
-
-    if (matchedPeaksCount === 0) continue;
-
-    const refCacheKey = isNonCuLambda ? `${phase.name}@${targetLambda.toFixed(4)}` : phase.name;
-    const cachedRef = getCachedConvolvedReference(
-      refCacheKey,
-      phase.peaks,
-      kernelSize,
-      engineConfig?.kernelProfile,
-      !!engineConfig?.batchNorm,
-      isMultiScale,
-      poolType,
-      engineConfig
-    );
-    
-    const Conv_ref = cachedRef.convRef;
-    let convSimilarity = cosineSimilarity(Pooled_obs, Conv_ref);
-    const derivSim = Math.max(0, cosineSimilarity(Deriv_obs, computeFirstDeriv(Conv_ref)));
-
-    if (isMultiScale && Conv_obs_wide && cachedRef.convRefWide) {
-      const similarityWide = cosineSimilarity(Conv_obs_wide, cachedRef.convRefWide);
-      convSimilarity = 0.5 * convSimilarity + 0.32 * similarityWide + 0.18 * derivSim;
-    } else {
-      convSimilarity = 0.8 * convSimilarity + 0.2 * derivSim;
-    }
-
-    let activatedSimilarity = convSimilarity;
-    if (activationName === "ReLU") {
-      activatedSimilarity = Math.max(0, convSimilarity);
-    } else if (activationName === "LeakyReLU") {
-      activatedSimilarity = convSimilarity > 0 ? convSimilarity : convSimilarity * 0.1;
-    } else if (activationName === "GELU") {
-      const x = convSimilarity * 2;
-      activatedSimilarity = (0.5 * x * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (x + 0.044715 * Math.pow(x, 3))))) / 2;
-    } else if (activationName === "Sigmoid") {
-      activatedSimilarity = 1 / (1 + Math.exp(-8 * (convSimilarity - 0.4)));
-    } else if (activationName === "Swish" || activationName === "SiLU") {
-      activatedSimilarity = convSimilarity * (1 / (1 + Math.exp(-convSimilarity * 2)));
-    } else if (activationName === "ELU") {
-      activatedSimilarity = convSimilarity > 0 ? convSimilarity : (Math.exp(convSimilarity) - 1);
-    }
-
-    let unmatchedInputEnergy = 0;
-    const maxInputI = Math.max(1, ...inputPoints.map((p) => p.intensity));
-    let significantObsTotal = 0;
-    let significantObsMatched = 0;
-    for (const inputPeak of inputPoints) {
-      const hasMatch = phase.peaks.some(ref => Math.abs((ref.t + estShift) - inputPeak.twoTheta) <= TOLERANCE);
-      const isSig = inputPeak.intensity >= maxInputI * 0.05;
-      if (isSig) {
-        significantObsTotal++;
-        if (hasMatch) significantObsMatched++;
-      }
-      if (!hasMatch) {
-        unmatchedInputEnergy += inputPeak.intensity;
-      }
-    }
-    
-    const totalRefPeaks = phase.peaks.length;
-    const coverage = matchedPeaksCount / Math.max(1, totalRefPeaks);
-    const obsCoverage = significantObsTotal > 0 ? significantObsMatched / significantObsTotal : coverage;
-    const harmonicCoverage = (coverage + obsCoverage) > 0 ? (2 * coverage * obsCoverage) / (coverage + obsCoverage) : 0;
-    
-    let baseConfidence = maxPossibleScore > 0 ? Math.min(100, (matchScore / maxPossibleScore) * 100) : 0;
-    let confidence = (0.32 * activatedSimilarity * 100) + (0.50 * baseConfidence) + (0.18 * harmonicCoverage * 100);
-    
-    const mainPeak = phase.peaks.reduce((prev, curr) => curr.i > prev.i ? curr : prev, {t: 0, i: -1});
-    const mainPeakMatched = matchedDetails.some(md => md.refT === mainPeak.t);
-    
-    if (!mainPeakMatched && mainPeak.i > 0) {
-      confidence *= 0.1;
-    } else if (mainPeakMatched) {
-      confidence *= 1.18;
-    }
-
-    const top3Ref = [...phase.peaks].sort((a, b) => b.i - a.i).slice(0, 3);
-    const top3Hits = top3Ref.filter(rp => matchedDetails.some(md => md.refT === rp.t)).length;
-    if (top3Hits === 3) confidence *= 1.10;
-
-    if (harmonicCoverage > 0.85) confidence *= 1.12;
-    else if (coverage < 0.2) confidence *= 0.5;
-
-    if (totalInputEnergy > 0) {
-      const impurityRatio = unmatchedInputEnergy / totalInputEnergy;
-      confidence *= (1 - (impurityRatio * 0.48));
-    }
-
-    // In Single-Phase mode, slightly prefer pure single-phase crystallographic standards over composite multi-phase cards
-    const isCompositeCard = typeof phase.formula === 'string' && phase.formula.includes('+');
-    if (isCompositeCard) {
-      confidence *= 0.86;
-    }
-
-    const precisionAvg = matchedDetails.length > 0 
-      ? matchedDetails.reduce((acc, md) => acc + Math.max(0, 1 - Math.abs((md.refT + estShift) - md.obsT)/TOLERANCE), 0) / matchedDetails.length
-      : 0;
-    confidence += Math.min(6, matchedPeaksCount * 0.65) + precisionAvg * 4.5;
-
-    let finalConfidence = confidence;
-
-    if (engineConfig?.optimization === 'Adam') {
-       if (precisionAvg > 0.8) finalConfidence *= (1.0 + (engineConfig.learningRate || 0.001) * 50); 
-       else finalConfidence *= (1.0 - (engineConfig.learningRate || 0.001) * 20);
-    } else if (engineConfig?.optimization === 'RMSProp') {
-       finalConfidence = finalConfidence > 60 ? finalConfidence * 1.05 : finalConfidence * 0.95;
-    } else if (engineConfig?.optimization === 'SGD') {
-       const lrFactor = (engineConfig.learningRate || 0.001) * 90;
-       if (precisionAvg > 0.7) {
-         finalConfidence *= (1.0 + lrFactor * precisionAvg);
-       } else {
-         finalConfidence *= (1.0 - lrFactor * (1.0 - precisionAvg));
-       }
-    } else if (engineConfig?.optimization === 'AdamW') {
-       const weightDecay = 0.012;
-       const regularizer = totalInputEnergy > 0 ? (1.0 - (weightDecay * unmatchedInputEnergy / totalInputEnergy)) : 1.0;
-       if (precisionAvg > 0.8) {
-         finalConfidence *= (1.0 + (engineConfig.learningRate || 0.001) * 45) * regularizer;
-       } else {
-         finalConfidence *= (1.0 - (engineConfig.learningRate || 0.001) * 25) * regularizer;
-       }
-    }
-
-    finalConfidence = Math.min(99.9, Math.max(0, finalConfidence));
-    if (finalConfidence <= 15) continue;
-    
-    let matchQuality = "Low";
-    if (finalConfidence > 85) matchQuality = "Excellent";
-    else if (finalConfidence > 65) matchQuality = "Good";
-    else if (finalConfidence > 40) matchQuality = "Possible";
-
-    const pythonValidatedScore = evaluateMLValidationScore(
-      inputPoints.map(p => ({ two_theta: p.twoTheta - estShift, intensity: p.intensity })),
-      phase.peaks.map(p => ({ two_theta: p.t, intensity: p.i })),
-      Math.max(0.18, TOLERANCE * 0.7)
-    );
-
-    const geom = computeCandidateGeometryDiagnostics(matchedDetails, estShift);
-    const convSimPct = Number(Math.min(100, Math.max(0, convSimilarity * 100)).toFixed(1));
-    const { hanawaltFom, epistemicUncertainty } = computeFomAndUncertainty(
-      phase.peaks,
-      matchedDetails,
-      estShift,
-      convSimPct,
-      pythonValidatedScore,
-      finalConfidence
-    );
-
-    const rawCandidate: DLPhaseCandidate = { 
-      phase_name: phase.name, 
-      formula: phase.formula, 
-      card_id: phase.cardId, 
-      confidence_score: parseFloat(finalConfidence.toFixed(1)),
-      mlValidationScore: parseFloat(pythonValidatedScore.toFixed(1)),
-      raw_score: confidence,
-      match_quality: matchQuality,
-      matched_peaks: matchedDetails,
-      elements: (phase as any).elements,
-      zeroShiftDeg: Number(estShift.toFixed(3)),
-      dSpacingRmseA: geom.dSpacingRmseA,
-      rmsAngleShift: geom.rmsAngleShift,
-      fitted_strain_pct: geom.fittedStrainPct,
-      hanawaltFom,
-      cosineSimilarity: convSimPct,
-      epistemicUncertainty,
-      rirValue: estimateCalibratedRIR(phase.name, phase.density, phase.rir),
-      coverageRatio: Number(coverage.toFixed(2)),
-      isUserCustom: Boolean(phase.isUserCustomMaterial),
-      description: phase.description,
-      crystalSystem: phase.crystalSystem,
-      spaceGroup: phase.spaceGroup,
-      density: phase.density,
-      applications: phase.applications,
-      materialType: phase.materialType || "Mineral/Metal",
-      molecularWeight: phase.molecularWeight,
-      bandGap: phase.bandGap,
-      elasticModulus: phase.elasticModulus,
-      magneticProperties: phase.magneticProperties,
-      opticalProperties: phase.opticalProperties,
-      hazards: phase.hazards,
-      thermalConductivity: phase.thermalConductivity,
-      meltingPoint: phase.meltingPoint,
-      vickersHardness: phase.vickersHardness,
-      poissonsRatio: phase.poissonsRatio,
-      electricalResistivity: phase.electricalResistivity,
-      dielectricConstant: phase.dielectricConstant,
-      thermalExpansion: phase.thermalExpansion
-    };
-
-    candidates.push(enhancePhaseCandidateProperties(rawCandidate));
   }
 
-  candidates.sort((a,b) => (b as any).raw_score - (a as any).raw_score);
+  scoredCandidates.sort((a, b) => b.rawScore - a.rawScore);
+  const candidates = scoredCandidates.map((item) => item.candidate);
 
   return {
-    module: "DL-Phase-ID-Smart",
+    module: 'DL-Phase-ID-Smart',
     candidates,
     diagnostics: buildDiagnostics(candidates, false),
   };

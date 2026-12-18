@@ -13,6 +13,7 @@ import {
   analyzeAndAutoTuneEngine,
   EmpiricalSpectralDiagnostics,
 } from "../utils/dlPhysicsNeuralEngine";
+import { prepareCleanMLPeaks } from "../utils/phaseIdMLEngine";
 import { playSynthTone } from "../utils/sound";
 import { analyzePhaseID } from "../services/geminiService";
 import { PhaseIDCoreControlStrip } from "./deeplearning/PhaseIDCoreControlStrip";
@@ -2617,33 +2618,30 @@ ${selectedCandidate.applications?.join(", ") || "N/A"}
   };
 
   const dlExperimentalPeaks = React.useMemo(() => {
-    if (selectedCandidate?.matched_peaks && selectedCandidate.matched_peaks.length > 0) {
-      return selectedCandidate.matched_peaks.map((p) => ({
-        twoTheta: p.obsT || p.refT,
-        intensity: p.refI || 50
-      }));
+    // Always extract genuine experimental Bragg peaks directly from the user's raw scan
+    // (never substitute selectedCandidate's reference intensities refI, which drops secondary/impurity peaks)
+    if (parsedPoints && parsedPoints.length > 0) {
+      return prepareCleanMLPeaks(parsedPoints);
     }
-    if (parsedPoints && parsedPoints.length > 5) {
-      return parsedPoints
-        .filter((p) => p.intensity > 5)
-        .slice(0, 15)
-        .map((p) => ({ twoTheta: p.twoTheta, intensity: p.intensity }));
-    }
-    return [
-      { twoTheta: 20.85, intensity: 35 },
-      { twoTheta: 26.65, intensity: 100 },
-      { twoTheta: 36.54, intensity: 12 },
-      { twoTheta: 50.14, intensity: 14 },
-      { twoTheta: 59.98, intensity: 9 }
-    ];
-  }, [selectedCandidate, parsedPoints]);
+    return prepareCleanMLPeaks([]);
+  }, [parsedPoints]);
 
   const handleApplyMLPhase = (phaseName: string) => {
     if (result?.candidates && result.candidates.length > 0) {
-      const match = result.candidates.find((c) =>
-        c.phase_name.toLowerCase().includes(phaseName.toLowerCase()) ||
-        phaseName.toLowerCase().includes(c.phase_name.toLowerCase())
-      );
+      const normalized = phaseName.toLowerCase();
+      const coreToken = normalized.split('(')[0].replace(/standard|alpha-|tetragonal-/g, '').trim();
+      const formulaMatch = phaseName.match(/\(([^)]+)\)/)?.[1]?.toLowerCase().replace(/alpha-|tetragonal-|si-srm640/g, '').trim();
+
+      const match = result.candidates.find((c) => {
+        const cName = c.phase_name.toLowerCase();
+        const cFormula = (c.formula || '').toLowerCase();
+        return (
+          cName.includes(normalized) ||
+          normalized.includes(cName) ||
+          (coreToken.length >= 3 && cName.includes(coreToken)) ||
+          (formulaMatch && formulaMatch.length >= 2 && (cFormula.includes(formulaMatch) || cName.includes(formulaMatch)))
+        );
+      });
       if (match) {
         setSelectedCandidate(match);
       } else {

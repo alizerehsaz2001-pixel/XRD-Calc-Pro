@@ -24,6 +24,7 @@ import {
   RIETVELD_STEPS,
 } from './protocolData';
 import { LatexBlock, LatexInline, ProtocolHeader, StatusIndicator } from './ProtocolShared';
+import { MarchDollaseMorphologySVG, QpaCompositionRingSVG } from './GuideVisualGraphics';
 
 interface RietveldProtocolSectionProps {
   activeSubTab: ProtocolSubTab;
@@ -532,44 +533,111 @@ if __name__ == "__main__":
               </div>
             </div>
 
-            <div className="bg-slate-900/70 rounded-xl border border-slate-800 p-3">
-              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
-                <span>DIFFRACTION PROFILE: Y_obs (Circles) vs Y_calc (Line)</span>
+            <div className="bg-[#040812] rounded-xl border border-slate-800 p-3.5 relative overflow-hidden">
+              <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 mb-2">
+                <span>DIFFRACTION PROFILE: Y_obs (Ref) vs Y_calc (Model)</span>
                 <div className="flex gap-3">
                   <span className="text-cyan-400">— Y_calc</span>
-                  <span className="text-amber-400">| hkl</span>
-                  <span className="text-rose-400">— Y_obs - Y_calc</span>
+                  <span className="text-amber-400">◆ hkl</span>
+                  <span className="text-rose-400">— Residual</span>
                 </div>
               </div>
-              <svg viewBox="0 0 430 180" className="w-full h-56">
-                <line x1="25" y1="115" x2="415" y2="115" stroke="rgba(148,163,184,0.25)" strokeWidth="1" />
-                <line x1="25" y1="148" x2="415" y2="148" stroke="rgba(148,163,184,0.18)" strokeWidth="0.8" strokeDasharray="3 3" />
+              <svg viewBox="0 0 430 184" className="w-full h-56">
+                <defs>
+                  <linearGradient id="riet-calc-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor={divergedMode ? '#f43f5e' : '#22d3ee'} stopOpacity="0.3" />
+                    <stop offset="100%" stopColor={divergedMode ? '#f43f5e' : '#22d3ee'} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {/* Precision Grid */}
+                {[30, 58, 86].map((y) => (
+                  <line key={y} x1="25" y1={y} x2="415" y2={y} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                ))}
+                {[90, 165, 240, 315, 390].map((x) => (
+                  <line key={x} x1={x} y1="14" x2={x} y2="115" stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                ))}
+                <line x1="25" y1="115" x2="415" y2="115" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+                <line x1="25" y1="14" x2="25" y2="115" stroke="rgba(148,163,184,0.3)" strokeWidth="0.9" />
+                {/* Residual center band */}
+                <rect x="25" y="136" width="390" height="24" fill="rgba(244,63,94,0.04)" />
+                <line x1="25" y1="148" x2="415" y2="148" stroke="rgba(148,163,184,0.22)" strokeWidth="0.8" strokeDasharray="3 3" />
+                {/* Y_calc shaded prism area */}
+                <polygon
+                  fill="url(#riet-calc-fill)"
+                  points={`25,115 ${rietveldProfile.pts.map((p) => `${p.x.toFixed(1)},${p.calc.toFixed(1)}`).join(' ')} 415,115`}
+                />
+                {/* Y_obs reference curve */}
                 <polyline
                   fill="none"
                   stroke="#94a3b8"
-                  strokeWidth="1.2"
-                  strokeDasharray="2 2"
+                  strokeWidth="1.25"
+                  strokeDasharray="2.5 2"
                   points={rietveldProfile.pts.map((p) => `${p.x.toFixed(1)},${p.obs.toFixed(1)}`).join(' ')}
                 />
+                {/* Y_calc curve */}
                 <polyline
                   fill="none"
                   stroke={divergedMode ? '#f43f5e' : '#22d3ee'}
-                  strokeWidth="2"
+                  strokeWidth="2.1"
                   points={rietveldProfile.pts.map((p) => `${p.x.toFixed(1)},${p.calc.toFixed(1)}`).join(' ')}
                 />
+                {/* Bragg hkl ticks with diamond accents */}
                 {rietveldProfile.braggTicks.map((bx, i) => (
-                  <line key={i} x1={bx} y1="120" x2={bx} y2="127" stroke="#fbbf24" strokeWidth="1.8" />
+                  <g key={i}>
+                    <line x1={bx} y1="119" x2={bx} y2="127" stroke="#fbbf24" strokeWidth="1.6" />
+                    <polygon points={`${bx},127 ${bx + 2.2},129.5 ${bx},132 ${bx - 2.2},129.5`} fill="#fbbf24" />
+                  </g>
                 ))}
+                {/* Residual difference curve */}
                 <polyline
                   fill="none"
                   stroke="#fb7185"
-                  strokeWidth="1.3"
+                  strokeWidth="1.35"
                   points={rietveldProfile.pts.map((p) => `${p.x.toFixed(1)},${p.diff.toFixed(1)}`).join(' ')}
                 />
-                <text x="25" y="175" fontSize="8" fontFamily="monospace" fill="#64748b">20° 2θ</text>
-                <text x="220" y="175" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="middle">Residuals (Y_obs − Y_calc)</text>
-                <text x="415" y="175" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="end">78° 2θ</text>
+                <text x="25" y="178" fontSize="8" fontFamily="monospace" fill="#64748b">20° 2θ</text>
+                <text x="220" y="178" fontSize="8" fontFamily="monospace" fill="#94a3b8" textAnchor="middle">Residuals (Y_obs − Y_calc)</text>
+                <text x="415" y="178" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="end">78° 2θ</text>
               </svg>
+            </div>
+
+            {/* 5-Gate R_wp Convergence Trajectory Strip */}
+            <div className="grid grid-cols-5 gap-1.5 pt-1">
+              {RIETVELD_STEPS.map((st) => {
+                const active = !divergedMode && st.step <= unlockedStep;
+                const barH = Math.max(18, Math.min(100, (st.metrics.rFactor / 40) * 100));
+                return (
+                  <button
+                    key={st.step}
+                    type="button"
+                    onClick={() => {
+                      setDivergedMode(false);
+                      setUnlockedStep(st.step);
+                    }}
+                    className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 border-cyan-500/40'
+                        : 'bg-slate-900/40 border-slate-800/80 opacity-60 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-400">
+                      <span>G{st.step}</span>
+                      <span className={active ? 'text-cyan-400 font-bold tabular-nums' : 'tabular-nums'}>
+                        {st.metrics.rFactor}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-200 ${
+                          st.step === 5 ? 'bg-emerald-400' : 'bg-cyan-400'
+                        }`}
+                        style={{ width: `${barH}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -632,7 +700,7 @@ if __name__ == "__main__":
 
               <svg
                 viewBox="0 0 240 240"
-                className="w-full max-w-[300px] mx-auto bg-slate-900 rounded-xl border border-slate-800 cursor-crosshair"
+                className="w-full max-w-[300px] mx-auto bg-[#040812] rounded-xl border border-slate-800 cursor-crosshair"
                 onClick={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ux = Math.max(0.02, Math.min(0.98, ((e.clientX - rect.left) / rect.width - 0.1) / 0.8));
@@ -649,33 +717,99 @@ if __name__ == "__main__":
                   }
                 }}
               >
+                <defs>
+                  <radialGradient id="sym-cell-glow" cx="50%" cy="50%" r="55%">
+                    <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.1" />
+                    <stop offset="100%" stopColor="#040812" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                {/* Translucent Unit Cell Field & Asymmetric Quadrant Tint */}
+                <rect x="24" y="24" width="192" height="192" fill="url(#sym-cell-glow)" />
+                <rect x="24" y="120" width="96" height="96" fill="rgba(251,191,36,0.04)" />
                 {[0, 0.25, 0.5, 0.75, 1].map((g) => {
                   const p = 24 + g * 192;
                   return (
                     <g key={g}>
-                      <line x1={p} y1="24" x2={p} y2="216" stroke={g === 0.5 ? '#475569' : '#1e293b'} strokeWidth="1" strokeDasharray={g === 0.5 ? '3 3' : undefined} />
-                      <line x1="24" y1={p} x2="216" y2={p} stroke={g === 0.5 ? '#475569' : '#1e293b'} strokeWidth="1" strokeDasharray={g === 0.5 ? '3 3' : undefined} />
+                      <line x1={p} y1="24" x2={p} y2="216" stroke={g === 0.5 ? '#475569' : '#1e293b'} strokeWidth={g === 0.5 ? '1.1' : '0.8'} strokeDasharray={g === 0.5 ? '3 3' : undefined} />
+                      <line x1="24" y1={p} x2="216" y2={p} stroke={g === 0.5 ? '#475569' : '#1e293b'} strokeWidth={g === 0.5 ? '1.1' : '0.8'} strokeDasharray={g === 0.5 ? '3 3' : undefined} />
                     </g>
                   );
                 })}
-                <rect x="24" y="24" width="192" height="192" fill="none" stroke="#64748b" strokeWidth="1.5" />
+                {/* Diagonal Mirror Reference */}
+                <line x1="24" y1="216" x2="216" y2="24" stroke="#334155" strokeWidth="0.7" strokeDasharray="2 4" opacity="0.55" />
+                <rect x="24" y="24" width="192" height="192" fill="none" stroke="#64748b" strokeWidth="1.4" />
+                {/* Cell Center Inversion / Symmetry Diamond */}
+                <polygon points="120,116 124,120 120,124 116,120" fill="none" stroke="#64748b" strokeWidth="1" />
+
+                {/* Orbit Vector Rays from Source Atom to Equivalent Sites */}
+                {(() => {
+                  const src = orbitPoints.find((p) => p.isSource) ?? orbitPoints[0];
+                  if (!src) return null;
+                  const su = symmetryPlane === 'ab' ? src.x : symmetryPlane === 'bc' ? src.y : src.x;
+                  const sv = symmetryPlane === 'ab' ? src.y : symmetryPlane === 'bc' ? src.z : src.z;
+                  const sx = 24 + su * 192;
+                  const sy = 216 - sv * 192;
+                  return orbitPoints.map((pt, i) => {
+                    if (pt.isSource) return null;
+                    const u = symmetryPlane === 'ab' ? pt.x : symmetryPlane === 'bc' ? pt.y : pt.x;
+                    const v = symmetryPlane === 'ab' ? pt.y : symmetryPlane === 'bc' ? pt.z : pt.z;
+                    const tx = 24 + u * 192;
+                    const ty = 216 - v * 192;
+                    return (
+                      <line
+                        key={`ray-${i}`}
+                        x1={sx}
+                        y1={sy}
+                        x2={tx}
+                        y2={ty}
+                        stroke={i === safeOpIdx ? '#22d3ee' : '#6366f1'}
+                        strokeWidth={i === safeOpIdx ? '1.4' : '0.75'}
+                        strokeDasharray={i === safeOpIdx ? undefined : '2.5 2.5'}
+                        opacity={i === safeOpIdx ? 0.85 : 0.35}
+                      />
+                    );
+                  });
+                })()}
+
+                {/* Equivalent Orbit Nodes */}
                 {orbitPoints.map((pt, i) => {
                   const u = symmetryPlane === 'ab' ? pt.x : symmetryPlane === 'bc' ? pt.y : pt.x;
                   const v = symmetryPlane === 'ab' ? pt.y : symmetryPlane === 'bc' ? pt.z : pt.z;
                   const depth = symmetryPlane === 'ab' ? pt.z : symmetryPlane === 'bc' ? pt.x : pt.y;
                   const cx = 24 + u * 192;
                   const cy = 216 - v * 192;
+                  const isActiveOp = i === safeOpIdx;
                   return (
                     <g key={i}>
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={pt.isSource ? 6 : 4.5}
-                        fill={pt.isSource ? '#fbbf24' : i === safeOpIdx ? '#22d3ee' : '#818cf8'}
-                        stroke="#0f172a"
-                        strokeWidth="1.2"
-                      />
-                      <text x={cx + 6} y={cy - 4} fontSize="7" fontFamily="monospace" fill="#cbd5e1">
+                      {(pt.isSource || isActiveOp) && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={pt.isSource ? 10 : 8.5}
+                          fill="none"
+                          stroke={pt.isSource ? '#fbbf24' : '#22d3ee'}
+                          strokeWidth="0.9"
+                          opacity="0.5"
+                        />
+                      )}
+                      {pt.isSource ? (
+                        <polygon
+                          points={`${cx},${cy - 6} ${cx + 6},${cy} ${cx},${cy + 6} ${cx - 6},${cy}`}
+                          fill="#fbbf24"
+                          stroke="#040812"
+                          strokeWidth="1.2"
+                        />
+                      ) : (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={isActiveOp ? 5.2 : 4.2}
+                          fill={isActiveOp ? '#22d3ee' : '#818cf8'}
+                          stroke="#040812"
+                          strokeWidth="1.1"
+                        />
+                      )}
+                      <text x={cx + 7} y={cy - 5} fontSize="7" fontFamily="monospace" fill={isActiveOp ? '#67e8f9' : '#cbd5e1'}>
                         {depth.toFixed(2)}
                       </text>
                     </g>
@@ -831,21 +965,37 @@ if __name__ == "__main__":
                       <input type="range" min="0" max="1" step="0.05" value={etaMix} onChange={(e) => setEtaMix(parseFloat(e.target.value))} className="w-full accent-cyan-500" />
                     </div>
                   </div>
-                  <svg viewBox="0 0 220 75" className="w-full h-24 bg-slate-950 rounded-xl border border-slate-800">
-                    <line x1="15" y1="62" x2="205" y2="62" stroke="rgba(148,163,184,0.3)" strokeWidth="1" />
-                    <polyline
-                      fill="none"
-                      stroke="#22d3ee"
-                      strokeWidth="2"
-                      points={Array.from({ length: 81 }, (_, i) => {
+                  <svg viewBox="0 0 220 82" className="w-full h-24 bg-[#040812] rounded-xl border border-slate-800">
+                    <defs>
+                      <linearGradient id="pv-asym-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.34" />
+                        <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    {[24, 44].map((y) => (
+                      <line key={y} x1="15" y1={y} x2="205" y2={y} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                    ))}
+                    <line x1="15" y1="64" x2="205" y2="64" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+                    <line x1="121.9" y1="12" x2="121.9" y2="64" stroke="#fbbf24" strokeWidth="0.8" strokeDasharray="2 2" opacity="0.65" />
+                    {(() => {
+                      const pts = Array.from({ length: 81 }, (_, i) => {
                         const dx = (i - 45) / 10;
                         const w = dx < 0 ? 0.55 + asymS * 18 : 0.55;
                         const g = Math.exp(-0.5 * (dx / w) * (dx / w));
                         const l = 1 / (1 + (dx / w) * (dx / w));
                         const y = 48 * (etaMix * l + (1 - etaMix) * g);
-                        return `${(15 + (i / 80) * 190).toFixed(1)},${(62 - y).toFixed(1)}`;
-                      }).join(' ')}
-                    />
+                        return `${(15 + (i / 80) * 190).toFixed(1)},${(64 - y).toFixed(1)}`;
+                      }).join(' ');
+                      return (
+                        <>
+                          <polygon points={`15,64 ${pts} 205,64`} fill="url(#pv-asym-fill)" />
+                          <polyline fill="none" stroke="#22d3ee" strokeWidth="2" points={pts} />
+                        </>
+                      );
+                    })()}
+                    <polygon points="121.9,12 124.7,15.5 121.9,19 119.1,15.5" fill="#fbbf24" />
+                    <text x="18" y="75" fontSize="7" fontFamily="monospace" fill="#64748b">Low-2θ Tail</text>
+                    <text x="202" y="75" fontSize="7" fontFamily="monospace" fill="#64748b" textAnchor="end">High-2θ</text>
                   </svg>
                 </div>
               </div>
@@ -929,22 +1079,33 @@ if __name__ == "__main__":
             ))}
           </div>
 
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
-              Normalized Phase Fraction Distribution
-            </span>
-            <div className="h-6 w-full rounded-lg overflow-hidden flex border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-bold">
-              {qpaComputed.map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{ width: `${p.wtPct}%` }}
-                  className={`h-full flex items-center justify-center truncate px-1 text-white ${
-                    idx === 0 ? 'bg-amber-500 text-slate-950' : idx === 1 ? 'bg-cyan-600' : 'bg-indigo-600'
-                  }`}
-                >
-                  {p.wtPct > 8 ? `${p.wtPct.toFixed(1)}%` : ''}
+          <div className="bg-white dark:bg-[#050914] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 relative overflow-hidden">
+            <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent pointer-events-none" />
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+              <div className="md:col-span-6">
+                <QpaCompositionRingSVG phases={qpaComputed} />
+              </div>
+              <div className="md:col-span-6 space-y-2">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 block">
+                  Normalized Phase Fraction Distribution
+                </span>
+                <div className="h-7 w-full rounded-lg overflow-hidden flex border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-bold">
+                  {qpaComputed.map((p, idx) => (
+                    <div
+                      key={idx}
+                      style={{ width: `${p.wtPct}%` }}
+                      className={`h-full flex items-center justify-center truncate px-1 text-white transition-all duration-200 ${
+                        idx === 0 ? 'bg-amber-500 text-slate-950' : idx === 1 ? 'bg-cyan-600' : 'bg-indigo-600'
+                      }`}
+                    >
+                      {p.wtPct > 8 ? `${p.wtPct.toFixed(1)}%` : ''}
+                    </div>
+                  ))}
                 </div>
-              ))}
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  ZMV normalization cancels incident beam flux without requiring an external internal standard.
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -999,56 +1160,108 @@ if __name__ == "__main__":
               </div>
             </div>
 
-            <div className="lg:col-span-8 bg-slate-950 p-5 rounded-2xl border border-slate-800 text-white space-y-3">
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <div className="lg:col-span-8 bg-[#040812] p-5 rounded-2xl border border-slate-800 text-white space-y-3 relative overflow-hidden">
+              <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent pointer-events-none" />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
                 <span>INSTRUMENTAL RESOLUTION CURVE (FWHM vs 2θ)</span>
-                <span className="text-amber-400">
+                <span className="text-amber-400 tabular-nums">
                   {cagHoverTheta !== null
                     ? (() => {
                         const tt = Math.round(cagHoverTheta);
                         const pt = cagliotiCurve.pts.find((p) => p.twoTheta === tt);
-                        return pt ? `2θ = ${pt.twoTheta}° | H = ${pt.fwhm.toFixed(4)}°` : '';
+                        return pt ? `2θ = ${pt.twoTheta}° · H = ${pt.fwhm.toFixed(4)}°` : '';
                       })()
                     : 'Hover plot for coordinate telemetry'}
                 </span>
               </div>
               <svg
-                viewBox="0 0 440 190"
+                viewBox="0 0 440 192"
                 className="w-full h-56 cursor-crosshair"
                 onMouseLeave={() => setCagHoverTheta(null)}
                 onMouseMove={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ux = ((e.clientX - rect.left) / rect.width) * 440;
-                  setCagHoverTheta(Math.max(10, Math.min(120, 10 + ((ux - 35) / 385) * 110)));
+                  setCagHoverTheta(Math.max(10, Math.min(120, 10 + ((ux - 40) / 380) * 110)));
                 }}
               >
-                <line x1="35" y1="160" x2="420" y2="160" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
-                <line x1="35" y1="20" x2="35" y2="160" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
-                <polyline
-                  fill="none"
-                  stroke="#fbbf24"
-                  strokeWidth="2.2"
-                  points={cagliotiCurve.pts
+                <defs>
+                  <linearGradient id="cag-area-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {/* Y-axis FWHM gridlines & labels */}
+                {[0.2, 0.4, 0.6, 0.8].map((fv) => {
+                  const y = 160 - (fv / 0.8) * 135;
+                  return (
+                    <g key={fv}>
+                      <line x1="40" y1={y} x2="420" y2={y} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                      <text x="34" y={y + 3} fontSize="7.5" fontFamily="monospace" fill="#64748b" textAnchor="end">
+                        {fv.toFixed(1)}°
+                      </text>
+                    </g>
+                  );
+                })}
+                {/* Vertical 2θ gridlines */}
+                {[30, 60, 90].map((deg) => {
+                  const x = 40 + ((deg - 10) / 110) * 380;
+                  return (
+                    <g key={deg}>
+                      <line x1={x} y1="20" x2={x} y2="160" stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                      <text x={x} y="176" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="middle">
+                        {deg}°
+                      </text>
+                    </g>
+                  );
+                })}
+                <line x1="40" y1="160" x2="420" y2="160" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+                <line x1="40" y1="20" x2="40" y2="160" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+
+                {(() => {
+                  const linePts = cagliotiCurve.pts
                     .map((p) => {
-                      const x = 35 + ((p.twoTheta - 10) / 110) * 385;
+                      const x = 40 + ((p.twoTheta - 10) / 110) * 380;
                       const y = 160 - Math.min(135, (p.fwhm / 0.8) * 135);
                       return `${x.toFixed(1)},${y.toFixed(1)}`;
                     })
-                    .join(' ')}
-                />
-                {cagHoverTheta !== null && (() => {
-                  const pt = cagliotiCurve.pts.find((p) => p.twoTheta === Math.round(cagHoverTheta));
-                  if (!pt) return null;
-                  const hx = 35 + ((pt.twoTheta - 10) / 110) * 385;
-                  const hy = 160 - Math.min(135, (pt.fwhm / 0.8) * 135);
+                    .join(' ');
+                  const minPt = cagliotiCurve.pts.reduce((best, p) =>
+                    p.valid && (!best.valid || p.fwhm < best.fwhm) ? p : best
+                  );
+                  const minX = 40 + ((minPt.twoTheta - 10) / 110) * 380;
+                  const minY = 160 - Math.min(135, (minPt.fwhm / 0.8) * 135);
                   return (
                     <>
-                      <line x1={hx} y1="20" x2={hx} y2="160" stroke="#94a3b8" strokeWidth="0.7" strokeDasharray="2 2" />
-                      <circle cx={hx} cy={hy} r="3.5" fill="#22d3ee" />
+                      <polygon points={`40,160 ${linePts} 420,160`} fill="url(#cag-area-fill)" />
+                      <polyline fill="none" stroke="#fbbf24" strokeWidth="2.2" points={linePts} />
+                      {/* Minimum Resolution H_min marker */}
+                      <polygon
+                        points={`${minX},${minY - 4} ${minX + 4},${minY} ${minX},${minY + 4} ${minX - 4},${minY}`}
+                        fill="#10b981"
+                        stroke="#040812"
+                        strokeWidth="1"
+                      />
+                      <text x={minX} y={Math.max(16, minY - 8)} fontSize="7.5" fontFamily="monospace" fill="#34d399" textAnchor="middle" fontWeight="bold">
+                        H_min
+                      </text>
                     </>
                   );
                 })()}
-                <text x="35" y="176" fontSize="8" fontFamily="monospace" fill="#94a3b8">10°</text>
+
+                {cagHoverTheta !== null && (() => {
+                  const pt = cagliotiCurve.pts.find((p) => p.twoTheta === Math.round(cagHoverTheta));
+                  if (!pt) return null;
+                  const hx = 40 + ((pt.twoTheta - 10) / 110) * 380;
+                  const hy = 160 - Math.min(135, (pt.fwhm / 0.8) * 135);
+                  return (
+                    <>
+                      <line x1={hx} y1="20" x2={hx} y2="160" stroke="#94a3b8" strokeWidth="0.8" strokeDasharray="2 2" />
+                      <line x1="40" y1={hy} x2={hx} y2={hy} stroke="#22d3ee" strokeWidth="0.7" strokeDasharray="2 2" opacity="0.65" />
+                      <circle cx={hx} cy={hy} r="3.8" fill="#22d3ee" stroke="#040812" strokeWidth="1" />
+                    </>
+                  );
+                })()}
+                <text x="40" y="176" fontSize="8" fontFamily="monospace" fill="#94a3b8">10°</text>
                 <text x="420" y="176" fontSize="8" fontFamily="monospace" fill="#94a3b8" textAnchor="end">120° 2θ</text>
               </svg>
             </div>
@@ -1098,50 +1311,102 @@ if __name__ == "__main__":
                 <span className="text-lg font-bold text-cyan-600 dark:text-cyan-400">{marchCurve.p90.toFixed(2)}×</span>
               </div>
             </div>
+            <MarchDollaseMorphologySVG r={marchR} />
             <p className="text-xs text-slate-600 dark:text-slate-400">{marchCurve.morphology}</p>
           </div>
 
-          <div className="lg:col-span-7 bg-slate-950 p-5 rounded-2xl border border-slate-800 text-white space-y-3">
-            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+          <div className="lg:col-span-7 bg-[#040812] p-5 rounded-2xl border border-slate-800 text-white space-y-3 relative overflow-hidden">
+            <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
               <span>POLE ORIENTATION INTENSITY SCALING P_MD(α)</span>
-              <span className="text-amber-400">
+              <span className="text-amber-400 tabular-nums">
                 {marchHoverAlpha !== null
-                  ? `α = ${Math.round(marchHoverAlpha)}° | P_MD = ${marchCurve.pts[Math.round(marchHoverAlpha)]?.p.toFixed(2)}×`
+                  ? `α = ${Math.round(marchHoverAlpha)}° · P_MD = ${marchCurve.pts[Math.round(marchHoverAlpha)]?.p.toFixed(2)}×`
                   : 'Hover curve for multiplier'}
               </span>
             </div>
             <svg
-              viewBox="0 0 420 185"
-              className="w-full h-56 cursor-crosshair"
+              viewBox="0 0 420 188"
+              className="w-full h-60 cursor-crosshair"
               onMouseLeave={() => setMarchHoverAlpha(null)}
               onMouseMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const ux = ((e.clientX - rect.left) / rect.width) * 420;
-                setMarchHoverAlpha(Math.max(0, Math.min(90, ((ux - 35) / 365) * 90)));
+                setMarchHoverAlpha(Math.max(0, Math.min(90, ((ux - 38) / 362) * 90)));
               }}
             >
-              <line x1="35" y1="155" x2="400" y2="155" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
-              <line x1="35" y1="20" x2="35" y2="155" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
-              <polyline
-                fill="none"
-                stroke="#22d3ee"
-                strokeWidth="2.4"
-                points={marchCurve.pts
+              <defs>
+                <linearGradient id="march-area-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.3" />
+                  <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              {/* Y-axis Multiplier Gridlines */}
+              {[1, 2, 4, 6].map((mv) => {
+                const y = 155 - (mv / 6) * 130;
+                const isIso = mv === 1;
+                return (
+                  <g key={mv}>
+                    <line
+                      x1="38"
+                      y1={y}
+                      x2="400"
+                      y2={y}
+                      stroke={isIso ? '#f59e0b' : '#1e293b'}
+                      strokeWidth={isIso ? '0.95' : '0.7'}
+                      strokeDasharray={isIso ? '4 3' : '2 3'}
+                      opacity={isIso ? 0.65 : 1}
+                    />
+                    <text x="32" y={y + 3} fontSize="7.5" fontFamily="monospace" fill={isIso ? '#fbbf24' : '#64748b'} textAnchor="end">
+                      {mv}×
+                    </text>
+                  </g>
+                );
+              })}
+              {[30, 60].map((deg) => {
+                const x = 38 + (deg / 90) * 362;
+                return (
+                  <g key={deg}>
+                    <line x1={x} y1="20" x2={x} y2="155" stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                    <text x={x} y="172" fontSize="8" fontFamily="monospace" fill="#64748b" textAnchor="middle">
+                      {deg}°
+                    </text>
+                  </g>
+                );
+              })}
+              <line x1="38" y1="155" x2="400" y2="155" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+              <line x1="38" y1="20" x2="38" y2="155" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+              {(() => {
+                const pts = marchCurve.pts
                   .map((pt) => {
-                    const x = 35 + (pt.alpha / 90) * 365;
+                    const x = 38 + (pt.alpha / 90) * 362;
                     const y = 155 - Math.min(130, (pt.p / 6) * 130);
                     return `${x.toFixed(1)},${y.toFixed(1)}`;
                   })
-                  .join(' ')}
-              />
+                  .join(' ');
+                return (
+                  <>
+                    <polygon points={`38,155 ${pts} 400,155`} fill="url(#march-area-fill)" />
+                    <polyline fill="none" stroke="#22d3ee" strokeWidth="2.3" points={pts} />
+                  </>
+                );
+              })()}
+              <text x="396" y={155 - (1 / 6) * 130 - 4} fontSize="7" fontFamily="monospace" fill="#fbbf24" textAnchor="end">
+                Isotropic 1.0×
+              </text>
               {marchHoverAlpha !== null && (() => {
                 const pt = marchCurve.pts[Math.round(marchHoverAlpha)];
                 if (!pt) return null;
-                const hx = 35 + (pt.alpha / 90) * 365;
+                const hx = 38 + (pt.alpha / 90) * 362;
                 const hy = 155 - Math.min(130, (pt.p / 6) * 130);
-                return <circle cx={hx} cy={hy} r="3.5" fill="#fbbf24" />;
+                return (
+                  <>
+                    <line x1={hx} y1="20" x2={hx} y2="155" stroke="#94a3b8" strokeWidth="0.7" strokeDasharray="2 2" />
+                    <circle cx={hx} cy={hy} r="3.8" fill="#fbbf24" stroke="#040812" strokeWidth="1" />
+                  </>
+                );
               })()}
-              <text x="35" y="172" fontSize="8" fontFamily="monospace" fill="#94a3b8">0° (Basal)</text>
+              <text x="38" y="172" fontSize="8" fontFamily="monospace" fill="#94a3b8">0° (Basal)</text>
               <text x="400" y="172" fontSize="8" fontFamily="monospace" fill="#94a3b8" textAnchor="end">90° (Orthogonal)</text>
             </svg>
           </div>

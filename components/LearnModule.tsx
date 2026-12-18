@@ -25,6 +25,7 @@ import {
   PhysicsAdvisorSection,
   SystemManualSection,
 } from './learn/SystemManualAndHelpdesk';
+import { SopConvergenceRingSVG } from './learn/GuideVisualGraphics';
 
 interface TopicDef {
   id: Topic;
@@ -148,6 +149,7 @@ export const LearnModule: React.FC = () => {
   }, [searchTerm]);
 
   const activeIdx = TOPICS.findIndex((t) => t.id === activeTopic);
+  const activeTopicMeta = TOPICS[activeIdx] ?? TOPICS[0];
   const prevTopic = activeIdx > 0 ? TOPICS[activeIdx - 1] : null;
   const nextTopic = activeIdx < TOPICS.length - 1 ? TOPICS[activeIdx + 1] : null;
 
@@ -155,22 +157,42 @@ export const LearnModule: React.FC = () => {
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Sidebar Navigation */}
       <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-6">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <div>
-              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block">
-                Protocol Guide
-              </span>
-              <h1 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
+        <div className="bg-white dark:bg-[#080D1A] rounded-2xl border border-slate-200 dark:border-slate-800/90 p-4 space-y-4 relative overflow-hidden shadow-sm">
+          {/* Subtle Top Refraction Highlight */}
+          <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-indigo-500/50 dark:via-cyan-400/60 to-transparent pointer-events-none" />
+
+          {/* Header with Radial SOP Convergence Gauge */}
+          <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-slate-200 dark:border-slate-800">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rotate-45 bg-indigo-500 dark:bg-cyan-400 shrink-0" />
+                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-indigo-600 dark:text-cyan-400">
+                  Protocol Guide
+                </span>
+              </div>
+              <h1 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight mt-0.5">
                 XRD SOP Handbook
               </h1>
+              <div className="mt-1.5 flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <span>
+                  R_wp{' '}
+                  <strong className={checklistParams.converged ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-800 dark:text-slate-200'}>
+                    {checklistParams.rFactor.toFixed(1)}%
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  χ²{' '}
+                  <strong className={checklistParams.chi2 <= 1.5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                    {checklistParams.chi2.toFixed(2)}
+                  </strong>
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-bold tabular-nums text-slate-700 dark:text-slate-200">
-              <Award size={12} className="text-indigo-500" />
-              <span>{checklistScore}% SOP</span>
-            </div>
+            <SopConvergenceRingSVG score={checklistScore} size={58} />
           </div>
 
+          {/* Search Bar */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -178,38 +200,52 @@ export const LearnModule: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search SOPs, Caglioti, QPA..."
-              className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-indigo-500"
+              className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#040812] border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-indigo-500 dark:focus:border-cyan-400 transition-colors"
             />
           </div>
 
+          {/* Numbered Directive Navigation Rail */}
           <nav className="space-y-1">
             {filteredTopics.map((t) => {
+              const idx = TOPICS.findIndex((item) => item.id === t.id);
               const active = activeTopic === t.id;
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTopic(t.id)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 border transition-colors ${
+                  className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 border transition-all duration-150 cursor-pointer ${
                     active
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-transparent text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-indigo-600 dark:bg-cyan-400/15 text-white dark:text-cyan-200 border-indigo-600 dark:border-cyan-400/45 shadow-sm'
+                      : 'bg-transparent text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-100/90 dark:hover:bg-slate-900/90 hover:border-slate-200/80 dark:hover:border-slate-800'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={active ? 'text-white' : 'text-slate-400'}>{t.icon}</span>
+                    <span
+                      className={`text-[10px] font-mono font-bold tabular-nums w-4 shrink-0 ${
+                        active ? 'text-indigo-200 dark:text-cyan-400' : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className={active ? 'text-white dark:text-cyan-300' : 'text-slate-400'}>
+                      {t.icon}
+                    </span>
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate">{t.label}</p>
                       <p
                         className={`text-[10px] truncate ${
-                          active ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+                          active ? 'text-indigo-100 dark:text-cyan-300/75' : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {t.sublabel}
                       </p>
                     </div>
                   </div>
-                  <ChevronRight size={13} className={active ? 'text-white shrink-0' : 'text-slate-400 shrink-0'} />
+                  <ChevronRight
+                    size={13}
+                    className={active ? 'text-white dark:text-cyan-300 shrink-0' : 'text-slate-400 shrink-0'}
+                  />
                 </button>
               );
             })}
@@ -227,7 +263,7 @@ export const LearnModule: React.FC = () => {
                       setActiveTopic('rietveld_protocol');
                       setActiveSubTab(s.subTab);
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 hover:border-amber-400 flex items-center justify-between gap-2"
+                    className="w-full text-left px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 hover:border-amber-400 flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.label}</p>
@@ -243,8 +279,59 @@ export const LearnModule: React.FC = () => {
       </aside>
 
       {/* Main Content Stage */}
-      <main className="lg:col-span-9 space-y-6">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-7">
+      <main className="lg:col-span-9 space-y-5">
+        {/* Directive Progress & Refinement Convergence Strip */}
+        <div className="bg-white dark:bg-[#080D1A] rounded-2xl border border-slate-200 dark:border-slate-800/90 px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
+          <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/50 dark:via-cyan-400/50 to-transparent pointer-events-none" />
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="font-mono text-xs font-bold tabular-nums text-indigo-600 dark:text-cyan-400">
+              {String(activeIdx + 1).padStart(2, '0')} / {String(TOPICS.length).padStart(2, '0')}
+            </span>
+            <span className="h-3.5 w-px bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-slate-900 dark:text-white truncate block">
+                {activeTopicMeta.label}
+              </span>
+            </div>
+          </div>
+
+          {/* 9-Step Crystalline Progress Segments */}
+          <div className="flex items-center gap-1.5">
+            {TOPICS.map((t, idx) => {
+              const isActive = idx === activeIdx;
+              const isPast = idx < activeIdx;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTopic(t.id)}
+                  title={`${idx + 1}. ${t.label}`}
+                  className={`h-1.5 rounded-full transition-all duration-150 cursor-pointer ${
+                    isActive
+                      ? 'w-7 bg-indigo-600 dark:bg-cyan-400'
+                      : isPast
+                      ? 'w-3 bg-indigo-300 dark:bg-cyan-500/45 hover:bg-indigo-400'
+                      : 'w-2.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:flex items-center gap-3 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <Award size={12} className="text-indigo-500 dark:text-cyan-400" />
+              <strong className="text-slate-800 dark:text-slate-200">{checklistScore}%</strong> SOP
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              R_Bragg <strong className="text-slate-800 dark:text-slate-200">{checklistParams.rBragg.toFixed(1)}%</strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#080D1A] rounded-2xl border border-slate-200 dark:border-slate-800/90 p-5 sm:p-7 relative overflow-hidden shadow-sm">
+          <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-indigo-500/40 dark:via-cyan-400/50 to-transparent pointer-events-none" />
           {activeTopic === 'start' && (
             <SopDisplacementSection
               checklist={checklist}
@@ -273,12 +360,12 @@ export const LearnModule: React.FC = () => {
         </div>
 
         {/* Bottom Prev/Next Directive Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#080D1A] rounded-2xl border border-slate-200 dark:border-slate-800/90 p-4">
           {prevTopic ? (
             <button
               type="button"
               onClick={() => setActiveTopic(prevTopic.id)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-left transition-colors"
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-cyan-400/60 text-left transition-colors cursor-pointer"
             >
               <span className="text-[10px] font-mono uppercase text-slate-400 block">Previous Directive</span>
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">← {prevTopic.label}</span>
@@ -291,9 +378,9 @@ export const LearnModule: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTopic(nextTopic.id)}
-              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-500 text-white text-right transition-colors ml-auto"
+              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-cyan-400 hover:bg-slate-800 dark:hover:bg-cyan-300 text-white dark:text-slate-950 text-right transition-colors ml-auto cursor-pointer"
             >
-              <span className="text-[10px] font-mono uppercase text-slate-300 dark:text-indigo-200 block">
+              <span className="text-[10px] font-mono uppercase text-slate-300 dark:text-slate-800 block">
                 Next Directive
               </span>
               <span className="text-xs font-bold flex items-center gap-1.5 justify-end">

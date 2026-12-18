@@ -28,10 +28,21 @@ export const LatexBlock: React.FC<{ tex: string; className?: string }> = ({ tex,
     }
   }, [tex]);
   return (
-    <div
-      ref={ref}
-      className={`overflow-x-auto my-2 px-4 py-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 ${className}`}
-    />
+    <div className="relative overflow-hidden my-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#050914]">
+      <div
+        className="absolute inset-0 pointer-events-none opacity-35 dark:opacity-20"
+        style={{
+          backgroundImage:
+            'radial-gradient(rgba(99,102,241,0.32) 0.75px, transparent 0.75px)',
+          backgroundSize: '16px 16px',
+        }}
+      />
+      <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
+      <div
+        ref={ref}
+        className={`relative z-10 overflow-x-auto px-4 py-3 text-slate-900 dark:text-slate-100 ${className}`}
+      />
+    </div>
   );
 };
 
@@ -43,28 +54,30 @@ export interface StatusIndicatorProps {
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ tone, label }) => {
   const styles = {
     nominal: {
-      glyph: '●',
-      cls: 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30',
+      glyph: '◆',
+      cls: 'text-emerald-700 dark:text-emerald-400',
     },
     warning: {
       glyph: '▲',
-      cls: 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30',
+      cls: 'text-amber-700 dark:text-amber-400',
     },
     critical: {
       glyph: '✖',
-      cls: 'text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30',
+      cls: 'text-rose-700 dark:text-rose-400',
     },
     neutral: {
-      glyph: '◆',
-      cls: 'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700',
+      glyph: '◇',
+      cls: 'text-slate-600 dark:text-slate-400',
     },
   }[tone];
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap shrink-0 ${styles.cls}`}
+      className={`inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider whitespace-nowrap shrink-0 ${styles.cls}`}
     >
-      <span aria-hidden="true">{styles.glyph}</span>
+      <span aria-hidden="true" className="text-[10px] leading-none">
+        {styles.glyph}
+      </span>
       <span>{label}</span>
     </span>
   );
@@ -77,20 +90,48 @@ export const ProtocolHeader: React.FC<{
   subtitle: string;
   rightSlot?: React.ReactNode;
 }> = ({ badge, badgeTone = 'indigo', title, subtitle, rightSlot }) => {
-  const badgeColor = {
-    indigo: 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30',
-    cyan: 'bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-500/30',
-    emerald: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
-    amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
-    rose: 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30',
-    violet: 'bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-500/30',
+  const toneStyles = {
+    indigo: {
+      text: 'text-indigo-700 dark:text-indigo-300',
+      dot: 'bg-indigo-500',
+      line: 'from-indigo-500/60 via-cyan-400/35 to-transparent',
+    },
+    cyan: {
+      text: 'text-cyan-700 dark:text-cyan-300',
+      dot: 'bg-cyan-500',
+      line: 'from-cyan-500/60 via-sky-400/35 to-transparent',
+    },
+    emerald: {
+      text: 'text-emerald-700 dark:text-emerald-300',
+      dot: 'bg-emerald-500',
+      line: 'from-emerald-500/60 via-teal-400/35 to-transparent',
+    },
+    amber: {
+      text: 'text-amber-700 dark:text-amber-300',
+      dot: 'bg-amber-500',
+      line: 'from-amber-500/60 via-orange-400/35 to-transparent',
+    },
+    rose: {
+      text: 'text-rose-700 dark:text-rose-300',
+      dot: 'bg-rose-500',
+      line: 'from-rose-500/60 via-pink-400/35 to-transparent',
+    },
+    violet: {
+      text: 'text-violet-700 dark:text-violet-300',
+      dot: 'bg-violet-500',
+      line: 'from-violet-500/60 via-indigo-400/35 to-transparent',
+    },
   }[badgeTone];
 
   return (
-    <div className="space-y-2.5 pb-5 border-b border-slate-200 dark:border-slate-800">
+    <div className="space-y-2.5 pb-5 border-b border-slate-200 dark:border-slate-800 relative">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className={`px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-widest rounded-md border ${badgeColor}`}>
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rotate-45 shrink-0 ${toneStyles.dot}`}
+          />
+          <span className={`text-[11px] font-mono font-bold uppercase tracking-widest ${toneStyles.text}`}>
             {badge}
           </span>
         </div>
@@ -102,6 +143,9 @@ export const ProtocolHeader: React.FC<{
       <p className="text-sm text-slate-600 dark:text-slate-400 font-medium max-w-3xl leading-relaxed">
         {subtitle}
       </p>
+      <div
+        className={`absolute left-0 right-0 bottom-0 h-px bg-gradient-to-r ${toneStyles.line} pointer-events-none`}
+      />
     </div>
   );
 };

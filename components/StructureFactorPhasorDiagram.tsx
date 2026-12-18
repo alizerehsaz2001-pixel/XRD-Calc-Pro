@@ -27,11 +27,21 @@ import {
   Grid,
 } from "lucide-react";
 
+import {
+  approxNormalizedFormFactor,
+  computeExactDSpacing,
+  computeTwoThetaDeg,
+  DEFAULT_LATTICE_BY_SYSTEM,
+  type GeneralLatticeParams,
+} from "./selection/selectionRulesPhysics";
+
 export interface StructureFactorPhasorDiagramProps {
   system: CrystalSystem;
   initialH?: number;
   initialK?: number;
   initialL?: number;
+  wavelength?: number;
+  latticeParams?: GeneralLatticeParams;
   onSelectHkl?: (h: number, k: number, l: number) => void;
 }
 
@@ -51,6 +61,8 @@ export const StructureFactorPhasorDiagram: React.FC<StructureFactorPhasorDiagram
   initialH = 1,
   initialK = 1,
   initialL = 1,
+  wavelength = 1.5406,
+  latticeParams,
   onSelectHkl,
 }) => {
   // Active crystal system / archetype selector (allows in-diagram switching or sync with parent)
@@ -110,11 +122,37 @@ export const StructureFactorPhasorDiagram: React.FC<StructureFactorPhasorDiagram
     };
   }, [isPlayingTime]);
 
+  // Exact d-spacing, Bragg angle, and s = sin(θ)/λ for Q-dependent form factors
+  const activeLattice: GeneralLatticeParams = useMemo(() => {
+    if (latticeParams) return latticeParams;
+    return DEFAULT_LATTICE_BY_SYSTEM[selectedSystem as CrystalSystem] ?? DEFAULT_LATTICE_BY_SYSTEM.FCC;
+  }, [latticeParams, selectedSystem]);
+
+  const reflectionKinematics = useMemo(() => {
+    const d = computeExactDSpacing(h, k, l, activeLattice);
+    const twoTheta = computeTwoThetaDeg(d, wavelength);
+    const s = d > 0 ? 1 / (2 * d) : 0;
+    return { d, twoTheta, s };
+  }, [h, k, l, activeLattice, wavelength]);
+
   // Determine basis atoms for current crystal system / archetype
   const basisAtoms: BasisAtom[] = useMemo(() => {
-    const f1 = 1.0;
-    const f2 = formFactorMode === "UNITY" ? 1.0 : formFactorMode === "CUSTOM" ? customRatioF2 : 0.65;
-    const f3 = formFactorMode === "UNITY" ? 1.0 : formFactorMode === "CUSTOM" ? customRatioF2 * 0.5 : 0.45;
+    const f1 =
+      formFactorMode === "ELEMENTAL"
+        ? approxNormalizedFormFactor(reflectionKinematics.d, 0.9)
+        : 1.0;
+    const f2 =
+      formFactorMode === "UNITY"
+        ? 1.0
+        : formFactorMode === "CUSTOM"
+        ? customRatioF2
+        : approxNormalizedFormFactor(reflectionKinematics.d, 1.35) * 0.68;
+    const f3 =
+      formFactorMode === "UNITY"
+        ? 1.0
+        : formFactorMode === "CUSTOM"
+        ? customRatioF2 * 0.5
+        : approxNormalizedFormFactor(reflectionKinematics.d, 1.7) * 0.42;
 
     switch (selectedSystem) {
       case "SC":
@@ -219,7 +257,7 @@ export const StructureFactorPhasorDiagram: React.FC<StructureFactorPhasorDiagram
           { id: "def-0", label: "Origin (0, 0, 0)", element: "M", coords: [0, 0, 0], f: f1, color: "#38bdf8" },
         ];
     }
-  }, [selectedSystem, formFactorMode, customRatioF2]);
+  }, [selectedSystem, formFactorMode, customRatioF2, reflectionKinematics.d]);
 
   // Compute individual atom phasors
   const phasors = useMemo(() => {
@@ -441,75 +479,54 @@ export const StructureFactorPhasorDiagram: React.FC<StructureFactorPhasorDiagram
   };
 
   return (
-    <div className="bg-[#050B14]/95 backdrop-blur-xl rounded-2xl border border-white/10 p-5 space-y-6 shadow-2xl relative overflow-hidden text-left font-sans text-slate-100">
-      {/* Background ambient lighting effects */}
-      <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none -mr-24 -mt-24" />
-      <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-500/5 rounded-full blur-3xl pointer-events-none -ml-24 -mb-24" />
-
+    <div className="bg-[#0B0F19] rounded-xl border border-slate-800 p-5 space-y-5 relative overflow-hidden text-left font-sans text-slate-100">
       {/* Top Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4 relative z-10">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4 relative z-10">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-gradient-to-tr from-cyan-500/20 to-indigo-500/20 border border-cyan-500/40 rounded-xl text-cyan-400 shadow-md">
-              <Compass className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-white tracking-wide flex items-center gap-2">
-                Structure Factor Argand Phasor Graphic
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 uppercase">
-                  ℂ-Plane Vector Engine
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400">
-                Visualizing <span className="font-mono text-cyan-300 font-bold">F(hkl) = ∑ f_j · e^(i·2π·r_j·G)</span> interferometry and crystallographic extinctions
-              </p>
-            </div>
+          <div className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-sky-400 shrink-0" />
+            <h3 className="text-sm font-semibold text-slate-100">
+              Structure Factor Argand Phasor Diagram
+            </h3>
           </div>
+          <p className="text-xs text-slate-400 font-mono tabular-nums">
+            F(hkl) = ∑ fⱼ e^(2πi rⱼ·G) · d = {reflectionKinematics.d > 0 ? `${reflectionKinematics.d.toFixed(3)} Å` : "—"} · 2θ = {reflectionKinematics.twoTheta !== null ? `${reflectionKinematics.twoTheta.toFixed(2)}°` : "Out"} · s = {reflectionKinematics.s.toFixed(3)} Å⁻¹
+          </p>
         </div>
 
-        {/* Global Outcome Badge & Controls */}
+        {/* Global Outcome Readout & Controls */}
         <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Resultant Status Badge */}
           <div
-            className={`px-3.5 py-2 rounded-xl border text-xs font-mono font-black flex items-center gap-2 shadow-lg transition-all ${
+            className={`px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-2 tabular-nums ${
               totalF.isAllowed
-                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-emerald-500/10"
-                : "bg-rose-500/15 border-rose-500/40 text-rose-300 shadow-rose-500/10"
+                ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
+                : "bg-rose-500/10 border-rose-500/35 text-rose-300"
             }`}
           >
             {totalF.isAllowed ? (
               <>
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div className="flex flex-col">
-                  <span>ALLOWED REFLECTION</span>
-                  <span className="text-[9px] font-normal opacity-80 font-mono">
-                    |F| = {totalF.magnitude.toFixed(2)}f · I ∝ {totalF.intensity.toFixed(2)}f²
-                  </span>
-                </div>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>
+                  Allowed · |F| = {totalF.magnitude.toFixed(2)}f · I ∝ {totalF.intensity.toFixed(2)}f²
+                </span>
               </>
             ) : (
               <>
-                <XCircle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
-                <div className="flex flex-col">
-                  <span>SYSTEMATIC EXTINCTION</span>
-                  <span className="text-[9px] font-normal opacity-80 font-mono">
-                    |F| = 0.00 (Total Destructive Loop)
-                  </span>
-                </div>
+                <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>Extinct · |F| = 0.00</span>
               </>
             )}
           </div>
 
-          {/* Time Animation Toggle */}
           <button
             type="button"
             onClick={() => setIsPlayingTime(!isPlayingTime)}
-            className={`px-3 py-2 rounded-xl border text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
               isPlayingTime
-                ? "bg-amber-500/20 border-amber-500/40 text-amber-300 shadow-lg shadow-amber-500/20"
-                : "bg-slate-900/80 hover:bg-slate-800 border-white/10 text-slate-300"
+                ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300"
             }`}
-            title="Toggle time-evolution rotation (ωt) to see constructive vs destructive waves oscillate"
+            title="Toggle time-evolution rotation (ωt)"
           >
             {isPlayingTime ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{isPlayingTime ? "Pause ωt" : "Spin ωt"}</span>

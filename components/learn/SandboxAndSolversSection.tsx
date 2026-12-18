@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ANODE_WAVELENGTHS, POLYMER_PRESETS } from './protocolData';
 import { LatexInline, ProtocolHeader, StatusIndicator } from './ProtocolShared';
+import { CrystallinityIndexRingSVG, ScherrerDeconvolutionSVG } from './GuideVisualGraphics';
 
 const FORMAT_PRESETS = [
   {
@@ -213,47 +214,90 @@ export const DataSandboxSection: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-slate-950 rounded-xl border border-slate-800 p-4 space-y-2">
+          <div className="bg-[#040812] rounded-xl border border-slate-800 p-4 space-y-2 relative overflow-hidden">
+            <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-emerald-400/50 to-transparent pointer-events-none" />
             <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 uppercase">
               <span>Parsed Signal Preview</span>
               <span>{parsed.commentsSkipped} comment lines stripped</span>
             </div>
-            <div className="h-32 w-full">
+            <div className="h-36 w-full">
               {parsed.rows.length > 0 ? (
-                <svg viewBox="0 0 360 100" className="w-full h-full">
-                  <line x1="20" y1="85" x2="345" y2="85" stroke="rgba(148,163,184,0.3)" strokeWidth="1" />
+                <svg viewBox="0 0 360 108" className="w-full h-full">
+                  <defs>
+                    <linearGradient id="sandbox-area-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  {[26, 46, 66].map((y) => (
+                    <line key={y} x1="20" y1={y} x2="345" y2={y} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
+                  ))}
+                  <line x1="20" y1="86" x2="345" y2="86" stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+                  <line x1="20" y1="14" x2="20" y2="86" stroke="rgba(148,163,184,0.3)" strokeWidth="0.9" />
                   {(() => {
                     const spanX = Math.max(0.1, parsed.maxX - parsed.minX);
                     const yVals = parsed.rows.map((r) => (r.y !== undefined ? r.y : 1));
                     const maxY = Math.max(1e-6, ...yVals);
+                    const coords = parsed.rows.map((r) => {
+                      const px =
+                        parsed.rows.length === 1
+                          ? 182
+                          : 26 + ((r.x - parsed.minX) / spanX) * 312;
+                      const valY = r.y !== undefined ? r.y : 1;
+                      const py = 86 - (valY / maxY) * 66;
+                      const errH = r.err !== undefined ? (r.err / maxY) * 66 : 0;
+                      return { px, py, errH, x: r.x };
+                    });
+                    const polyPts = coords.map((c) => `${c.px.toFixed(1)},${c.py.toFixed(1)}`).join(' ');
 
                     return (
                       <>
-                        {parsed.rows.map((r, i) => {
-                          const px =
-                            parsed.rows.length === 1
-                              ? 182
-                              : 25 + ((r.x - parsed.minX) / spanX) * 315;
-                          const valY = r.y !== undefined ? r.y : 1;
-                          const barH = (valY / maxY) * 65;
-                          return (
-                            <g key={i}>
+                        {coords.length >= 3 && (
+                          <>
+                            <polygon
+                              points={`${coords[0].px.toFixed(1)},86 ${polyPts} ${coords[coords.length - 1].px.toFixed(1)},86`}
+                              fill="url(#sandbox-area-grad)"
+                            />
+                            <polyline points={polyPts} fill="none" stroke="#34d399" strokeWidth="1.2" opacity="0.55" />
+                          </>
+                        )}
+                        {coords.map((c, i) => (
+                          <g key={i}>
+                            <line
+                              x1={c.px}
+                              y1="86"
+                              x2={c.px}
+                              y2={c.py}
+                              stroke="#10b981"
+                              strokeWidth={parsed.rows.length > 40 ? 1.4 : 2.6}
+                              opacity="0.85"
+                            />
+                            {c.errH > 0 && (
                               <line
-                                x1={px}
-                                y1="85"
-                                x2={px}
-                                y2={85 - barH}
-                                stroke="#10b981"
-                                strokeWidth={parsed.rows.length > 40 ? 1.5 : 3}
+                                x1={c.px}
+                                y1={Math.max(12, c.py - c.errH)}
+                                x2={c.px}
+                                y2={Math.min(86, c.py + c.errH)}
+                                stroke="#fbbf24"
+                                strokeWidth="1.1"
+                                opacity="0.85"
                               />
-                              <circle cx={px} cy={85 - barH} r="2.3" fill="#34d399" />
-                            </g>
-                          );
-                        })}
-                        <text x="25" y="96" fontSize="8" fontFamily="monospace" fill="#94a3b8">
+                            )}
+                            <polygon
+                              points={`${c.px},${c.py - 3.2} ${c.px + 3.2},${c.py} ${c.px},${c.py + 3.2} ${c.px - 3.2},${c.py}`}
+                              fill="#34d399"
+                              stroke="#040812"
+                              strokeWidth="0.8"
+                            />
+                          </g>
+                        ))}
+                        <text x="26" y="100" fontSize="8" fontFamily="monospace" fill="#94a3b8">
                           {parsed.minX.toFixed(2)}°
                         </text>
-                        <text x="340" y="96" fontSize="8" fontFamily="monospace" fill="#94a3b8" textAnchor="end">
+                        <text x="182" y="100" fontSize="7.5" fontFamily="monospace" fill="#64748b" textAnchor="middle">
+                          {parsed.colCount === 3 ? '2θ · Intensity ± σ' : '2θ (deg)'}
+                        </text>
+                        <text x="338" y="100" fontSize="8" fontFamily="monospace" fill="#94a3b8" textAnchor="end">
                           {parsed.maxX.toFixed(2)}°
                         </text>
                       </>
@@ -638,43 +682,94 @@ export const SolversSection: React.FC = () => {
               </div>
             )}
 
+            {subSolver === 'scherrer' && (
+              <div className="pt-3 border-t border-slate-800 space-y-1.5">
+                <div className="flex justify-between items-center text-[10px] font-mono text-slate-400">
+                  <span>IRF PROFILE DECONVOLUTION</span>
+                  <span className="text-violet-400 uppercase">{subtractionMode} model</span>
+                </div>
+                <ScherrerDeconvolutionSVG
+                  obsFwhm={scherrerFWHM}
+                  instFwhm={subtractionMode === 'none' ? 0 : instFWHM}
+                  sampleFwhm={effectiveBetaDeg}
+                  isInstLimited={isInstLimited}
+                />
+              </div>
+            )}
+
             <div className="pt-3 border-t border-slate-800">
               <div className="flex justify-between items-center text-[10px] font-mono text-slate-400 mb-2">
                 <span>LIVE BRAGG DIFFRACTION GEOMETRY</span>
-                <span className="text-cyan-400">θ = {activeThetaDeg.toFixed(1)}° • 2θ = {(activeThetaDeg * 2).toFixed(1)}°</span>
+                <span className="text-cyan-400 tabular-nums">θ = {activeThetaDeg.toFixed(1)}° · 2θ = {(activeThetaDeg * 2).toFixed(1)}°</span>
               </div>
-              <svg viewBox="0 0 340 120" className="w-full h-28 bg-slate-900/70 rounded-xl border border-slate-800">
-                {[68, 86, 104].map((yPos, idx) => (
+              <svg viewBox="0 0 340 124" className="w-full h-32 bg-[#040812] rounded-xl border border-slate-800">
+                <defs>
+                  <linearGradient id="bragg-slab-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#0f172a" stopOpacity="0.35" />
+                  </linearGradient>
+                </defs>
+                {/* Faceted Crystal Block */}
+                <polygon points="44,68 296,68 304,112 36,112" fill="url(#bragg-slab-bg)" stroke="#334155" strokeWidth="1" />
+                {[68, 88, 106].map((yPos, idx) => (
                   <g key={yPos}>
-                    <line x1="50" y1={yPos} x2="290" y2={yPos} stroke={idx === 0 ? '#64748b' : '#334155'} strokeWidth="1" strokeDasharray={idx === 0 ? undefined : '3,3'} />
-                    {Array.from({ length: 7 }, (_, ai) => (
-                      <circle key={ai} cx={75 + ai * 32} cy={yPos} r="2.5" fill={idx === 0 ? '#94a3b8' : '#475569'} />
-                    ))}
+                    <line x1="48" y1={yPos} x2="292" y2={yPos} stroke={idx === 0 ? '#38bdf8' : '#334155'} strokeWidth="1" strokeDasharray={idx === 0 ? undefined : '3,3'} opacity={idx === 0 ? 0.75 : 0.6} />
+                    {Array.from({ length: 7 }, (_, ai) => {
+                      const ax = 74 + ai * 32;
+                      const isCenter = idx === 0 && ai === 3;
+                      return (
+                        <polygon
+                          key={ai}
+                          points={`${ax},${yPos - (isCenter ? 3.8 : 2.6)} ${ax + (isCenter ? 3.8 : 2.6)},${yPos} ${ax},${yPos + (isCenter ? 3.8 : 2.6)} ${ax - (isCenter ? 3.8 : 2.6)},${yPos}`}
+                          fill={isCenter ? '#facc15' : idx === 0 ? '#7dd3fc' : '#475569'}
+                        />
+                      );
+                    })}
                   </g>
                 ))}
-                <line x1="302" y1="68" x2="302" y2="86" stroke="#fbbf24" strokeWidth="1.2" />
-                <text x="308" y="80" fontSize="8.5" fontFamily="monospace" fill="#fbbf24" fontWeight="bold">d</text>
+                {/* d-spacing caliper */}
+                <line x1="308" y1="68" x2="308" y2="88" stroke="#fbbf24" strokeWidth="1.2" />
+                <line x1="305" y1="68" x2="311" y2="68" stroke="#fbbf24" strokeWidth="1" />
+                <line x1="305" y1="88" x2="311" y2="88" stroke="#fbbf24" strokeWidth="1" />
+                <text x="315" y="81" fontSize="8.5" fontFamily="monospace" fill="#fbbf24" fontWeight="bold">d</text>
 
                 {(() => {
-                  const rad = (Math.min(78, Math.max(5, activeThetaDeg)) * Math.PI) / 180;
-                  const rayLen = 80;
+                  const rad = (Math.min(76, Math.max(6, activeThetaDeg)) * Math.PI) / 180;
+                  const rayLen = 84;
                   const cx = 170;
                   const cy = 68;
                   const xIn = cx - rayLen * Math.cos(rad);
                   const yIn = cy - rayLen * Math.sin(rad);
                   const xOut = cx + rayLen * Math.cos(rad);
                   const yOut = cy - rayLen * Math.sin(rad);
+                  // Second plane path difference 2d sinθ
+                  const gap = 20;
+                  const pX = gap * Math.sin(rad) * Math.cos(rad);
+                  const pY = gap * Math.sin(rad) * Math.sin(rad);
 
                   return (
                     <>
-                      <line x1={xIn} y1={yIn} x2={cx} y2={cy} stroke="#38bdf8" strokeWidth="2" />
-                      <line x1={cx} y1={cy} x2={cx + 55 * Math.cos(rad)} y2={cy + 55 * Math.sin(rad)} stroke="#38bdf8" strokeWidth="0.9" strokeDasharray="3,3" opacity="0.45" />
-                      <line x1={cx} y1={cy} x2={xOut} y2={yOut} stroke="#34d399" strokeWidth="2" />
-                      <line x1={cx} y1={cy} x2={cx} y2={cy - 48} stroke="#a78bfa" strokeWidth="1.2" strokeDasharray="2,2" />
-                      <circle cx={cx} cy={cy} r="3" fill="#ffffff" />
-                      <text x={xIn} y={Math.max(12, yIn - 4)} fontSize="7.5" fontFamily="monospace" fill="#38bdf8">k_i (λ)</text>
-                      <text x={xOut - 18} y={Math.max(12, yOut - 4)} fontSize="7.5" fontFamily="monospace" fill="#34d399">k_f (2θ)</text>
-                      <text x={cx + 4} y={cy - 40} fontSize="7.5" fontFamily="monospace" fill="#c4b5fd">Q = 4πsinθ/λ</text>
+                      {/* Secondary lower-plane ray */}
+                      <line x1={xIn} y1={yIn + gap} x2={cx} y2={cy + gap} stroke="#38bdf8" strokeWidth="1.15" opacity="0.55" />
+                      <line x1={cx} y1={cy + gap} x2={xOut} y2={yOut + gap} stroke="#34d399" strokeWidth="1.15" opacity="0.55" />
+                      {/* Path difference 2d sinθ shaded diamond */}
+                      <polygon
+                        points={`${cx},${cy} ${(cx - pX).toFixed(1)},${(cy + gap - pY).toFixed(1)} ${cx},${cy + gap} ${(cx + pX).toFixed(1)},${(cy + gap - pY).toFixed(1)}`}
+                        fill="#fbbf24"
+                        fillOpacity="0.22"
+                        stroke="#fbbf24"
+                        strokeWidth="0.85"
+                      />
+                      {/* Primary Incident & Diffracted Rays */}
+                      <line x1={xIn} y1={yIn} x2={cx} y2={cy} stroke="#38bdf8" strokeWidth="2.1" />
+                      <line x1={cx} y1={cy} x2={cx + 55 * Math.cos(rad)} y2={cy + 55 * Math.sin(rad)} stroke="#38bdf8" strokeWidth="0.9" strokeDasharray="3,3" opacity="0.38" />
+                      <line x1={cx} y1={cy} x2={xOut} y2={yOut} stroke="#34d399" strokeWidth="2.1" />
+                      {/* Scattering vector Q */}
+                      <line x1={cx} y1={cy} x2={cx} y2={cy - 50} stroke="#a78bfa" strokeWidth="1.35" strokeDasharray="2.5,2" />
+                      <polygon points={`${cx},${cy - 54} ${cx - 3.5},${cy - 47} ${cx + 3.5},${cy - 47}`} fill="#a78bfa" />
+                      <text x={Math.max(12, xIn)} y={Math.max(13, yIn - 5)} fontSize="7.5" fontFamily="monospace" fill="#38bdf8" fontWeight="bold">k_i (λ)</text>
+                      <text x={Math.min(326, xOut - 24)} y={Math.max(13, yOut - 5)} fontSize="7.5" fontFamily="monospace" fill="#34d399" fontWeight="bold">k_f (2θ)</text>
+                      <text x={cx + 6} y={cy - 43} fontSize="7.5" fontFamily="monospace" fill="#c4b5fd">Q = 4πsinθ/λ</text>
                     </>
                   );
                 })()}
@@ -888,30 +983,34 @@ export const PolymerCrystallinitySection: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">
-                Crystallinity Index (X_c)
-              </span>
-              <span className="text-3xl font-bold font-mono tabular-nums text-cyan-600 dark:text-cyan-400">
-                {ciPct.toFixed(1)}%
-              </span>
+          <div className="p-4 bg-white dark:bg-[#080D1A] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <CrystallinityIndexRingSVG ciPct={ciPct} />
+              <div>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">
+                  Crystallinity Index (X_c)
+                </span>
+                <span className="text-3xl font-bold font-mono tabular-nums text-cyan-600 dark:text-cyan-400">
+                  {ciPct.toFixed(1)}%
+                </span>
+              </div>
             </div>
-            <div className="text-right font-mono text-xs text-slate-500">
+            <div className="text-right font-mono text-xs tabular-nums text-slate-500">
               <p>A_c / A_tot = {(ciPct / 100).toFixed(3)}</p>
               <p>A_a / A_tot = {(1 - ciPct / 100).toFixed(3)}</p>
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-slate-950 p-5 rounded-2xl border border-slate-800 flex flex-col justify-between space-y-4 text-white">
-          <div className="flex items-center justify-between gap-2">
+        <div className="lg:col-span-7 bg-[#040812] p-5 rounded-2xl border border-slate-800 flex flex-col justify-between space-y-4 text-white relative overflow-hidden">
+          <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-slate-300 flex items-center gap-2">
               <Percent size={13} className="text-cyan-400" /> Interactive WAXS Deconvolution Profile
             </span>
-            <span className="text-[10px] font-mono text-slate-400">
+            <span className="text-[10px] font-mono tabular-nums text-slate-400">
               {hoveredPoint
-                ? `2θ = ${hoveredPoint.twoTheta.toFixed(2)}° | I_tot=${hoveredPoint.totalVal.toFixed(1)} | I_c=${hoveredPoint.crystVal.toFixed(1)} | I_a=${hoveredPoint.amorphVal.toFixed(1)}`
+                ? `2θ = ${hoveredPoint.twoTheta.toFixed(2)}° · I_tot=${hoveredPoint.totalVal.toFixed(1)} · I_c=${hoveredPoint.crystVal.toFixed(1)} · I_a=${hoveredPoint.amorphVal.toFixed(1)}`
                 : 'Hover plot for coordinate telemetry'}
             </span>
           </div>
@@ -926,19 +1025,39 @@ export const PolymerCrystallinitySection: React.FC = () => {
               setHoverX(sx);
             }}
           >
+            <defs>
+              <linearGradient id="waxs-cryst-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.03" />
+              </linearGradient>
+              <linearGradient id="waxs-amorph-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#818cf8" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
             {[40, 76, 112].map((y) => (
-              <line key={y} x1="30" y1={y} x2="445" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.7" />
+              <line key={y} x1="30" y1={y} x2="445" y2={y} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />
             ))}
+            {[16, 22, 28].map((deg) => {
+              const xPos = 30 + ((deg - 10) / 24) * (curveData.width - 45);
+              return <line key={deg} x1={xPos} y1="12" x2={xPos} y2={curveData.baseY} stroke="#1e293b" strokeWidth="0.7" strokeDasharray="2 3" />;
+            })}
             <line x1="30" y1={curveData.baseY} x2="445" y2={curveData.baseY} stroke="rgba(148,163,184,0.35)" strokeWidth="1" />
+            <line x1="30" y1="12" x2="30" y2={curveData.baseY} stroke="rgba(148,163,184,0.3)" strokeWidth="0.9" />
 
-            <path d={curveData.amorphArea} fill="rgba(99, 102, 241, 0.16)" stroke="#818cf8" strokeWidth="1.2" strokeDasharray="4 3" />
-            <path d={curveData.crystArea} fill="rgba(6, 182, 212, 0.22)" stroke="#22d3ee" strokeWidth="1.2" />
-            <path d={curveData.totalLine} fill="none" stroke="#f8fafc" strokeWidth="1.8" />
+            <path d={curveData.amorphArea} fill="url(#waxs-amorph-grad)" stroke="#818cf8" strokeWidth="1.25" strokeDasharray="4 3" />
+            <path d={curveData.crystArea} fill="url(#waxs-cryst-grad)" stroke="#22d3ee" strokeWidth="1.35" />
+            <path d={curveData.totalLine} fill="none" stroke="#f8fafc" strokeWidth="1.9" />
 
             {hoveredPoint && (
               <>
-                <line x1={hoveredPoint.svgX} y1="12" x2={hoveredPoint.svgX} y2={curveData.baseY} stroke="#fbbf24" strokeWidth="0.8" strokeDasharray="2 2" />
-                <circle cx={hoveredPoint.svgX} cy={hoveredPoint.yTotal} r="3" fill="#fbbf24" />
+                <line x1={hoveredPoint.svgX} y1="12" x2={hoveredPoint.svgX} y2={curveData.baseY} stroke="#fbbf24" strokeWidth="0.9" strokeDasharray="2 2" />
+                <polygon
+                  points={`${hoveredPoint.svgX},${hoveredPoint.yTotal - 4} ${hoveredPoint.svgX + 4},${hoveredPoint.yTotal} ${hoveredPoint.svgX},${hoveredPoint.yTotal + 4} ${hoveredPoint.svgX - 4},${hoveredPoint.yTotal}`}
+                  fill="#fbbf24"
+                  stroke="#040812"
+                  strokeWidth="0.9"
+                />
               </>
             )}
 

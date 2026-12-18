@@ -220,9 +220,10 @@ export function synthesizeCandidateProfile(
 }
 
 /**
- * Physics-Informed Joint Bragg Peak-Shift Least-Squares Solver:
+ * Physics-Informed Joint Bragg Peak-Shift Least-Squares Solver (Huber-IRLS):
  *   Δ2θ = z₀ (goniometer zero offset) + s · cos(θ) (specimen displacement) + ε_eff · tan(θ) (isotropic lattice strain)
- * Solved via Ridge-regularized 3×3 normal equations (Cramer's rule / Gaussian elimination).
+ * Solved via 5-iteration Huber Iteratively Reweighted Least Squares with Ridge priors
+ * so overlapped or misassigned peaks cannot skew zero-shift, displacement, or strain estimates.
  */
 export function solvePhysicsBraggAberrations(candidate: DLPhaseCandidate): {
   zeroShiftDeg: number;
@@ -243,48 +244,62 @@ export function solvePhysicsBraggAberrations(candidate: DLPhaseCandidate): {
     };
   }
 
-  // Regularized normal equations (A^T W A + λ I) x = A^T W b
-  // x = [z0 (deg), dispCoeff (deg), strainCoeff (deg)]
-  const A = [
-    [0.08, 0, 0],
-    [0, 0.25, 0],
-    [0, 0, 0.25],
-  ];
-  const b = [0, 0, 0];
+  let z0 = candidate.zeroShiftDeg ?? 0;
+  let dispCoeffDeg = 0;
+  let strainCoeffDeg = 0;
+  const huberDelta = 0.08;
 
-  for (const p of matched) {
-    const thetaRad = ((p.refT / 2) * Math.PI) / 180;
-    const w = Math.max(0.15, (p.refI || 20) / 100);
-    const phi = [1, Math.cos(thetaRad), Math.tan(thetaRad)];
-    const y = p.obsT - p.refT;
-    for (let r = 0; r < 3; r++) {
-      b[r] += w * phi[r] * y;
-      for (let c = 0; c < 3; c++) {
-        A[r][c] += w * phi[r] * phi[c];
+  for (let iter = 0; iter < 5; iter++) {
+    // Regularized normal equations (A^T W A + λ I) x = A^T W b
+    // x = [z0 (deg), dispCoeff (deg), strainCoeff (deg)]
+    const A = [
+      [0.06, 0, 0],
+      [0, 0.22, 0],
+      [0, 0, 0.22],
+    ];
+    const b = [0, 0, 0];
+
+    for (const p of matched) {
+      const thetaRad = ((p.refT / 2) * Math.PI) / 180;
+      const cosT = Math.cos(thetaRad);
+      const tanT = Math.min(3.5, Math.tan(thetaRad));
+      const y = p.obsT - p.refT;
+      const resid = y - (z0 + dispCoeffDeg * cosT + strainCoeffDeg * tanT);
+      const absR = Math.abs(resid);
+      const huberW = iter === 0 ? 1 : absR <= huberDelta ? 1 : huberDelta / absR;
+      const baseW = Math.max(0.15, Math.sqrt(Math.max(5, p.refI || 20)) / 10);
+      const w = baseW * huberW;
+      const phi = [1, cosT, tanT];
+
+      for (let r = 0; r < 3; r++) {
+        b[r] += w * phi[r] * y;
+        for (let c = 0; c < 3; c++) {
+          A[r][c] += w * phi[r] * phi[c];
+        }
       }
     }
-  }
 
-  // Solve 3x3 linear system via Gaussian elimination with partial pivoting
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < 3; col++) {
-    let pivotRow = col;
-    for (let r = col + 1; r < 3; r++) {
-      if (Math.abs(M[r][col]) > Math.abs(M[pivotRow][col])) pivotRow = r;
+    // Solve 3x3 linear system via Gaussian elimination with partial pivoting
+    const M = A.map((row, i) => [...row, b[i]]);
+    for (let col = 0; col < 3; col++) {
+      let pivotRow = col;
+      for (let r = col + 1; r < 3; r++) {
+        if (Math.abs(M[r][col]) > Math.abs(M[pivotRow][col])) pivotRow = r;
+      }
+      [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
+      const pivot = Math.abs(M[col][col]) > 1e-8 ? M[col][col] : 1e-8;
+      for (let c = col; c < 4; c++) M[col][c] /= pivot;
+      for (let r = 0; r < 3; r++) {
+        if (r === col) continue;
+        const factor = M[r][col];
+        for (let c = col; c < 4; c++) M[r][c] -= factor * M[col][c];
+      }
     }
-    [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
-    const pivot = Math.abs(M[col][col]) > 1e-8 ? M[col][col] : 1e-8;
-    for (let c = col; c < 4; c++) M[col][c] /= pivot;
-    for (let r = 0; r < 3; r++) {
-      if (r === col) continue;
-      const factor = M[r][col];
-      for (let c = col; c < 4; c++) M[r][c] -= factor * M[col][c];
-    }
-  }
 
-  const z0 = M[0][3];
-  const dispCoeffDeg = M[1][3];
-  const strainCoeffDeg = M[2][3];
+    z0 = Math.max(-0.45, Math.min(0.45, M[0][3]));
+    dispCoeffDeg = Math.max(-0.35, Math.min(0.35, M[1][3]));
+    strainCoeffDeg = Math.max(-0.85, Math.min(0.85, M[2][3]));
+  }
 
   // Standard goniometer radius R = 240 mm: Δ2θ_disp(deg) = -(2s/R)*cos(θ)*(180/π)
   const goniometerRadiusMm = 240;
@@ -293,15 +308,16 @@ export function solvePhysicsBraggAberrations(candidate: DLPhaseCandidate): {
   // Δ2θ_strain(deg) = -2 * ε * tan(θ) * (180/π) => ε(%) = -strainCoeffDeg * (π/360) * 100
   const isotropicStrainPct = -strainCoeffDeg * (Math.PI / 360) * 100;
 
-  // Compute Bragg positional R-factor proxy (%)
+  // Compute Huber-weighted Bragg positional R-factor proxy (%)
   let residSq = 0;
   let refSq = 0;
   for (const p of matched) {
     const thetaRad = ((p.refT / 2) * Math.PI) / 180;
-    const predDelta = z0 + dispCoeffDeg * Math.cos(thetaRad) + strainCoeffDeg * Math.tan(thetaRad);
+    const predDelta = z0 + dispCoeffDeg * Math.cos(thetaRad) + strainCoeffDeg * Math.min(3.5, Math.tan(thetaRad));
     const err = p.obsT - (p.refT + predDelta);
-    residSq += err * err;
-    refSq += 0.09; // 0.3° tolerance baseline
+    const w = Math.max(0.15, Math.sqrt(Math.max(5, p.refI || 20)) / 10);
+    residSq += w * err * err;
+    refSq += w * 0.09; // 0.3° tolerance baseline
   }
   const rFactorPct = Math.min(45, Math.sqrt(residSq / Math.max(refSq, 1e-6)) * 18);
 
@@ -342,6 +358,7 @@ export function computeDLExplainabilityReport(
   // 1D Grad-CAM saliency: element-wise ReLU(CNN_activation * dScore/dActivation)
   // Gradient approximation derives from local spectral overlap + derivative alignment with calculated phase profile
   const calcTensor = computeSpectralTensor(calcProfile, step);
+  const calcCnn = runMultiScale1DCNN(calcTensor.ch0, calcTensor.ch1, calcTensor.ch2, dilation);
   const rawGradCam = new Array(grid2Theta.length).fill(0);
   for (let i = 0; i < grid2Theta.length; i++) {
     const overlapGrad = Math.max(0, ch0[i] * calcTensor.ch0[i]);
@@ -361,18 +378,66 @@ export function computeDLExplainabilityReport(
     derivative: Number((ch1[i] * 50).toFixed(2)),
   }));
 
-  // Per-peak occlusion attribution audit
+  // Counterfactual multi-channel spectral similarity evaluator (masks observed bins [maskStart..maskEnd])
+  const scoreMultiChannelOverlap = (
+    cCh0: number[],
+    cCnn: number[],
+    cCh2: number[],
+    maskStart = -1,
+    maskEnd = -1,
+    binMask?: number[],
+    chWeights: [number, number, number] = [0.46, 0.36, 0.18]
+  ): number => {
+    let dot0 = 0, nA0 = 0, nB0 = 0;
+    let dotC = 0, nAC = 0, nBC = 0;
+    let dot2 = 0, nA2 = 0, nB2 = 0;
+    const len = grid2Theta.length;
+    for (let i = 0; i < len; i++) {
+      const m =
+        (i >= maskStart && i <= maskEnd ? 0 : 1) *
+        (binMask ? binMask[i] : 1);
+      const o0 = ch0[i] * m;
+      const oC = cnnActivation[i] * m;
+      const o2 = ch2[i] * m;
+      const r0 = cCh0[i];
+      const rC = cCnn[i];
+      const r2 = cCh2[i];
+
+      dot0 += o0 * r0;
+      nA0 += o0 * o0;
+      nB0 += r0 * r0;
+
+      dotC += oC * rC;
+      nAC += oC * oC;
+      nBC += rC * rC;
+
+      dot2 += o2 * r2;
+      nA2 += o2 * o2;
+      nB2 += r2 * r2;
+    }
+    const cos0 = nA0 > 1e-9 && nB0 > 1e-9 ? dot0 / Math.sqrt(nA0 * nB0) : 0;
+    const cosC = nAC > 1e-9 && nBC > 1e-9 ? dotC / Math.sqrt(nAC * nBC) : 0;
+    const cos2 = nA2 > 1e-9 && nB2 > 1e-9 ? dot2 / Math.sqrt(nA2 * nB2) : 0;
+    const wSum = chWeights[0] + chWeights[1] + chWeights[2] || 1;
+    return Math.max(0, (chWeights[0] * cos0 + chWeights[1] * cosC + chWeights[2] * cos2) / wSum);
+  };
+
+  const baselineSelectedSim = scoreMultiChannelOverlap(calcTensor.ch0, calcCnn, calcTensor.ch2);
+
+  // Per-peak counterfactual occlusion attribution audit (masks ±0.55° around each Bragg reflection)
   const refPeaks = selectedCandidate.matched_peaks || [];
-  const totalWeightedI = refPeaks.reduce((sum, p) => sum + Math.max(5, p.refI || 10), 0) || 1;
   const peakAttributions: DLPeakAttribution[] = refPeaks
     .slice(0, 18)
     .map((p) => {
       const targetTT = p.obsT && p.obsT > 0 ? p.obsT : p.refT;
-      // Sample observed intensity and Grad-CAM around peak window (±0.55°)
       let localObsMax = 0;
       let localGradMax = 0;
+      let maskStart = grid2Theta.length;
+      let maskEnd = -1;
       for (let i = 0; i < grid2Theta.length; i++) {
         if (Math.abs(grid2Theta[i] - targetTT) <= 0.55) {
+          if (i < maskStart) maskStart = i;
+          if (i > maskEnd) maskEnd = i;
           if (intensity[i] > localObsMax) localObsMax = intensity[i];
           if (rawGradCam[i] / maxGrad > localGradMax) localGradMax = rawGradCam[i] / maxGrad;
         }
@@ -382,12 +447,23 @@ export function computeDLExplainabilityReport(
       const thetaRad = ((targetTT / 2) * Math.PI) / 180;
       const dSpacingA = wavelengthA / (2 * Math.max(0.05, Math.sin(thetaRad)));
 
-      const baseWeight = Math.max(5, p.refI || 10) / totalWeightedI;
-      // Occlusion impact: how much confidence drops if this peak window is masked out
-      const matchStrength = localObsMax > 4 ? Math.min(1.25, localObsMax / Math.max(12, p.refI || 15)) : 0;
-      const occlusionDeltaPct = Number(
-        Math.min(48, Math.max(0, baseWeight * 100 * (0.45 + 0.55 * localGradMax) * Math.min(1, matchStrength))).toFixed(2)
-      );
+      // True counterfactual occlusion sensitivity: mask out this peak window in the observed spectrum
+      let occlusionDeltaPct = 0;
+      if (localObsMax >= 3.5 && maskEnd >= maskStart && baselineSelectedSim > 1e-4) {
+        const occludedSim = scoreMultiChannelOverlap(
+          calcTensor.ch0,
+          calcCnn,
+          calcTensor.ch2,
+          maskStart,
+          maskEnd
+        );
+        const relSimDrop = Math.max(0, baselineSelectedSim - occludedSim) / Math.max(0.18, baselineSelectedSim);
+        const confBase = Math.max(15, Math.min(99.5, selectedCandidate.confidence_score));
+        // Scale relative similarity drop into confidence-percentage impact points
+        occlusionDeltaPct = Number(
+          Math.min(48, Math.max(0, relSimDrop * confBase * (0.75 + 0.45 * localGradMax))).toFixed(2)
+        );
+      }
 
       let status: DLPeakAttribution['status'] = 'matched';
       if (localObsMax < 3.5) {
@@ -444,10 +520,43 @@ export function computeDLExplainabilityReport(
   }
   unexplainedPeaks.sort((a, b) => b.residual - a.residual);
 
-  // Monte Carlo Dropout Uncertainty (N = 20 stochastic forward passes)
-  const mcPasses = 20;
+  // Genuine Stochastic Monte Carlo Dropout Uncertainty (N = 25 spectral-block & feature-channel passes)
+  const mcPasses = 25;
   const dropoutRate = Math.min(0.45, Math.max(0.05, Number(engineConfig.dropout) || 0.15));
   const topCandidates = (allCandidates.length > 0 ? allCandidates : [selectedCandidate]).slice(0, 5);
+
+  // Precompute candidate spectral tensors & baseline overlaps once
+  const candMeta = topCandidates.map((c) => {
+    if (c.phase_name === selectedCandidate.phase_name) {
+      return {
+        candidate: c,
+        ch0: calcTensor.ch0,
+        cnn: calcCnn,
+        ch2: calcTensor.ch2,
+        baseSim: baselineSelectedSim,
+        baseConf: Math.max(1, Math.min(99.5, c.confidence_score)),
+        matchedCount: Math.max(1, (c.matched_peaks || []).length),
+      };
+    }
+    const cFwhm =
+      c.fitted_domain_size_broadening && c.fitted_domain_size_broadening > 0
+        ? Math.max(0.22, Math.min(1.1, c.fitted_domain_size_broadening))
+        : fwhmEstimate;
+    const cProfile = synthesizeCandidateProfile(grid2Theta, c, cFwhm);
+    const cTensor = computeSpectralTensor(cProfile, step);
+    const cCnn = runMultiScale1DCNN(cTensor.ch0, cTensor.ch1, cTensor.ch2, dilation);
+    const cBaseSim = scoreMultiChannelOverlap(cTensor.ch0, cCnn, cTensor.ch2);
+    return {
+      candidate: c,
+      ch0: cTensor.ch0,
+      cnn: cCnn,
+      ch2: cTensor.ch2,
+      baseSim: cBaseSim,
+      baseConf: Math.max(1, Math.min(99.5, c.confidence_score)),
+      matchedCount: Math.max(1, (c.matched_peaks || []).length),
+    };
+  });
+
   // Seed deterministically from pattern + candidate name + dropoutRate
   const seedBase =
     Math.round((grid2Theta[0] || 10) * 100) +
@@ -460,25 +569,47 @@ export function computeDLExplainabilityReport(
     passScores[c.phase_name] = [];
   });
 
+  const blockSize = 4; // ~1.2 deg receptive field blocks so dropout tests structural peak redundancy
+  const invKeep = 1 / Math.max(0.4, 1 - dropoutRate);
+  let entropyAccum = 0;
+
   for (let pass = 0; pass < mcPasses; pass++) {
-    // Stochastic feature-channel dropout mask scales each candidate's logit by peak coverage & dropout rate
-    const rawLogits = topCandidates.map((c) => {
-      const baseConf = Math.max(1, Math.min(99.5, c.confidence_score));
-      const matchedCount = Math.max(1, (c.matched_peaks || []).length);
-      // Higher peak multiplicity lowers epistemic variance; higher dropout rate raises it
-      const sigma = Math.max(0.8, (dropoutRate * 18) / Math.sqrt(matchedCount) * (1.25 - baseConf / 140));
-      const perturbed = Math.max(0.5, Math.min(99.8, baseConf + gaussianRand(rand) * sigma));
-      return perturbed;
+    // Draw spatial block Bernoulli mask across spectral bins
+    const binMask = new Array(grid2Theta.length).fill(1);
+    for (let b = 0; b < grid2Theta.length; b += blockSize) {
+      const keep = rand() >= dropoutRate ? invKeep : 0;
+      for (let k = b; k < Math.min(grid2Theta.length, b + blockSize); k++) {
+        binMask[k] = keep;
+      }
+    }
+
+    // Stochastic channel dropout perturbation on [intensity, 1D-CNN, curvature] heads
+    const chW: [number, number, number] = [
+      0.46 * (rand() < dropoutRate * 0.35 ? 0.35 : 1.0),
+      0.36 * (rand() < dropoutRate * 0.45 ? 0.30 : 1.0),
+      0.18 * (rand() < dropoutRate * 0.55 ? 0.25 : 1.0),
+    ];
+
+    const rawLogits = candMeta.map((meta) => {
+      const maskedSim = scoreMultiChannelOverlap(meta.ch0, meta.cnn, meta.ch2, -1, -1, binMask, chW);
+      const relDelta = (maskedSim - meta.baseSim) / Math.max(0.22, meta.baseSim);
+      // Small aleatoric sensor floor scaled inversely with sqrt(matched peaks)
+      const aleatoricNoise = (gaussianRand(rand) * dropoutRate * 4.5) / Math.sqrt(meta.matchedCount);
+      const perturbed = meta.baseConf * (1 + 0.52 * relDelta) + aleatoricNoise;
+      return Math.max(0.5, Math.min(99.7, perturbed));
     });
 
-    // Softmax-tempered blend with direct sigmoid confidence so probabilities remain calibrated
+    // Softmax distribution across competing candidates for calibrated pass entropy
     const maxLogit = Math.max(...rawLogits);
-    const exps = rawLogits.map((v) => Math.exp((v - maxLogit) / 14));
+    const exps = rawLogits.map((v) => Math.exp((v - maxLogit) / 11));
     const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
+    const passProbs = exps.map((e) => Math.max(1e-4, e / sumExp));
+    const passEnt = -passProbs.reduce((s, p) => s + p * Math.log(p), 0);
+    entropyAccum += passEnt / Math.log(Math.max(2, passProbs.length));
 
     topCandidates.forEach((c, idx) => {
-      const blended = 0.72 * rawLogits[idx] + 0.28 * ((exps[idx] / sumExp) * 100);
-      passScores[c.phase_name].push(Math.max(0, Math.min(99.9, blended)));
+      const blended = 0.78 * rawLogits[idx] + 0.22 * (passProbs[idx] * 100);
+      passScores[c.phase_name].push(Math.max(0, Math.min(99.8, blended)));
     });
   }
 
@@ -500,12 +631,8 @@ export function computeDLExplainabilityReport(
     })
     .sort((a, b) => b.meanConfidencePct - a.meanConfidencePct);
 
-  // Normalized predictive Shannon entropy across top candidates
-  const totalMean = mcCandidates.reduce((s, c) => s + Math.max(0.1, c.meanConfidencePct), 0) || 1;
-  const probs = mcCandidates.map((c) => Math.max(0.001, c.meanConfidencePct / totalMean));
-  const rawEntropy = -probs.reduce((s, p) => s + p * Math.log(p), 0);
-  const maxEntropy = Math.log(Math.max(2, probs.length));
-  const predictiveEntropy = Number(Math.min(1, Math.max(0, rawEntropy / maxEntropy)).toFixed(3));
+  // Normalized mean predictive Shannon entropy across stochastic MC-Dropout passes
+  const predictiveEntropy = Number(Math.min(1, Math.max(0, entropyAccum / mcPasses)).toFixed(3));
 
   const selectedStat =
     mcCandidates.find((c) => c.phaseName === selectedCandidate.phase_name) || mcCandidates[0];

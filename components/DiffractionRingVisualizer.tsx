@@ -13,6 +13,9 @@ import { XRAY_ANODES, XRAY_ANODE_LIST } from "./periodic/xrayAnodePhysics";
 import type { XRayAnodeType } from "./periodic/types";
 import {
   computeExactDSpacing,
+  computeLPFactor,
+  computeReflectionMultiplicity,
+  computeStructureFactor,
   DEFAULT_LATTICE_BY_SYSTEM,
   GeneralLatticeParams,
 } from "./selection/selectionRulesPhysics";
@@ -25,69 +28,6 @@ interface DiffractionRingVisualizerProps {
   wavelength?: number;
   onWavelengthChange?: (wl: number) => void;
   onSelectHkl?: (h: number, k: number, l: number) => void;
-}
-
-function getBasisForSystem(system: CrystalSystem): [number, number, number][] {
-  switch (system) {
-    case "BCC":
-    case "Tetragonal_I":
-    case "Orthorhombic_I":
-      return [
-        [0, 0, 0],
-        [0.5, 0.5, 0.5],
-      ];
-    case "FCC":
-    case "Orthorhombic_F":
-      return [
-        [0, 0, 0],
-        [0.5, 0.5, 0],
-        [0.5, 0, 0.5],
-        [0, 0.5, 0.5],
-      ];
-    case "Diamond":
-      return [
-        [0, 0, 0],
-        [0.5, 0.5, 0],
-        [0.5, 0, 0.5],
-        [0, 0.5, 0.5],
-        [0.25, 0.25, 0.25],
-        [0.75, 0.75, 0.25],
-        [0.75, 0.25, 0.75],
-        [0.25, 0.75, 0.75],
-      ];
-    case "Hexagonal":
-      return [
-        [0, 0, 0],
-        [2 / 3, 1 / 3, 0.5],
-      ];
-    case "Rhombohedral":
-      return [
-        [0, 0, 0],
-        [2 / 3, 1 / 3, 1 / 3],
-        [1 / 3, 2 / 3, 2 / 3],
-      ];
-    case "Orthorhombic_C":
-    case "Monoclinic_C":
-      return [
-        [0, 0, 0],
-        [0.5, 0.5, 0],
-      ];
-    default:
-      return [[0, 0, 0]];
-  }
-}
-
-function computeUnitF2(system: CrystalSystem, h: number, k: number, l: number): number {
-  const basis = getBasisForSystem(system);
-  let re = 0;
-  let im = 0;
-  for (const [x, y, z] of basis) {
-    const phi = 2 * Math.PI * (h * x + k * y + l * z);
-    re += Math.cos(phi);
-    im += Math.sin(phi);
-  }
-  const f2 = re * re + im * im;
-  return f2 < 1e-6 ? 0 : f2;
 }
 
 function matchAnodeByWavelength(wl: number): XRayAnodeType {
@@ -174,32 +114,9 @@ export const DiffractionRingVisualizer: React.FC<DiffractionRingVisualizerProps>
         const twoThetaDeg = (twoThetaRad * 180) / Math.PI;
         const ringRadiusMm = detectorDistance * Math.tan(twoThetaRad);
 
-        // Multiplicity approximation by lattice symmetry
-        const numZero = (h === 0 ? 1 : 0) + (k === 0 ? 1 : 0) + (l === 0 ? 1 : 0);
-        const allEqual = Math.abs(h) === Math.abs(k) && Math.abs(k) === Math.abs(l);
-        const isCubicLike = ["SC", "BCC", "FCC", "Diamond", "Cubic"].includes(system);
-        let mult = 6;
-        if (isCubicLike) {
-          if (allEqual && numZero === 0) mult = 8;
-          else if (numZero === 2) mult = 6;
-          else if (numZero === 1) mult = Math.abs(h) === Math.abs(k) || Math.abs(k) === Math.abs(l) || Math.abs(h) === Math.abs(l) ? 12 : 24;
-          else mult = 24;
-        } else if (system === "Hexagonal" || system === "Rhombohedral") {
-          mult = numZero === 2 && l !== 0 ? 2 : l === 0 ? 6 : 12;
-        } else if (system.startsWith("Tetragonal")) {
-          mult = numZero === 2 && l !== 0 ? 2 : numZero === 2 ? 4 : 8;
-        } else if (system.startsWith("Orthorhombic")) {
-          mult = numZero === 2 ? 2 : numZero === 1 ? 4 : 8;
-        } else if (system.startsWith("Monoclinic")) {
-          mult = k === 0 || (h === 0 && l === 0) ? 2 : 4;
-        } else {
-          mult = 2;
-        }
-
-        const lp =
-          (1 + Math.cos(twoThetaRad) ** 2) /
-          (Math.sin(thetaRad) ** 2 * Math.cos(thetaRad) + 1e-4);
-        const fSq = res.status === "Allowed" ? computeUnitF2(system, h, k, l) : 0;
+        const mult = computeReflectionMultiplicity(system, h, k, l);
+        const lp = computeLPFactor(twoThetaRad);
+        const fSq = res.status === "Allowed" ? computeStructureFactor(system, h, k, l).magSq : 0;
         const rawIntensity = res.status === "Allowed" ? fSq * mult * lp : 0;
 
         return {
@@ -235,21 +152,19 @@ export const DiffractionRingVisualizer: React.FC<DiffractionRingVisualizerProps>
   const scaleMmToPx = ((detectorSize / 2 - 25) / maxDetectorRadiusMm) * zoomLevel;
 
   return (
-    <div className="bg-[#050B14] rounded-xl border border-slate-800/90 p-5 space-y-5 relative overflow-hidden text-left font-sans">
+    <div className="bg-white dark:bg-[#0B0F19] rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 relative overflow-hidden text-left font-sans">
       {/* Header Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/90 pb-4 relative z-10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4 relative z-10">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-sky-500/10 border border-sky-500/30 rounded-lg text-sky-400">
-              <Radio className="w-4 h-4" />
-            </div>
-            <h3 className="text-base font-bold text-white tracking-tight">
-              Debye-Scherrer 2D Area Detector & 1D Diffractogram
+            <Radio className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Debye-Scherrer 2D Area Detector &amp; 1D Diffractogram
             </h3>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Exact metric-tensor kinematics & |F_hkl|²·p·LP weighted intensities for{" "}
-            <span className="text-sky-300 font-mono font-bold">{system}</span>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Exact metric-tensor kinematics, Laue multiplicity p, and |F|²·p·LP weighted intensities for{" "}
+            <span className="text-sky-700 dark:text-sky-300 font-mono font-semibold">{system}</span>
           </p>
         </div>
 

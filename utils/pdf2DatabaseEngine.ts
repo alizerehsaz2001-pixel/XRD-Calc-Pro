@@ -4555,7 +4555,11 @@ export interface PDF2NeuralSyncMetadata {
 
 const NEURAL_SYNC_STORAGE_KEY = 'xrd_pdf2_neural_sync_v1';
 
-// Compute an L2-normalized 128-D Lorentzian-broadened spectral embedding vector z ∈ ℝ^128
+const PDF2_EMBED_MIN_2T = 5.0;
+const PDF2_EMBED_MAX_2T = 110.0;
+const pdf2EmbeddingCache = new Map<string, number[]>();
+
+// Compute an L2-normalized 128-D Hellinger-compressed pseudo-Voigt spectral embedding z ∈ ℝ^128
 export function computePDF2LatentEmbedding(
   peaks: { twoTheta: number; intensity: number }[],
   bins: number = 128
@@ -4563,40 +4567,83 @@ export function computePDF2LatentEmbedding(
   const vec = new Array(bins).fill(0);
   if (!peaks || peaks.length === 0) return vec;
 
-  const min2T = 5.0;
-  const max2T = 95.0;
-  const span = max2T - min2T;
+  const span = PDF2_EMBED_MAX_2T - PDF2_EMBED_MIN_2T;
   const maxI = Math.max(...peaks.map(p => p.intensity), 1);
 
-  for (let i = 0; i < bins; i++) {
-    const center2T = min2T + ((i + 0.5) / bins) * span;
-    let accum = 0;
-    for (let j = 0; j < peaks.length; j++) {
-      const p = peaks[j];
-      const normI = p.intensity / maxI;
+  for (let j = 0; j < peaks.length; j++) {
+    const p = peaks[j];
+    if (p.twoTheta < PDF2_EMBED_MIN_2T - 3 || p.twoTheta > PDF2_EMBED_MAX_2T + 3) continue;
+    const normI = Math.max(0, p.intensity / maxI);
+    // Hellinger sqrt(I) blend preserves diagnostic weak/medium lines under preferred orientation
+    const weightI = 0.55 * Math.sqrt(normI) + 0.45 * normI;
+    if (weightI <= 1e-4) continue;
+
+    const minBin = Math.max(0, Math.floor(((p.twoTheta - 4.2 - PDF2_EMBED_MIN_2T) / span) * bins));
+    const maxBin = Math.min(bins - 1, Math.ceil(((p.twoTheta + 4.2 - PDF2_EMBED_MIN_2T) / span) * bins));
+    const gamma = 0.55;
+    const sigma = 0.38;
+    for (let i = minBin; i <= maxBin; i++) {
+      const center2T = PDF2_EMBED_MIN_2T + ((i + 0.5) / bins) * span;
       const diff = center2T - p.twoTheta;
-      // Pseudo-Voigt / Lorentzian receptive field (gamma = 0.65 deg to tolerate slight lattice strain)
-      const gamma = 0.65;
       const lorentz = 1 / (1 + (diff * diff) / (gamma * gamma));
-      const gauss = Math.exp(-(diff * diff) / (2 * 0.45 * 0.45));
-      accum += normI * (0.6 * lorentz + 0.4 * gauss);
+      const gauss = Math.exp(-(diff * diff) / (2 * sigma * sigma));
+      vec[i] += weightI * (0.55 * lorentz + 0.45 * gauss);
     }
-    vec[i] = accum;
   }
 
   const norm = Math.sqrt(vec.reduce((acc, v) => acc + v * v, 0)) || 1;
   return vec.map(v => Number((v / norm).toFixed(5)));
 }
 
+function getCachedPDF2CardEmbedding(card: PDF2CardRecord, bins: number = 128): number[] {
+  const key = `${card.pdfCardNumber}|${card.formula}|${card.reflections.length}|${bins}`;
+  const cached = pdf2EmbeddingCache.get(key);
+  if (cached) return cached;
+  const emb = computePDF2LatentEmbedding(card.reflections, bins);
+  pdf2EmbeddingCache.set(key, emb);
+  return emb;
+}
+
+// Shift-compensated cosine similarity between two 128-D embeddings under zero-offset Δ2θ
+function shiftedEmbeddingCosine(
+  scanEmb: number[],
+  cardEmb: number[],
+  shiftDeg: number
+): number {
+  const bins = cardEmb.length;
+  const degPerBin = (PDF2_EMBED_MAX_2T - PDF2_EMBED_MIN_2T) / bins;
+  const binShift = shiftDeg / degPerBin;
+  let dot = 0;
+  let nS = 0;
+  let nC = 0;
+
+  for (let i = 0; i < bins; i++) {
+    const src = i + binShift;
+    let sVal = 0;
+    if (src >= 0 && src <= bins - 1) {
+      const i0 = Math.floor(src);
+      const i1 = Math.min(bins - 1, i0 + 1);
+      const frac = src - i0;
+      sVal = scanEmb[i0] * (1 - frac) + scanEmb[i1] * frac;
+    }
+    const cVal = cardEmb[i];
+    dot += sVal * cVal;
+    nS += sVal * sVal;
+    nC += cVal * cVal;
+  }
+
+  return nS > 1e-9 && nC > 1e-9 ? Math.max(0, dot / Math.sqrt(nS * nC)) : 0;
+}
+
 // Extract salient Bragg peaks from either a discrete peak list or a continuous diffractogram
 export function extractSalientPeaksFromScan(
-  scanPoints: { twoTheta: number; intensity: number }[]
+  scanPoints: { twoTheta: number; intensity: number }[],
+  wavelength: number = 1.540598
 ): { twoTheta: number; intensity: number; dSpacing: number }[] {
   if (!scanPoints || scanPoints.length === 0) return [];
-  const wavelength = 1.540598;
 
-  // If sparse stick list (<= 40 points), treat directly as peaks
-  if (scanPoints.length <= 40) {
+  // If sparse stick list (<= 45 points), treat directly as peaks
+  if (scanPoints.length <= 45) {
     const maxI = Math.max(...scanPoints.map(p => p.intensity), 1);
     return scanPoints
       .filter(p => p.twoTheta > 2 && p.twoTheta < 175 && p.intensity > 0)
@@ -4612,116 +4659,234 @@ export function extractSalientPeaksFromScan(
       .sort((a, b) => b.intensity - a.intensity);
   }
 
-  // Otherwise detect local maxima above background
+  // Continuous scan: rolling local-minimum baseline + noise-sigma prominence gating + 3-pt parabolic centroid
   const sorted = [...scanPoints].sort((a, b) => a.twoTheta - b.twoTheta);
-  const intensities = sorted.map(p => p.intensity);
-  const maxI = Math.max(...intensities, 1);
-  const minI = Math.min(...intensities, 0);
-  const dynamicRange = Math.max(1, maxI - minI);
+  const n = sorted.length;
+  const rawY = sorted.map(p => Math.max(0, p.intensity));
+
+  // Local rolling baseline (low-percentile approximation via local min in ±12 samples smoothed)
+  const win = Math.min(18, Math.max(6, Math.floor(n / 45)));
+  const baseline = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    let lo = rawY[i];
+    const s = Math.max(0, i - win);
+    const e = Math.min(n - 1, i + win);
+    for (let k = s; k <= e; k++) {
+      if (rawY[k] < lo) lo = rawY[k];
+    }
+    baseline[i] = lo;
+  }
+
+  const netY = rawY.map((v, i) => Math.max(0, v - baseline[i]));
+  const maxNet = Math.max(...netY, 1e-6);
+  const normY = netY.map(v => (v / maxNet) * 100);
+
+  // Robust noise floor via median absolute first difference
+  const diffs: number[] = [];
+  for (let i = 1; i < n; i++) diffs.push(Math.abs(normY[i] - normY[i - 1]));
+  diffs.sort((a, b) => a - b);
+  const madDiff = diffs.length > 0 ? diffs[Math.floor(diffs.length * 0.5)] : 0.4;
+  const noiseSigma = Math.max(0.35, madDiff / (0.6745 * Math.SQRT2));
+  const minProminence = Math.max(2.6, noiseSigma * 3.2);
 
   const peaks: { twoTheta: number; intensity: number; dSpacing: number }[] = [];
-  for (let i = 1; i < sorted.length - 1; i++) {
-    const prev = sorted[i - 1].intensity;
-    const curr = sorted[i].intensity;
-    const next = sorted[i + 1].intensity;
-    const rel = ((curr - minI) / dynamicRange) * 100;
-    if (curr >= prev && curr >= next && rel >= 4.5) {
-      const twoTheta = sorted[i].twoTheta;
-      const thetaRad = (twoTheta / 2) * (Math.PI / 180);
-      const dSpacing = thetaRad > 0 ? wavelength / (2 * Math.sin(thetaRad)) : 0;
-      // Merge nearby local maxima within 0.25 deg
-      const prevPeak = peaks[peaks.length - 1];
-      if (prevPeak && Math.abs(prevPeak.twoTheta - twoTheta) < 0.25) {
-        if (rel > prevPeak.intensity) {
-          peaks[peaks.length - 1] = { twoTheta, intensity: rel, dSpacing };
-        }
-      } else {
-        peaks.push({ twoTheta, intensity: rel, dSpacing });
+  const valleyHalfWin = Math.max(3, Math.min(12, Math.floor(n / 60)));
+
+  for (let i = 1; i < n - 1; i++) {
+    const yPrev = normY[i - 1];
+    const yCurr = normY[i];
+    const yNext = normY[i + 1];
+    if (yCurr < minProminence || yCurr < yPrev || yCurr < yNext || (yCurr === yPrev && yCurr === yNext)) {
+      continue;
+    }
+
+    // Measure local prominence against left & right valleys
+    let leftMin = yCurr;
+    let rightMin = yCurr;
+    for (let k = Math.max(0, i - valleyHalfWin); k < i; k++) {
+      if (normY[k] < leftMin) leftMin = normY[k];
+    }
+    for (let k = i + 1; k <= Math.min(n - 1, i + valleyHalfWin); k++) {
+      if (normY[k] < rightMin) rightMin = normY[k];
+    }
+    const prominence = yCurr - Math.max(leftMin, rightMin);
+    if (prominence < minProminence) continue;
+
+    // 3-point parabolic sub-bin centroid refinement
+    const denom = yPrev - 2 * yCurr + yNext;
+    let refinedTT = sorted[i].twoTheta;
+    if (Math.abs(denom) > 1e-6) {
+      const frac = Math.max(-0.5, Math.min(0.5, 0.5 * (yPrev - yNext) / denom));
+      const stepLocal =
+        frac >= 0
+          ? sorted[i + 1].twoTheta - sorted[i].twoTheta
+          : sorted[i].twoTheta - sorted[i - 1].twoTheta;
+      refinedTT = sorted[i].twoTheta + frac * stepLocal;
+    }
+
+    const thetaRad = (refinedTT / 2) * (Math.PI / 180);
+    const dSpacing = thetaRad > 0 ? wavelength / (2 * Math.sin(thetaRad)) : 0;
+
+    // Merge nearby maxima within 0.24 deg
+    const prevPeak = peaks[peaks.length - 1];
+    if (prevPeak && Math.abs(prevPeak.twoTheta - refinedTT) < 0.24) {
+      if (yCurr > prevPeak.intensity) {
+        peaks[peaks.length - 1] = { twoTheta: refinedTT, intensity: yCurr, dSpacing };
       }
+    } else {
+      peaks.push({ twoTheta: refinedTT, intensity: yCurr, dSpacing });
     }
   }
 
-  return peaks.sort((a, b) => b.intensity - a.intensity).slice(0, 30);
+  return peaks.sort((a, b) => b.intensity - a.intensity).slice(0, 35);
 }
 
-// Match an experimental or simulated XRD scan against the full PDF-2 database using Neural Cosine Similarity + Hanawalt Search
+// Match an experimental or simulated XRD scan against the full PDF-2 database using Shift-Tolerant Neural Cosine Similarity + Hanawalt Search
 export function matchScanAgainstPDF2Database(
   scanPoints: { twoTheta: number; intensity: number }[],
   customCards?: PDF2CardRecord[],
-  topK: number = 8
+  topK: number = 8,
+  wavelength: number = 1.540598
 ): PDF2NeuralMatchResult[] {
   const allCards = customCards && customCards.length > 0 ? customCards : buildFullPDF2Database();
-  const scanPeaks = extractSalientPeaksFromScan(scanPoints);
+  const scanPeaks = extractSalientPeaksFromScan(scanPoints, wavelength);
   if (scanPeaks.length === 0) return [];
 
   const scanEmbedding = computePDF2LatentEmbedding(scanPeaks, 128);
 
   const rawResults: PDF2NeuralMatchResult[] = allCards.map(card => {
-    const cardEmbedding = computePDF2LatentEmbedding(card.reflections, 128);
+    const cardEmbedding = getCachedPDF2CardEmbedding(card, 128);
 
-    // 1. Cosine Similarity in z ∈ ℝ^128
-    let dot = 0;
-    for (let i = 0; i < 128; i++) {
-      dot += scanEmbedding[i] * cardEmbedding[i];
+    // 0. Per-card bounded zero-shift estimation (±0.32 deg) via weighted median on strongest reflections
+    const shiftVotes: { delta: number; weight: number }[] = [];
+    const topCardRefs = [...card.reflections]
+      .sort((a, b) => b.intensity - a.intensity)
+      .slice(0, 10);
+
+    for (const ref of topCardRefs) {
+      let bestDelta = 999;
+      for (const sp of scanPeaks) {
+        const d = sp.twoTheta - ref.twoTheta;
+        if (Math.abs(d) < Math.abs(bestDelta)) bestDelta = d;
+      }
+      if (Math.abs(bestDelta) <= 0.48) {
+        shiftVotes.push({
+          delta: bestDelta,
+          weight: Math.sqrt(Math.max(5, ref.intensity)),
+        });
+      }
     }
-    const cosineSimPct = Math.min(99.9, Math.max(0, dot * 100));
 
-    // 2. Hanawalt 3-Strongest Lines d-spacing alignment
+    let estZeroShift = 0;
+    if (shiftVotes.length >= 2) {
+      shiftVotes.sort((a, b) => a.delta - b.delta);
+      const totalW = shiftVotes.reduce((s, v) => s + v.weight, 0);
+      let accW = 0;
+      for (const v of shiftVotes) {
+        accW += v.weight;
+        if (accW >= totalW * 0.5) {
+          estZeroShift = Math.max(-0.32, Math.min(0.32, v.delta));
+          break;
+        }
+      }
+    }
+
+    // 1. Shift-compensated Cosine Similarity in z ∈ ℝ^128
+    const rawCos = shiftedEmbeddingCosine(scanEmbedding, cardEmbedding, estZeroShift);
+    const cosineSimPct = Math.min(99.8, Math.max(0, rawCos * 100));
+
+    // 2. Shift-compensated Hanawalt 3-Strongest Lines relative d-spacing alignment (|Δd|/d <= 1.6%)
     let hanawaltSum = 0;
     card.hanawaltLines.forEach((hLine, hIdx) => {
       const weight = hIdx === 0 ? 0.45 : hIdx === 1 ? 0.32 : 0.23;
-      let bestDDelta = 999;
+      let bestRelD = 999;
       for (const sp of scanPeaks) {
-        const dDiff = Math.abs(sp.dSpacing - hLine.dSpacing);
-        if (dDiff < bestDDelta) bestDDelta = dDiff;
+        const corrTT = Math.max(2, sp.twoTheta - estZeroShift);
+        const corrD = wavelength / (2 * Math.sin(((corrTT / 2) * Math.PI) / 180));
+        const relD = Math.abs(corrD - hLine.dSpacing) / Math.max(0.5, hLine.dSpacing);
+        if (relD < bestRelD) bestRelD = relD;
       }
-      if (bestDDelta <= 0.12) {
-        const lineScore = Math.max(0, 1 - bestDDelta / 0.12) * 100;
+      const relTol = 0.016;
+      if (bestRelD <= relTol) {
+        const lineScore = Math.max(0, 1 - bestRelD / relTol) * 100;
         hanawaltSum += lineScore * weight;
       }
     });
 
-    // 3. Peak-by-peak Bragg reflection matching within ±0.38 deg
+    // 3. Optimal 1-to-1 greedy bipartite Bragg reflection matching (prevents duplicate peak assignment)
+    const pairs: {
+      refIdx: number;
+      scanIdx: number;
+      diff: number;
+      tol: number;
+    }[] = [];
+
+    card.reflections.forEach((ref, refIdx) => {
+      const thetaRad = ((ref.twoTheta / 2) * Math.PI) / 180;
+      const adaptiveTol = 0.34 * (1 + 0.12 * Math.min(2, Math.tan(thetaRad)));
+      for (let scanIdx = 0; scanIdx < scanPeaks.length; scanIdx++) {
+        const diff = Math.abs((scanPeaks[scanIdx].twoTheta - estZeroShift) - ref.twoTheta);
+        if (diff <= adaptiveTol) {
+          pairs.push({ refIdx, scanIdx, diff, tol: adaptiveTol });
+        }
+      }
+    });
+    pairs.sort((a, b) => a.diff - b.diff);
+
+    const usedRefs = new Set<number>();
+    const usedScans = new Set<number>();
     const matchedLines: PDF2NeuralMatchResult['matchedLines'] = [];
     let deltaSum = 0;
     let intensityWeightedHits = 0;
-    let totalIntensityWeight = 0;
 
-    card.reflections.forEach(ref => {
+    // Hellinger intensity correlation across matched peaks
+    let dotI = 0;
+    let nRefI = 0;
+    let nObsI = 0;
+
+    for (const pair of pairs) {
+      if (usedRefs.has(pair.refIdx) || usedScans.has(pair.scanIdx)) continue;
+      usedRefs.add(pair.refIdx);
+      usedScans.add(pair.scanIdx);
+
+      const ref = card.reflections[pair.refIdx];
+      const sp = scanPeaks[pair.scanIdx];
       const w = Math.sqrt(Math.max(5, ref.intensity));
-      totalIntensityWeight += w;
-      let closestScanPeak: { twoTheta: number; intensity: number; dSpacing: number } | null = null;
-      let minDiff = 999;
-      for (const sp of scanPeaks) {
-        const diff = Math.abs(sp.twoTheta - ref.twoTheta);
-        if (diff < minDiff) {
-          minDiff = diff;
-          closestScanPeak = sp;
-        }
-      }
-      if (closestScanPeak && minDiff <= 0.38) {
-        matchedLines.push({
-          cardTwoTheta: ref.twoTheta,
-          scanTwoTheta: closestScanPeak.twoTheta,
-          dSpacing: ref.dSpacing,
-          hkl: `(${ref.h}${ref.k}${ref.l})`,
-          intensity: ref.intensity,
-        });
-        deltaSum += minDiff;
-        intensityWeightedHits += w * (1 - minDiff / 0.45);
-      }
-    });
+      matchedLines.push({
+        cardTwoTheta: ref.twoTheta,
+        scanTwoTheta: sp.twoTheta,
+        dSpacing: ref.dSpacing,
+        hkl: `(${ref.h}${ref.k}${ref.l})`,
+        intensity: ref.intensity,
+      });
+      deltaSum += pair.diff;
+      intensityWeightedHits += w * Math.max(0.15, 1 - pair.diff / (pair.tol * 1.15));
 
-    const peakCoverageScore =
-      totalIntensityWeight > 0 ? (intensityWeightedHits / totalIntensityWeight) * 100 : 0;
+      const rS = Math.sqrt(Math.max(0, ref.intensity));
+      const oS = Math.sqrt(Math.max(0, sp.intensity));
+      dotI += rS * oS;
+      nRefI += rS * rS;
+      nObsI += oS * oS;
+    }
 
-    // Composite Neural Score combining Cosine Manifold Similarity, Hanawalt Search/Match, and Bragg Peak Coverage
-    const compositeNeuralScore = Number(
-      Math.min(
-        99.8,
-        0.42 * cosineSimPct + 0.33 * hanawaltSum + 0.25 * peakCoverageScore
-      ).toFixed(1)
+    const totalIntensityWeight = card.reflections.reduce(
+      (sum, ref) => sum + Math.sqrt(Math.max(5, ref.intensity)),
+      0
     );
+    const rawCoverage =
+      totalIntensityWeight > 0 ? (intensityWeightedHits / totalIntensityWeight) * 100 : 0;
+    const hellingerIntensityCorr =
+      nRefI > 1e-6 && nObsI > 1e-6 ? dotI / Math.sqrt(nRefI * nObsI) : 0.5;
+    const peakCoverageScore = rawCoverage * (0.78 + 0.22 * hellingerIntensityCorr);
+
+    // Composite Neural Score combining Shift-Compensated Cosine Manifold, Hanawalt Search/Match, and 1-to-1 Peak Coverage
+    const rawComposite = 0.40 * cosineSimPct + 0.30 * hanawaltSum + 0.30 * peakCoverageScore;
+    // Smooth non-saturating upper tail calibration above 84%
+    const calibratedComposite =
+      rawComposite <= 84
+        ? rawComposite
+        : 84 + 15.6 * Math.tanh((rawComposite - 84) / 18);
+    const compositeNeuralScore = Number(Math.min(99.6, Math.max(0, calibratedComposite)).toFixed(1));
 
     const meanDeltaTwoTheta =
       matchedLines.length > 0 ? Number((deltaSum / matchedLines.length).toFixed(3)) : 0.25;

@@ -1074,3 +1074,365 @@ export function evaluateCompoundBasisReflection(
 
   return { hkl: [h, k, l], re: cleanRe, im: cleanIm, mag, magSq, dSpacing, twoTheta, status };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Unified Exact Structure Factor, Multiplicity, & Lattice Constraint Engine  */
+/* -------------------------------------------------------------------------- */
+
+export interface BasisSite {
+  coords: [number, number, number];
+  role: 'corner' | 'body' | 'face' | 'tetrahedral' | 'hcp' | 'obverse' | 'base';
+  label: string;
+}
+
+/**
+ * Exact fractional Bravais / structural basis sites for every CrystalSystem entry.
+ * Single source of truth shared across Validation Table, 3D Unit Cell, Argand Phasor, and 2D Detector.
+ */
+export function getBasisAtomsForSystem(system: CrystalSystem): BasisSite[] {
+  switch (system) {
+    case 'BCC':
+    case 'Tetragonal_I':
+    case 'Orthorhombic_I':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' },
+        { coords: [0.5, 0.5, 0.5], role: 'body', label: 'Body center (½, ½, ½)' },
+      ];
+    case 'FCC':
+    case 'Orthorhombic_F':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' },
+        { coords: [0.5, 0.5, 0], role: 'face', label: 'Face xy (½, ½, 0)' },
+        { coords: [0.5, 0, 0.5], role: 'face', label: 'Face xz (½, 0, ½)' },
+        { coords: [0, 0.5, 0.5], role: 'face', label: 'Face yz (0, ½, ½)' },
+      ];
+    case 'Diamond':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'FCC 1 (0, 0, 0)' },
+        { coords: [0.5, 0.5, 0], role: 'face', label: 'FCC 2 (½, ½, 0)' },
+        { coords: [0.5, 0, 0.5], role: 'face', label: 'FCC 3 (½, 0, ½)' },
+        { coords: [0, 0.5, 0.5], role: 'face', label: 'FCC 4 (0, ½, ½)' },
+        { coords: [0.25, 0.25, 0.25], role: 'tetrahedral', label: 'Tet 1 (¼, ¼, ¼)' },
+        { coords: [0.75, 0.75, 0.25], role: 'tetrahedral', label: 'Tet 2 (¾, ¾, ¼)' },
+        { coords: [0.75, 0.25, 0.75], role: 'tetrahedral', label: 'Tet 3 (¾, ¼, ¾)' },
+        { coords: [0.25, 0.75, 0.75], role: 'tetrahedral', label: 'Tet 4 (¼, ¾, ¾)' },
+      ];
+    case 'Hexagonal':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' },
+        { coords: [2 / 3, 1 / 3, 0.5], role: 'hcp', label: 'HCP basis (⅔, ⅓, ½)' },
+      ];
+    case 'Rhombohedral':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' },
+        { coords: [2 / 3, 1 / 3, 1 / 3], role: 'obverse', label: 'Obverse 1 (⅔, ⅓, ⅓)' },
+        { coords: [1 / 3, 2 / 3, 2 / 3], role: 'obverse', label: 'Obverse 2 (⅓, ⅔, ⅔)' },
+      ];
+    case 'Orthorhombic_C':
+    case 'Monoclinic_C':
+      return [
+        { coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' },
+        { coords: [0.5, 0.5, 0], role: 'base', label: 'C-face (½, ½, 0)' },
+      ];
+    default:
+      return [{ coords: [0, 0, 0], role: 'corner', label: 'Origin (0, 0, 0)' }];
+  }
+}
+
+export interface StructureFactorMetrics {
+  re: number;
+  im: number;
+  mag: number;
+  magSq: number;
+  phaseDeg: number;
+  symbolic: string;
+  isExtinct: boolean;
+}
+
+/**
+ * Exact complex geometric structure factor F(hkl) / f = Σ exp(2πi(hx + ky + lz)).
+ */
+export function computeStructureFactor(
+  system: CrystalSystem,
+  h: number,
+  k: number,
+  l: number
+): StructureFactorMetrics {
+  const basis = getBasisAtomsForSystem(system);
+  let re = 0;
+  let im = 0;
+  for (const site of basis) {
+    const phi = 2 * Math.PI * (h * site.coords[0] + k * site.coords[1] + l * site.coords[2]);
+    re += Math.cos(phi);
+    im += Math.sin(phi);
+  }
+  const cleanRe = Math.abs(re) < 1e-6 ? 0 : re;
+  const cleanIm = Math.abs(im) < 1e-6 ? 0 : im;
+  const magSqRaw = cleanRe * cleanRe + cleanIm * cleanIm;
+  const magSq = magSqRaw < 1e-6 ? 0 : magSqRaw;
+  const mag = Math.sqrt(magSq);
+  const phaseDeg =
+    mag < 1e-5 ? 0 : ((Math.atan2(cleanIm, cleanRe) * 180) / Math.PI + 360) % 360;
+
+  let symbolic = '0';
+  if (mag < 1e-4) {
+    symbolic = '0';
+  } else if (Math.abs(mag - Math.round(mag)) < 1e-3) {
+    const n = Math.round(mag);
+    symbolic = n === 1 ? 'f' : `${n}f`;
+  } else if (Math.abs(magSq - 32) < 1e-2) {
+    symbolic = '4√2 f';
+  } else if (Math.abs(magSq - 3) < 1e-2) {
+    symbolic = '√3 f';
+  } else {
+    symbolic = `${mag.toFixed(2)}f`;
+  }
+
+  return {
+    re: cleanRe,
+    im: cleanIm,
+    mag,
+    magSq,
+    phaseDeg,
+    symbolic,
+    isExtinct: mag < 1e-4,
+  };
+}
+
+/**
+ * Exact Laue-class orbit generator for equivalent Bragg planes {hkl}.
+ * Correctly separates Rhombohedral obverse (-3m1, 12 ops preserving -h+k+l = 3n)
+ * from Hexagonal (6/mmm, 24 ops).
+ */
+export function generateEquivalentPlanes(
+  h: number,
+  k: number,
+  l: number,
+  system: CrystalSystem
+): string[] {
+  const uniq = new Set<string>();
+  const add = (x: number, y: number, z: number) => {
+    const nx = x === 0 ? 0 : x;
+    const ny = y === 0 ? 0 : y;
+    const nz = z === 0 ? 0 : z;
+    uniq.add(`(${nx}, ${ny}, ${nz})`);
+  };
+
+  if (h === 0 && k === 0 && l === 0) return ['(0, 0, 0)'];
+
+  if (system === 'SC' || system === 'BCC' || system === 'FCC' || system === 'Diamond' || system === 'Cubic') {
+    // Laue class m-3m (48 ops)
+    const signs = [-1, 1];
+    for (const sx of signs) {
+      for (const sy of signs) {
+        for (const sz of signs) {
+          const px = h * sx;
+          const py = k * sy;
+          const pz = l * sz;
+          add(px, py, pz);
+          add(px, pz, py);
+          add(py, px, pz);
+          add(py, pz, px);
+          add(pz, px, py);
+          add(pz, py, px);
+        }
+      }
+    }
+  } else if (system === 'Tetragonal' || system === 'Tetragonal_I') {
+    // Laue class 4/mmm (16 ops)
+    const signs = [-1, 1];
+    for (const sx of signs) {
+      for (const sy of signs) {
+        for (const sz of signs) {
+          const px = h * sx;
+          const py = k * sy;
+          const pz = l * sz;
+          add(px, py, pz);
+          add(py, px, pz);
+        }
+      }
+    }
+  } else if (system === 'Hexagonal') {
+    // Laue class 6/mmm (24 ops): C6 generates 6, m_h flips l, 2_3 swaps (h,k)
+    const c6Orbit: [number, number, number][] = [
+      [h, k, l],
+      [h + k, -h, l],
+      [k, -h - k, l],
+      [-h, -k, l],
+      [-h - k, h, l],
+      [-k, h + k, l],
+    ];
+    for (const [x, y, z] of c6Orbit) {
+      add(x, y, z);
+      add(x, y, -z);
+      add(y, x, z);
+      add(y, x, -z);
+    }
+  } else if (system === 'Rhombohedral') {
+    // Laue class -3m1 (12 ops, obverse setting): strictly preserves -h + k + l ≡ 0 (mod 3)
+    const c3Orbit: [number, number, number][] = [
+      [h, k, l],
+      [k, -h - k, l],
+      [-h - k, h, l],
+    ];
+    for (const [x, y, z] of c3Orbit) {
+      add(x, y, z);
+      add(-x, -y, -z);
+      add(y, x, -z);
+      add(-y, -x, z);
+    }
+  } else if (
+    system === 'Orthorhombic' ||
+    system === 'Orthorhombic_I' ||
+    system === 'Orthorhombic_F' ||
+    system === 'Orthorhombic_C'
+  ) {
+    // Laue class mmm (8 ops)
+    const signs = [-1, 1];
+    for (const sx of signs) {
+      for (const sy of signs) {
+        for (const sz of signs) {
+          add(h * sx, k * sy, l * sz);
+        }
+      }
+    }
+  } else if (system === 'Monoclinic' || system === 'Monoclinic_C') {
+    // Laue class 2/m, unique axis b (4 ops)
+    add(h, k, l);
+    add(-h, k, -l);
+    add(-h, -k, -l);
+    add(h, -k, l);
+  } else {
+    // Triclinic Laue class -1 (2 ops, Friedel pair)
+    add(h, k, l);
+    add(-h, -k, -l);
+  }
+
+  return Array.from(uniq).sort();
+}
+
+export function computeReflectionMultiplicity(
+  system: CrystalSystem,
+  h: number,
+  k: number,
+  l: number
+): number {
+  if (h === 0 && k === 0 && l === 0) return 0;
+  return generateEquivalentPlanes(h, k, l, system).length;
+}
+
+export function computeTwoThetaDeg(dSpacing: number, wavelength: number): number | null {
+  if (dSpacing <= 0 || wavelength <= 0) return null;
+  const sinTh = wavelength / (2 * dSpacing);
+  if (sinTh > 1 || sinTh < 0) return null;
+  return (2 * Math.asin(sinTh) * 180) / Math.PI;
+}
+
+/**
+ * Unpolarized powder Lorentz-Polarization factor LP(2θ) = (1 + cos²2θ) / (sin²θ · cosθ).
+ */
+export function computeLPFactor(twoThetaRad: number): number {
+  const thetaRad = twoThetaRad / 2;
+  const sinT = Math.sin(thetaRad);
+  const cosT = Math.cos(thetaRad);
+  const denom = sinT * sinT * cosT;
+  if (denom < 1e-6) return 0;
+  const cos2T = Math.cos(twoThetaRad);
+  return (1 + cos2T * cos2T) / denom;
+}
+
+/**
+ * Smooth normalized atomic X-ray scattering falloff f(s)/f(0) where s = sin(θ)/λ = 1/(2d).
+ * Uses a 2-Gaussian + constant envelope typical of transition-metal / main-group scattering curves.
+ */
+export function approxNormalizedFormFactor(dSpacing: number, softness = 1.0): number {
+  if (dSpacing <= 0) return 1.0;
+  const s = 1 / (2 * dSpacing); // Å^-1
+  const s2 = s * s * softness;
+  return Math.max(0.18, 0.52 * Math.exp(-14 * s2) + 0.34 * Math.exp(-4.2 * s2) + 0.14);
+}
+
+/**
+ * Enforce crystallographic cell symmetry constraints across all 16 CrystalSystem entries.
+ */
+export function constrainLatticeForSystem(
+  system: CrystalSystem,
+  prev: GeneralLatticeParams,
+  field: keyof GeneralLatticeParams,
+  rawValue: number
+): GeneralLatticeParams {
+  const value =
+    field === 'a' || field === 'b' || field === 'c'
+      ? Math.max(0.5, Math.min(40, rawValue))
+      : Math.max(30, Math.min(150, rawValue));
+
+  const next: GeneralLatticeParams = { ...prev, [field]: value };
+
+  if (system === 'SC' || system === 'BCC' || system === 'FCC' || system === 'Diamond' || system === 'Cubic') {
+    next.a = value;
+    next.b = value;
+    next.c = value;
+    next.alpha = 90;
+    next.beta = 90;
+    next.gamma = 90;
+  } else if (system === 'Tetragonal' || system === 'Tetragonal_I') {
+    if (field === 'a' || field === 'b') {
+      next.a = value;
+      next.b = value;
+    }
+    next.alpha = 90;
+    next.beta = 90;
+    next.gamma = 90;
+  } else if (system === 'Hexagonal' || system === 'Rhombohedral') {
+    if (field === 'a' || field === 'b') {
+      next.a = value;
+      next.b = value;
+    }
+    next.alpha = 90;
+    next.beta = 90;
+    next.gamma = 120;
+  } else if (
+    system === 'Orthorhombic' ||
+    system === 'Orthorhombic_I' ||
+    system === 'Orthorhombic_F' ||
+    system === 'Orthorhombic_C'
+  ) {
+    next.alpha = 90;
+    next.beta = 90;
+    next.gamma = 90;
+  } else if (system === 'Monoclinic' || system === 'Monoclinic_C') {
+    next.alpha = 90;
+    next.gamma = 90;
+  }
+
+  return next;
+}
+
+export function getEditableLatticeFields(system: CrystalSystem): {
+  a: boolean;
+  b: boolean;
+  c: boolean;
+  alpha: boolean;
+  beta: boolean;
+  gamma: boolean;
+} {
+  if (system === 'SC' || system === 'BCC' || system === 'FCC' || system === 'Diamond' || system === 'Cubic') {
+    return { a: true, b: false, c: false, alpha: false, beta: false, gamma: false };
+  }
+  if (system === 'Tetragonal' || system === 'Tetragonal_I' || system === 'Hexagonal' || system === 'Rhombohedral') {
+    return { a: true, b: false, c: true, alpha: false, beta: false, gamma: false };
+  }
+  if (
+    system === 'Orthorhombic' ||
+    system === 'Orthorhombic_I' ||
+    system === 'Orthorhombic_F' ||
+    system === 'Orthorhombic_C'
+  ) {
+    return { a: true, b: true, c: true, alpha: false, beta: false, gamma: false };
+  }
+  if (system === 'Monoclinic' || system === 'Monoclinic_C') {
+    return { a: true, b: true, c: true, alpha: false, beta: true, gamma: false };
+  }
+  return { a: true, b: true, c: true, alpha: true, beta: true, gamma: true };
+}
+

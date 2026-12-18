@@ -4,6 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { useI18n } from './components/I18nProvider';
 import { motion, AnimatePresence } from 'motion/react';
 import { useCustomMaterialApply } from './components/CustomMaterialContext';
+import {
+  normalizeToCrystalSystem,
+  publishXrdSession,
+  subscribeXrdSession,
+  toBraggSystemCode,
+} from './utils/xrdSessionSync';
 import { CustomMaterialSectionBar } from './components/CustomMaterialSectionBar';
 import { CustomMaterialStudioModal } from './components/CustomMaterialStudioModal';
 import {
@@ -986,6 +992,37 @@ const App: React.FC = () => {
     }, 80);
     playSynthTone('chime');
   });
+
+  // Live cross-module session sync (wavelength, crystal system, HKL peaks)
+  const suppressBraggSyncRef = useRef(false);
+  useEffect(() => {
+    if (suppressBraggSyncRef.current) return;
+    const t = window.setTimeout(() => {
+      publishXrdSession({
+        source: 'bragg',
+        wavelength,
+        system: normalizeToCrystalSystem(crystalSystem),
+        hklInput: rawHKL,
+        peaksText: rawPeaks,
+        materialLabel: materialName || sampleId || undefined,
+      });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [wavelength, crystalSystem, rawHKL, rawPeaks, materialName, sampleId]);
+
+  useEffect(() => {
+    return subscribeXrdSession((snap) => {
+      if (snap.source !== 'selection') return;
+      suppressBraggSyncRef.current = true;
+      setWavelength(snap.wavelength);
+      setCrystalSystem(toBraggSystemCode(snap.system));
+      if (snap.hklInput) setRawHKL(snap.hklInput);
+      if (snap.materialLabel) setMaterialName(snap.materialLabel);
+      window.setTimeout(() => {
+        suppressBraggSyncRef.current = false;
+      }, 60);
+    });
+  }, []);
 
   // Keep state variables synchronized cleanly in localStorage
   useEffect(() => {
@@ -2648,31 +2685,31 @@ const App: React.FC = () => {
                     <div className="space-y-5 animate-in fade-in duration-300">
                       {/* Step-by-Step Workspace Navigation Bar for Bragg Module */}
                       <div className="p-2 rounded-sm bg-[#070A12] border border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {[
                             {
                               id: '1_input' as const,
-                              step: '01',
-                              label: 'Peaks & Standards',
-                              badge: `${results.length} peaks`
+                              step: '1',
+                              label: 'Peaks & Solver',
+                              meta: `${results.length} peaks`
                             },
                             {
                               id: '2_visuals' as const,
-                              step: '02',
-                              label: 'Spectrum & Ray Optics',
-                              badge: 'Interactive'
+                              step: '2',
+                              label: 'Spectrum & 3D Optics',
+                              meta: `${wavelength.toFixed(3)} Å`
                             },
                             {
                               id: '3_results' as const,
-                              step: '03',
+                              step: '3',
                               label: 'Results & Unit Cell',
-                              badge: crystalSystem
+                              meta: crystalSystem
                             },
                             {
                               id: '4_history' as const,
-                              step: '04',
+                              step: '4',
                               label: 'History & Export',
-                              badge: `${braggHistory.length} saved`
+                              meta: `${braggHistory.length} saved`
                             }
                           ].map((tab) => {
                             const isSelected = braggWorkspaceStep === tab.id;
@@ -2684,18 +2721,18 @@ const App: React.FC = () => {
                                   setBraggWorkspaceStep(tab.id);
                                   playSynthTone('switch');
                                 }}
-                                className={`px-3 py-1.5 rounded-sm text-xs font-mono font-bold transition-colors cursor-pointer flex items-center gap-2 border ${
+                                className={`px-3 py-1.5 rounded-sm text-xs transition-colors cursor-pointer flex items-center gap-2 border ${
                                   isSelected
-                                    ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/60'
-                                    : 'bg-[#0B0F19] hover:bg-slate-900 text-slate-400 hover:text-white border-slate-800'
+                                    ? 'bg-cyan-500/15 text-cyan-200 border-cyan-400/60 font-semibold'
+                                    : 'bg-[#0B0F19] hover:bg-slate-900 text-slate-400 hover:text-slate-100 border-slate-800'
                                 }`}
                               >
-                                <span className={isSelected ? 'text-cyan-400' : 'text-slate-500'}>
-                                  {tab.step}
+                                <span className={`font-mono text-[11px] font-bold ${isSelected ? 'text-cyan-400' : 'text-slate-500'}`}>
+                                  {tab.step}.
                                 </span>
                                 <span>{tab.label}</span>
-                                <span className="hidden sm:inline text-[10px] text-slate-500 tabular-nums">
-                                  [{tab.badge}]
+                                <span className="hidden md:inline text-[11px] font-mono text-slate-500 tabular-nums">
+                                  · {tab.meta}
                                 </span>
                               </button>
                             );
@@ -2709,14 +2746,14 @@ const App: React.FC = () => {
                               setBraggWorkspaceStep((prev) => (prev === 'all' ? '1_input' : 'all'));
                               playSynthTone('switch');
                             }}
-                            className={`px-3 py-1.5 rounded-sm text-xs font-mono font-bold border cursor-pointer transition-colors ${
+                            className={`px-3 py-1.5 rounded-sm text-xs font-mono border cursor-pointer transition-colors ${
                               braggWorkspaceStep === 'all'
-                                ? 'bg-cyan-950/80 border-cyan-500/60 text-cyan-300'
-                                : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-white'
+                                ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-200 font-semibold'
+                                : 'bg-[#0B0F19] border-slate-800 text-slate-400 hover:text-slate-100'
                             }`}
                             title="Switch between step-by-step tabs and a single continuous page"
                           >
-                            {braggWorkspaceStep === 'all' ? 'STEP VIEW' : 'ALL PANELS'}
+                            {braggWorkspaceStep === 'all' ? 'Step View' : 'Show All Steps'}
                           </button>
                         </div>
                       </div>
@@ -2752,26 +2789,26 @@ const App: React.FC = () => {
                             />
                           </Suspense>
 
-                          {/* Progressive Disclosure: Optional Raw Text / Batch CSV Input & Instrument Calibration */}
+                          {/* Progressive Disclosure: Optional Batch Multi-Sample CSV & Raw Text Input */}
                           <div className="rounded-sm bg-[#0B0F19] border border-slate-800 overflow-hidden">
                             <button
                               type="button"
                               onClick={() => setShowAdvancedBraggInput((prev) => !prev)}
-                              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#070A12] transition-colors cursor-pointer"
+                              className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-[#070A12] transition-colors cursor-pointer"
                             >
                               <div className="flex items-center gap-2.5">
-                                <Sliders className="w-4 h-4 text-cyan-400" />
-                                <div>
-                                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">
-                                    Raw Peak List Paste, Batch Multi-Sample Processing & Goniometer Offsets
+                                <Sliders className="w-4 h-4 text-cyan-400 shrink-0" />
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  <span className="text-xs font-semibold text-slate-200">
+                                    Batch Multi-Sample CSV &amp; Advanced Text Input
                                   </span>
-                                  <span className="hidden sm:inline text-[11px] font-mono text-slate-400 ml-2">
-                                    (OPTIONAL · BATCH CSV / OFFSET OVERRIDE)
+                                  <span className="text-[11px] font-mono text-slate-500">
+                                    Optional bulk dataset processor
                                   </span>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-cyan-400 shrink-0">
-                                <span>{showAdvancedBraggInput ? 'HIDE PANEL' : 'EXPAND PANEL'}</span>
+                              <div className="flex items-center gap-1.5 text-xs font-mono text-cyan-400 shrink-0">
+                                <span>{showAdvancedBraggInput ? 'Hide' : 'Expand'}</span>
                                 <ChevronDown
                                   className={`w-4 h-4 transition-transform ${
                                     showAdvancedBraggInput ? 'rotate-180' : ''
@@ -2813,20 +2850,32 @@ const App: React.FC = () => {
                           </div>
 
                           {braggWorkspaceStep === '1_input' && (
-                            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-sm bg-[#0B0F19] border border-slate-800">
-                              <div className="text-xs font-mono text-slate-300 tabular-nums">
-                                <span className="text-emerald-400 font-bold">● READY</span> · <strong className="text-slate-100">{results.length} reflections</strong> calculated at λ = {wavelength.toFixed(4)} Å. Proceed to spectrum & 3D goniometer optics.
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-sm bg-[#0B0F19] border border-slate-800">
+                              <div className="text-xs font-mono text-slate-400 tabular-nums">
+                                <strong className="text-slate-100">{results.length} reflections</strong> solved at λ = {wavelength.toFixed(4)} Å ({crystalSystem})
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBraggWorkspaceStep('2_visuals');
-                                  playSynthTone('switch');
-                                }}
-                                className="px-4 py-2 rounded-sm bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors shrink-0"
-                              >
-                                Step 2: Spectrum & Ray Optics →
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBraggWorkspaceStep('3_results');
+                                    playSynthTone('switch');
+                                  }}
+                                  className="px-3 py-1.5 rounded-sm bg-[#070A12] border border-slate-700 hover:border-slate-500 text-slate-200 font-mono text-xs cursor-pointer transition-colors"
+                                >
+                                  Unit Cell Results
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBraggWorkspaceStep('2_visuals');
+                                    playSynthTone('switch');
+                                  }}
+                                  className="px-4 py-1.5 rounded-sm bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold cursor-pointer transition-colors shrink-0"
+                                >
+                                  Next: Spectrum &amp; 3D Optics →
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>

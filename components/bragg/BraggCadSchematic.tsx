@@ -97,14 +97,14 @@ export const BraggCadSchematic: React.FC<BraggCadSchematicProps> = ({
   const largeArcFlag = clampedTwoTheta > 180 ? 1 : 0;
 
   return (
-    <div className="bg-white dark:bg-[#070A12] border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
+    <div className="bg-[#070A12] border border-slate-800 rounded-sm overflow-hidden">
       {/* Top CAD Calibration Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-50 dark:bg-[#0B0F19] border-b border-slate-200 dark:border-slate-800 text-[10px] font-mono">
-        <span className="text-cyan-700 dark:text-cyan-400 font-semibold flex items-center gap-1.5 tracking-wider uppercase">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#0B0F19] border-b border-slate-800 text-[10px] font-mono">
+        <span className="text-cyan-400 font-semibold flex items-center gap-1.5 tracking-wider uppercase">
           <Compass className="w-3.5 h-3.5 shrink-0" />
           <span>Direct-Space &amp; Ewald Sphere Kinematics</span>
         </span>
-        <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+        <span className="text-slate-400 tabular-nums">
           nλ = 2d·sinθ · λ = {safeWavelength.toFixed(4)} Å ({energyKeV.toFixed(2)} keV) · {reflectionCount} peaks
         </span>
       </div>
@@ -418,64 +418,64 @@ export const BraggCadSchematic: React.FC<BraggCadSchematicProps> = ({
       </div>
 
       {/* Bottom 5-Cell Precision Metrology Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] font-mono tabular-nums">
+      <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-800 border-t border-slate-800 bg-[#0B0F19] font-mono tabular-nums">
         <div className="px-2.5 py-2">
-          <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+          <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
             Focused (hkl)
           </span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+            <span className="text-xs font-bold text-slate-100">
               ({activeHkl || '—'})
             </span>
-            <span className="text-[10px] text-cyan-700 dark:text-cyan-400">{crystalSystem}</span>
+            <span className="text-[10px] text-cyan-400">{crystalSystem}</span>
           </div>
         </div>
 
         <div className="px-2.5 py-2">
-          <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+          <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
             d-Spacing
           </span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs font-bold text-cyan-700 dark:text-cyan-400">
+            <span className="text-xs font-bold text-cyan-300">
               {safeDSpacing.toFixed(4)}
             </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">Å</span>
+            <span className="text-[10px] text-slate-400">Å</span>
           </div>
         </div>
 
         <div className="px-2.5 py-2">
-          <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+          <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
             Scattering |Q|
           </span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+            <span className="text-xs font-bold text-slate-100">
               {safeQVector.toFixed(4)}
             </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">Å⁻¹</span>
+            <span className="text-[10px] text-slate-400">Å⁻¹</span>
           </div>
         </div>
 
         <div className="px-2.5 py-2">
-          <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+          <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
             s = sinθ/λ
           </span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+            <span className="text-xs font-bold text-emerald-400">
               {sinThetaOverLambda.toFixed(4)}
             </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">Å⁻¹</span>
+            <span className="text-[10px] text-slate-400">Å⁻¹</span>
           </div>
         </div>
 
         <div className="px-2.5 py-2 col-span-2 sm:col-span-1">
-          <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+          <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
             Ewald d_min
           </span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+            <span className="text-xs font-bold text-amber-300">
               {ewaldDMin.toFixed(4)}
             </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">Å</span>
+            <span className="text-[10px] text-slate-400">Å</span>
           </div>
         </div>
       </div>

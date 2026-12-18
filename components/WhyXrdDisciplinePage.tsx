@@ -30,6 +30,17 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { playSynthTone } from '../utils/sound';
+import {
+  CrystallineBrandEmblem,
+  CrystallineLatticeBackdrop,
+  CrystalFacetDivider,
+} from './landing/WelcomePageGraphics';
+import {
+  BraggCrystalSlabSVG,
+  DisciplineSchematicSVG,
+  IncidentXRayWaveSVG,
+  LiveDiffractogramSVG,
+} from './learn/GuideVisualGraphics';
 
 export interface DisciplineSamplePayload {
   sampleId: string;
@@ -662,24 +673,18 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
   }, [modalDiscipline]);
 
   return (
-    <div className="min-h-screen bg-[#07090E] text-slate-100 flex flex-col relative selection:bg-cyan-400 selection:text-slate-950 font-sans overflow-x-hidden">
-      {/* Subtle Precision Coordinate Grid Background */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute top-0 left-1/4 w-[640px] h-[440px] bg-blue-600/8 rounded-full blur-[150px]" />
-        <div className="absolute top-1/3 right-12 w-[480px] h-[480px] bg-cyan-500/8 rounded-full blur-[150px]" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff04_1px,transparent_1px),linear-gradient(to_bottom,#ffffff04_1px,transparent_1px)] bg-[size:48px_48px] opacity-50" />
-      </div>
+    <div className="min-h-screen bg-[#04070F] text-slate-100 flex flex-col relative selection:bg-cyan-400 selection:text-slate-950 font-sans overflow-x-hidden">
+      {/* Faceted Crystalline Lattice Backdrop */}
+      <CrystallineLatticeBackdrop />
 
       {/* Top Navigation Bar (Strict 3-Zone Contract) */}
-      <header className="relative z-20 border-b border-slate-800/90 bg-[#07090E]/95 backdrop-blur-md px-4 sm:px-8 py-3.5 flex items-center justify-between gap-8">
+      <header className="relative z-20 border-b border-cyan-400/15 bg-[#050914]/90 backdrop-blur-xl px-4 sm:px-8 py-3.5 flex items-center justify-between gap-8">
+        <div className="crystal-refraction-line absolute inset-x-0 bottom-0 pointer-events-none opacity-60" />
+
         {/* Zone 1: Single Brand Wordmark Lockup */}
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-cyan-400">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 2L19 6V14L12 18L5 14V6L12 2Z" />
-              <path d="M12 8L16 10.5V15.5L12 18L8 15.5V10.5L12 8Z" opacity="0.6" />
-              <circle cx="12" cy="13" r="2" fill="currentColor" />
-            </svg>
+          <div className="w-9 h-9 rounded-xl crystal-facet-card flex items-center justify-center">
+            <CrystallineBrandEmblem size="sm" />
           </div>
           <span className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
             Beyond The Material
@@ -687,7 +692,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
         </div>
 
         {/* Zone 2: Clean Single-Line View Mode Navigation */}
-        <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800">
+        <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-950/85 border border-cyan-400/15">
           <button
             type="button"
             onClick={() => {
@@ -696,7 +701,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
             }}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               viewMode === 'infographic'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                ? 'bg-cyan-400 text-slate-950 font-bold shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -711,7 +716,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
             }}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               viewMode === 'matrix'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                ? 'bg-cyan-400 text-slate-950 font-bold shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -726,7 +731,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
             }}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               viewMode === 'poster'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                ? 'bg-cyan-400 text-slate-950 font-bold shadow-[0_0_16px_rgba(34,211,238,0.3)]'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -743,7 +748,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               playSynthTone('chime');
               onProceedToWelcome();
             }}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-cyan-400/20 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>Welcome Tour</span>
           </button>
@@ -753,7 +758,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               playSynthTone('success');
               onEnterLabDirect();
             }}
-            className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+            className="crystal-cut-corner-sm px-4 py-2 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_0_20px_rgba(34,211,238,0.28)]"
           >
             <Zap className="w-3.5 h-3.5 fill-current" />
             <span>Enter XRD-Calc Pro</span>
@@ -802,10 +807,11 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
       {viewMode === 'poster' ? (
         /* TAB 3: ORIGINAL POSTER HIGH-RES VIEWER WITH RESILIENT VECTOR FALLBACK */
         <main className="relative z-10 flex-1 p-4 sm:p-8 flex flex-col items-center max-w-7xl mx-auto w-full gap-4">
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-2xl p-4 sm:p-6 w-full flex flex-col items-center">
-            <div className="flex flex-wrap items-center justify-between w-full pb-4 border-b border-slate-800 mb-4 gap-3">
+          <div className="crystal-surface rounded-2xl p-4 sm:p-6 w-full flex flex-col items-center relative overflow-hidden">
+            <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none" />
+            <div className="flex flex-wrap items-center justify-between w-full pb-4 border-b border-cyan-400/15 mb-4 gap-3">
               <div>
-                <div className="text-xs font-mono text-slate-400 mb-0.5">
+                <div className="text-xs font-mono text-cyan-300/85 mb-0.5">
                   Beyond The Material · Advanced XRD Video Lecture Series · Lecture 11
                 </div>
                 <h2 className="text-lg font-bold text-white tracking-tight">
@@ -816,18 +822,18 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setPosterZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
-                  className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                  className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/20 text-slate-300 cursor-pointer"
                   title="Zoom Out"
                 >
                   <ZoomOut className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-mono tabular-nums text-slate-300 px-2">
+                <span className="text-xs font-mono tabular-nums text-cyan-300 px-2">
                   {Math.round(posterZoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setPosterZoom((z) => Math.min(2.0, Number((z + 0.25).toFixed(2))))}
-                  className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                  className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/20 text-slate-300 cursor-pointer"
                   title="Zoom In"
                 >
                   <ZoomIn className="w-4 h-4" />
@@ -835,7 +841,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setPosterZoom(1)}
-                  className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                  className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/20 text-slate-300 cursor-pointer"
                   title="Reset Zoom"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -843,14 +849,14 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('infographic')}
-                  className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="crystal-cut-corner-sm px-3.5 py-2 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Back to Interactive Atlas
                 </button>
               </div>
             </div>
 
-            <div className="w-full flex items-center justify-center bg-slate-950 rounded-xl overflow-auto border border-slate-800 p-4 min-h-[520px]">
+            <div className="w-full flex items-center justify-center bg-[#03060D] rounded-xl overflow-auto border border-slate-800/90 p-4 min-h-[520px]">
               {!posterLoadFailed ? (
                 <img
                   src="/assets/aistudio/Screenshot_2026-10-31-18-26-32-554_com.linkedin.android-edit_c2bce485.jpg"
@@ -861,12 +867,13 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                   className="max-h-[78vh] w-auto object-contain rounded-lg transition-transform duration-200"
                 />
               ) : (
-                /* Zero-Broken-Image Vector Poster Fallback */
+                /* Zero-Broken-Image Crystalline Vector Poster Reconstruction */
                 <div
                   style={{ transform: `scale(${posterZoom})`, transformOrigin: 'top center' }}
-                  className="w-full max-w-5xl bg-[#091122] border border-slate-700 rounded-2xl p-6 space-y-6 transition-transform duration-200"
+                  className="w-full max-w-5xl crystal-surface rounded-2xl p-6 space-y-6 transition-transform duration-200 relative overflow-hidden"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                  <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none" />
+                  <div className="flex items-center justify-between border-b border-cyan-400/15 pb-4">
                     <div>
                       <div className="text-xs font-mono text-cyan-400">
                         Beyond The Material · Lecture 11 Digital Poster Reconstruction
@@ -879,7 +886,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                       nλ = 2d sinθ · Cu Kα (1.5406 Å)
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                     {DISCIPLINES.map((d) => {
                       const Icon = d.icon;
                       return (
@@ -889,17 +896,18 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                             setActiveDisciplineId(d.id);
                             setViewMode('infographic');
                           }}
-                          className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-cyan-500/50 cursor-pointer space-y-1.5"
+                          className="crystal-facet-card p-3.5 rounded-xl cursor-pointer space-y-2 group"
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-white flex items-center gap-1.5">
                               <Icon className={`w-4 h-4 ${d.accentText}`} />
                               {d.name}
                             </span>
-                            <span className="text-[10px] font-mono text-slate-400">{d.indexNumber}</span>
+                            <span className="text-[10px] font-mono text-cyan-300/80">{d.indexNumber}</span>
                           </div>
+                          <DisciplineSchematicSVG type={d.graphicType} accentColor={d.accentColor} />
                           <p className="text-[11px] text-slate-300 leading-snug">{d.description}</p>
-                          <div className="text-[10px] font-mono text-cyan-400 pt-1 truncate">
+                          <div className="text-[10px] font-mono text-cyan-400 pt-1 truncate border-t border-slate-800/80">
                             {d.governingEquation}
                           </div>
                         </div>
@@ -914,8 +922,9 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
       ) : viewMode === 'matrix' ? (
         /* TAB 2: CROSS-DISCIPLINE SCIENTIFIC MATRIX & EQUATION COMPARISON */
         <main className="relative z-10 flex-1 px-4 sm:px-8 py-6 max-w-7xl mx-auto w-full flex flex-col gap-6">
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-2xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="crystal-surface rounded-2xl p-6 space-y-4 relative overflow-hidden">
+            <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-cyan-400/15 pb-4">
               <div>
                 <div className="text-xs font-mono text-cyan-400">
                   Comparative Crystallographic Reference · 9 Scientific Domains
@@ -926,7 +935,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               </div>
               <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
                 <span>Active Anode:</span>
-                <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                <div className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-cyan-400/20">
                   {XRAY_ANODES.map((a) => (
                     <button
                       key={a.id}
@@ -934,7 +943,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                       onClick={() => setActiveAnodeId(a.id)}
                       className={`px-2.5 py-1 rounded text-xs font-mono tabular-nums cursor-pointer transition-colors ${
                         activeAnodeId === a.id
-                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          ? 'bg-cyan-400 text-slate-950 font-bold'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -948,7 +957,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-800 text-[11px] font-mono uppercase text-slate-400">
+                  <tr className="border-b border-cyan-400/15 text-[11px] font-mono uppercase text-slate-400">
                     <th className="py-3 px-3">Discipline</th>
                     <th className="py-3 px-3">Primary Observable</th>
                     <th className="py-3 px-3">Governing Equation</th>
@@ -957,7 +966,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                     <th className="py-3 px-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80 text-xs">
+                <tbody className="divide-y divide-slate-800/70 text-xs">
                   {DISCIPLINES.map((disc) => {
                     const Icon = disc.icon;
                     const isSelected = disc.id === activeDisciplineId;
@@ -966,12 +975,12 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                         key={disc.id}
                         onClick={() => setActiveDisciplineId(disc.id)}
                         className={`transition-colors cursor-pointer ${
-                          isSelected ? 'bg-slate-900/90' : 'hover:bg-slate-900/40'
+                          isSelected ? 'bg-cyan-500/10' : 'hover:bg-slate-900/50'
                         }`}
                       >
                         <td className="py-3.5 px-3 font-semibold text-white whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                            <span className="text-[11px] font-mono tabular-nums text-cyan-400/80">
                               {disc.indexNumber}.
                             </span>
                             <Icon className={`w-4 h-4 ${disc.accentText} shrink-0`} />
@@ -984,7 +993,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                         <td className="py-3.5 px-3 font-mono text-[11px] text-cyan-300 tabular-nums">
                           {disc.governingEquation}
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-[11px] text-slate-400 tabular-nums">
+                        <td className="py-3.5 px-3 font-mono text-[11px] text-amber-300/90 tabular-nums">
                           {disc.resolutionSpec}
                         </td>
                         <td className="py-3.5 px-3 text-slate-300">
@@ -994,7 +1003,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                           <button
                             type="button"
                             onClick={() => handleLaunchDisciplineModule(disc)}
-                            className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500 hover:text-slate-950 text-cyan-300 border border-cyan-500/30 font-semibold text-xs transition-colors inline-flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-cyan-400/15 hover:bg-cyan-400 hover:text-slate-950 text-cyan-300 border border-cyan-400/35 font-semibold text-xs transition-colors inline-flex items-center gap-1 cursor-pointer"
                           >
                             <span>Load &amp; Launch</span>
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -1012,7 +1021,8 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
         /* TAB 1: INTERACTIVE DIGITAL STUDIO ATLAS & SYNCHRONIZED DIFFRACTOMETER */
         <main className="relative z-10 flex-1 px-4 sm:px-8 py-6 max-w-7xl mx-auto w-full flex flex-col gap-6">
           {/* TOP HERO BENCH: Headline + Live Anode Switcher + Interactive Crystal & Real-Time Diffractometer */}
-          <section className="rounded-2xl bg-[#0B0F19] border border-slate-800 p-5 sm:p-7 shadow-xl space-y-6">
+          <section className="crystal-surface rounded-2xl p-5 sm:p-7 space-y-6 relative overflow-hidden">
+            <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none" />
             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
               {/* Left Headline & Context */}
               <div className="max-w-2xl space-y-2.5">
@@ -1027,7 +1037,8 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                   className="text-2xl sm:text-4xl font-bold text-white tracking-tight leading-tight"
                   style={{ textWrap: 'balance' } as React.CSSProperties}
                 >
-                  How X-Ray Diffraction Solves Atomic Structure Across <span className="text-cyan-400">Nine Disciplines</span>
+                  How X-Ray Diffraction Solves Atomic Structure Across{' '}
+                  <span className="crystal-prism-text">Nine Disciplines</span>
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
                   Because hard X-ray wavelengths (<span className="font-mono text-white">λ ≈ 0.5–2.3 Å</span>) match interatomic plane spacings (<span className="font-mono text-white">d_hkl</span>), coherent elastic scattering (<span className="font-mono text-cyan-300">nλ = 2d sinθ</span>) acts as a non-destructive atomic ruler. Select any discipline below to simulate its characteristic diffractogram, inspect its governing physics, or launch its dedicated solver with real reference data pre-loaded.
@@ -1035,10 +1046,10 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               </div>
 
               {/* Right: Live X-Ray Anode Source Selector & Active Specimen Telemetry */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 shrink-0 w-full lg:w-auto lg:min-w-[330px] space-y-2.5">
+              <div className="crystal-facet-card rounded-xl p-3.5 shrink-0 w-full lg:w-auto lg:min-w-[336px] space-y-2.5">
                 <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                   <span>Radiation Source (λ)</span>
-                  <span className="text-cyan-400 tabular-nums">
+                  <span className="text-cyan-400 tabular-nums font-semibold">
                     E = {activeAnode.energyKeV.toFixed(3)} keV
                   </span>
                 </div>
@@ -1055,19 +1066,19 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                         }}
                         className={`py-1.5 px-2 rounded-lg text-center font-mono transition-colors cursor-pointer border ${
                           isSelected
-                            ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
-                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+                            ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-bold shadow-[0_0_12px_rgba(34,211,238,0.28)]'
+                            : 'bg-slate-950/90 text-slate-300 border-slate-800 hover:border-cyan-400/40'
                         }`}
                       >
                         <div className="text-xs">{anode.label}</div>
-                        <div className="text-[10px] tabular-nums opacity-80">
+                        <div className="text-[10px] tabular-nums opacity-85">
                           {anode.wavelength.toFixed(4)} Å
                         </div>
                       </button>
                     );
                   })}
                 </div>
-                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between pt-1 border-t border-slate-800/80">
+                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between pt-1.5 border-t border-cyan-400/15">
                   <span>Active Specimen:</span>
                   <span className="text-white font-semibold truncate ml-2">
                     {activeDiscipline.samplePresetName}
@@ -1076,125 +1087,63 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               </div>
             </div>
 
+            <CrystalFacetDivider label="SYNCHRONIZED DIFFRACTOMETER PHYSICS BENCH" />
+
             {/* Interactive 3-Stage Diffraction Physics Bench synchronized with Active Discipline */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch pt-4 border-t border-slate-800">
-              {/* Stage 1: Incident Monochromatic X-Ray Wave + Bragg Geometry (3 Cols) */}
-              <div className="lg:col-span-3 bg-slate-950/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              {/* Stage 1: Incident Monochromatic X-Ray Wave + Collimator Geometry (3 Cols) */}
+              <div className="lg:col-span-3 crystal-facet-card rounded-xl p-4 flex flex-col justify-between">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-                  <span>01. Incident Beam</span>
+                  <span className="text-slate-200 font-semibold">01. Incident Beam</span>
                   <span className="text-cyan-400 tabular-nums">λ = {activeAnode.wavelength.toFixed(4)} Å</span>
                 </div>
 
-                <svg className="w-full h-24 my-1" viewBox="0 0 220 75" fill="none">
-                  {/* Monochromatic wave train */}
-                  <path
-                    d={(() => {
-                      const freq = 2.8 / activeAnode.wavelength;
-                      let d = 'M 8,38';
-                      for (let x = 8; x <= 212; x += 3) {
-                        const y = 38 + 13 * Math.sin(((x - 8) * freq * Math.PI) / 18);
-                        d += ` L ${x},${y.toFixed(1)}`;
-                      }
-                      return d;
-                    })()}
-                    stroke="#22d3ee"
-                    strokeWidth="2.2"
-                    fill="none"
-                  />
-                  <path
-                    d={(() => {
-                      const freq = 2.8 / activeAnode.wavelength;
-                      let d = 'M 8,22';
-                      for (let x = 8; x <= 212; x += 3) {
-                        const y = 22 + 8 * Math.sin(((x - 8) * freq * Math.PI) / 18);
-                        d += ` L ${x},${y.toFixed(1)}`;
-                      }
-                      return d;
-                    })()}
-                    stroke="#38bdf8"
-                    strokeWidth="1.2"
-                    strokeDasharray="3 3"
-                    opacity="0.55"
-                    fill="none"
-                  />
-                  <line x1="8" y1="62" x2="212" y2="62" stroke="#1e293b" strokeWidth="1" />
-                  <text x="12" y="72" fill="#94a3b8" fontSize="9" fontFamily="monospace">
-                    {activeAnode.note}
-                  </text>
-                </svg>
+                <IncidentXRayWaveSVG
+                  wavelength={activeAnode.wavelength}
+                  anodeLabel={activeAnode.label}
+                  energyKeV={activeAnode.energyKeV}
+                  note={activeAnode.note}
+                />
 
-                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between border-t border-slate-800/80 pt-2">
+                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between border-t border-cyan-400/15 pt-2">
                   <span>Crystal System:</span>
-                  <span className="text-slate-200 font-semibold">{activeDiscipline.crystalSystem}</span>
+                  <span className="text-slate-100 font-semibold">{activeDiscipline.crystalSystem}</span>
                 </div>
               </div>
 
               {/* Stage 2: Periodic Crystal Lattice & Active (hkl) Plane Reflection (4 Cols) */}
-              <div className="lg:col-span-4 bg-slate-950/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+              <div className="lg:col-span-4 crystal-facet-card rounded-xl p-4 flex flex-col justify-between">
                 <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-                  <span>02. Bragg Reflection ({focusedReflection?.hkl || '111'})</span>
+                  <span className="text-slate-200 font-semibold">
+                    02. Bragg Reflection ({focusedReflection?.hkl || '111'})
+                  </span>
                   <span className="text-amber-400 tabular-nums">
                     d = {focusedReflection ? focusedReflection.dSpacing.toFixed(4) : '3.1355'} Å
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 my-1">
-                  {/* Interactive Ray-Lattice Diagram */}
-                  <svg className="w-36 h-24 shrink-0" viewBox="0 0 150 90" fill="none">
-                    {/* Parallel atomic planes */}
-                    {[28, 52, 76].map((y, rowIdx) => (
-                      <g key={rowIdx}>
-                        <line
-                          x1="14"
-                          y1={y}
-                          x2="136"
-                          y2={y}
-                          stroke="#334155"
-                          strokeWidth="1.2"
-                          strokeDasharray="3 3"
-                        />
-                        {[24, 49, 75, 101, 126].map((x, colIdx) => (
-                          <circle
-                            key={colIdx}
-                            cx={x}
-                            cy={y}
-                            r={rowIdx === 1 && colIdx === 2 ? 4.5 : 3}
-                            fill={rowIdx === 1 && colIdx === 2 ? '#facc15' : '#38bdf8'}
-                          />
-                        ))}
-                      </g>
-                    ))}
-                    {/* Incident and diffracted beams */}
-                    <line x1="16" y1="10" x2="75" y2="52" stroke="#22d3ee" strokeWidth="2" />
-                    <line x1="75" y1="52" x2="134" y2="10" stroke="#facc15" strokeWidth="2" />
-                    {/* Path difference triangle */}
-                    <polygon
-                      points="75,28 65,45 75,52 85,45"
-                      fill="#facc15"
-                      fillOpacity="0.22"
-                      stroke="#facc15"
-                      strokeWidth="1"
-                    />
-                    <text x="16" y="22" fill="#22d3ee" fontSize="8.5" fontFamily="monospace">
-                      θ = {focusedReflection ? (focusedReflection.twoTheta / 2).toFixed(2) : '14.22'}°
-                    </text>
-                  </svg>
+                  <BraggCrystalSlabSVG
+                    thetaDeg={focusedReflection ? focusedReflection.twoTheta / 2 : 14.22}
+                    dSpacing={focusedReflection ? focusedReflection.dSpacing : 3.1355}
+                    hkl={focusedReflection?.hkl || '111'}
+                  />
 
                   {/* Live Bragg Telemetry Readout */}
                   <div className="flex-1 space-y-1.5 font-mono text-xs">
-                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
+                    <div className="p-2 rounded-lg bg-[#040812] border border-slate-800/90 flex items-center justify-between">
                       <span className="text-[10px] text-slate-400">2θ Angle:</span>
                       <span className="text-cyan-400 font-bold tabular-nums">
                         {focusedReflection ? `${focusedReflection.twoTheta.toFixed(3)}°` : '—'}
                       </span>
                     </div>
-                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
+                    <div className="p-2 rounded-lg bg-[#040812] border border-slate-800/90 flex items-center justify-between">
                       <span className="text-[10px] text-slate-400">Vector Q:</span>
                       <span className="text-slate-200 font-bold tabular-nums">
                         {focusedReflection ? `${focusedReflection.qVec.toFixed(3)} Å⁻¹` : '—'}
                       </span>
                     </div>
-                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
+                    <div className="p-2 rounded-lg bg-[#040812] border border-slate-800/90 flex items-center justify-between">
                       <span className="text-[10px] text-slate-400">FWHM β:</span>
                       <span className="text-amber-400 font-bold tabular-nums">
                         {activeDiscipline.fwhmBroadeningDeg.toFixed(2)}°
@@ -1203,7 +1152,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                   </div>
                 </div>
 
-                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between border-t border-slate-800/80 pt-2">
+                <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between border-t border-cyan-400/15 pt-2">
                   <span>Reflection Note:</span>
                   <span className="text-slate-200 truncate ml-2">
                     {focusedReflection?.phaseNote || activeDiscipline.tagline}
@@ -1212,96 +1161,26 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               </div>
 
               {/* Stage 3: Live Synchronized Pseudo-Voigt Diffractometer Monitor (5 Cols) */}
-              <div className="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+              <div className="lg:col-span-5 crystal-facet-card rounded-xl p-4 flex flex-col justify-between">
                 <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-300 font-semibold">
+                  <span className="text-slate-200 font-semibold">
                     03. Live Diffractogram — {activeDiscipline.shortName}
                   </span>
                   <span className="text-[11px] text-cyan-400 tabular-nums">
-                    Click any peak to inspect
+                    Click any peak node
                   </span>
                 </div>
 
-                {/* Interactive SVG Pseudo-Voigt Spectrum */}
-                <div className="relative my-1.5 bg-[#050811] border border-slate-800/90 rounded-lg p-2">
-                  <svg className="w-full h-28 overflow-visible" viewBox="0 0 350 105" fill="none">
-                    {/* Horizontal grid lines */}
-                    <line x1="24" y1="92" x2="340" y2="92" stroke="#334155" strokeWidth="1" />
-                    <line x1="24" y1="54" x2="340" y2="54" stroke="#1e293b" strokeWidth="1" strokeDasharray="2 2" />
-                    <line x1="24" y1="16" x2="340" y2="16" stroke="#1e293b" strokeWidth="1" strokeDasharray="2 2" />
-
-                    {/* Continuous Pseudo-Voigt Profile Curve */}
-                    <path
-                      d={continuousProfilePoints}
-                      stroke={activeDiscipline.accentColor}
-                      strokeWidth="1.8"
-                      fill="none"
-                    />
-
-                    {/* Interactive Peak Markers & Labels */}
-                    {recalculatedReflections.map((pk, idx) => {
-                      const x = 24 + ((pk.twoTheta - 10) / 85) * 316;
-                      const y = 92 - (pk.intensity / 110) * 76;
-                      const isSelected = idx === selectedPeakIdx;
-                      if (x < 24 || x > 342) return null;
-                      return (
-                        <g
-                          key={`${pk.hkl}-${idx}`}
-                          onClick={() => {
-                            setSelectedPeakIdx(idx);
-                            playSynthTone('tick');
-                          }}
-                          className="cursor-pointer group"
-                        >
-                          <line
-                            x1={x}
-                            y1={92}
-                            x2={x}
-                            y2={y}
-                            stroke={isSelected ? '#facc15' : 'transparent'}
-                            strokeWidth="1"
-                            strokeDasharray="2 2"
-                          />
-                          <circle
-                            cx={x}
-                            cy={y}
-                            r={isSelected ? 4.5 : 3}
-                            fill={isSelected ? '#facc15' : '#38bdf8'}
-                          />
-                          <text
-                            x={x}
-                            y={Math.max(11, y - 6)}
-                            textAnchor="middle"
-                            fill={isSelected ? '#facc15' : '#cbd5e1'}
-                            fontSize="8"
-                            fontFamily="monospace"
-                            fontWeight={isSelected ? 'bold' : 'normal'}
-                          >
-                            ({pk.hkl})
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* X-Axis Tick Labels */}
-                    {[10, 25, 40, 55, 70, 85, 95].map((deg) => {
-                      const x = 24 + ((deg - 10) / 85) * 316;
-                      return (
-                        <text
-                          key={deg}
-                          x={x}
-                          y="103"
-                          textAnchor="middle"
-                          fill="#64748b"
-                          fontSize="8"
-                          fontFamily="monospace"
-                        >
-                          {deg}°
-                        </text>
-                      );
-                    })}
-                  </svg>
-                </div>
+                <LiveDiffractogramSVG
+                  profilePath={continuousProfilePoints}
+                  accentColor={activeDiscipline.accentColor}
+                  reflections={recalculatedReflections}
+                  selectedPeakIdx={selectedPeakIdx}
+                  onSelectPeak={(idx) => {
+                    setSelectedPeakIdx(idx);
+                    playSynthTone('tick');
+                  }}
+                />
 
                 <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                   <span>
@@ -1352,12 +1231,15 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                       setSelectedPeakIdx(0);
                       playSynthTone('chime');
                     }}
-                    className={`rounded-2xl border overflow-hidden bg-[#0B0F19] transition-all cursor-pointer flex flex-col justify-between group ${
+                    className={`rounded-2xl overflow-hidden transition-all duration-200 cursor-pointer flex flex-col justify-between group relative ${
                       isSelected
-                        ? 'border-cyan-400 ring-1 ring-cyan-400/40 shadow-lg'
-                        : `border-slate-800 ${disc.cardHoverBorder}`
+                        ? 'crystal-surface border-cyan-400/80 ring-1 ring-cyan-400/45 shadow-[0_0_24px_rgba(34,211,238,0.16)]'
+                        : `crystal-facet-card ${disc.cardHoverBorder}`
                     }`}
                   >
+                    {isSelected && (
+                      <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none z-10" />
+                    )}
                     {/* Header Ribbon */}
                     <div
                       className={`${disc.headerBg} px-3.5 py-2.5 flex items-center justify-between gap-2 text-white border-b ${disc.headerBorder}`}
@@ -1369,88 +1251,17 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                         </h3>
                       </div>
                       {isSelected && (
-                        <span className="text-[10px] font-mono text-cyan-300 shrink-0">Active</span>
+                        <span className="text-[10px] font-mono text-cyan-300 font-bold shrink-0">Active</span>
                       )}
                     </div>
 
                     {/* Card Body */}
                     <div className="p-3 flex-1 flex flex-col justify-between space-y-2.5">
-                      {/* Domain-Authentic Scientific Vector Schematic */}
-                      <div className="w-full h-24 rounded-xl bg-slate-950 border border-slate-800/80 p-2 flex items-center justify-center relative overflow-hidden">
-                        {disc.graphicType === 'physics' && (
-                          <svg className="w-full h-full" viewBox="0 0 140 70" fill="none">
-                            <rect x="14" y="18" width="32" height="32" stroke="#3b82f6" strokeWidth="1.5" />
-                            <rect x="28" y="8" width="32" height="32" stroke="#60a5fa" strokeWidth="1.2" strokeDasharray="2 2" />
-                            <line x1="14" y1="18" x2="28" y2="8" stroke="#3b82f6" strokeWidth="1.2" />
-                            <line x1="46" y1="18" x2="60" y2="8" stroke="#3b82f6" strokeWidth="1.2" />
-                            <line x1="46" y1="50" x2="60" y2="40" stroke="#3b82f6" strokeWidth="1.2" />
-                            <line x1="14" y1="50" x2="28" y2="40" stroke="#3b82f6" strokeWidth="1.2" />
-                            <circle cx="37" cy="29" r="3.5" fill="#facc15" />
-                            <path d="M 74,56 L 86,56 L 90,14 L 94,56 L 108,56 L 112,28 L 116,56 L 132,56" stroke="#38bdf8" strokeWidth="1.6" />
-                            <text x="76" y="14" fill="#94a3b8" fontSize="7.5" fontFamily="monospace">(111)</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'chemistry' && (
-                          <svg className="w-full h-full" viewBox="0 0 140 70" fill="none">
-                            {/* TiO2 Octahedral Polymorph Comparison */}
-                            <polygon points="36,10 56,35 36,60 16,35" stroke="#10b981" strokeWidth="1.5" fill="#10b981" fillOpacity="0.12" />
-                            <line x1="16" y1="35" x2="56" y2="35" stroke="#34d399" strokeWidth="1.2" strokeDasharray="2 2" />
-                            <circle cx="36" cy="35" r="4" fill="#facc15" />
-                            <circle cx="36" cy="10" r="3" fill="#ef4444" />
-                            <circle cx="36" cy="60" r="3" fill="#ef4444" />
-                            <circle cx="16" cy="35" r="3" fill="#ef4444" />
-                            <circle cx="56" cy="35" r="3" fill="#ef4444" />
-                            <text x="72" y="24" fill="#34d399" fontSize="8" fontFamily="monospace">Anatase (101)</text>
-                            <text x="72" y="38" fill="#94a3b8" fontSize="7.5" fontFamily="monospace">vs. Rutile (110)</text>
-                            <path d="M 72,56 L 86,56 L 90,42 L 94,56 L 102,56 L 106,45 L 110,56 L 130,56" stroke="#10b981" strokeWidth="1.5" />
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'materials' && (
-                          <svg className="w-full h-full" viewBox="0 0 140 70" fill="none">
-                            {/* Rietveld Obs vs Calc + Difference Curve */}
-                            <path d="M 10,44 L 30,44 L 36,12 L 42,44 L 68,44 L 74,20 L 80,44 L 106,44 L 112,24 L 118,44 L 132,44" stroke="#a855f7" strokeWidth="1.6" />
-                            <circle cx="36" cy="12" r="2" fill="#facc15" />
-                            <circle cx="74" cy="20" r="2" fill="#facc15" />
-                            <circle cx="112" cy="24" r="2" fill="#facc15" />
-                            {/* Residual difference line */}
-                            <path d="M 10,60 L 34,60 L 36,57 L 38,63 L 40,60 L 72,60 L 74,58 L 76,62 L 132,60" stroke="#64748b" strokeWidth="1.1" />
-                            <text x="12" y="14" fill="#c084fc" fontSize="7.5" fontFamily="monospace">R_wp = 1.84%</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'nano' && (
-                          <svg className="w-full h-full" viewBox="0 0 140 70" fill="none">
-                            {/* Bulk sharp peak vs Nanocrystal broadened peak */}
-                            <path d="M 16,58 C 42,58 52,58 64,50 C 70,42 72,24 75,24 C 78,24 80,42 86,50 C 98,58 108,58 132,58" stroke="#14b8a6" strokeWidth="2" fill="#14b8a6" fillOpacity="0.15" />
-                            <path d="M 55,58 L 71,58 L 75,10 L 79,58 L 95,58" stroke="#94a3b8" strokeWidth="1.1" strokeDasharray="2 2" />
-                            <line x1="65" y1="38" x2="85" y2="38" stroke="#facc15" strokeWidth="1.5" />
-                            <text x="14" y="18" fill="#2dd4bf" fontSize="7.5" fontFamily="monospace">D = 18 nm</text>
-                            <text x="14" y="29" fill="#facc15" fontSize="7.5" fontFamily="monospace">β_1/2 Broad</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'metallurgy' && (
-                          <svg className="w-full h-full" viewBox="0 0 140 70" fill="none">
-                            {/* sin²ψ Linear Regression Plot */}
-                            <line x1="20" y1="56" x2="128" y2="56" stroke="#475569" strokeWidth="1.2" />
-                            <line x1="20" y1="12" x2="20" y2="56" stroke="#475569" strokeWidth="1.2" />
-                            <line x1="26" y1="48" x2="120" y2="18" stroke="#f59e0b" strokeWidth="1.8" />
-                            {[
-                              [32, 46],
-                              [54, 39],
-                              [76, 32],
-                              [98, 25],
-                              [116, 19]
-                            ].map(([cx, cy], i) => (
-                              <circle key={i} cx={cx} cy={cy} r="2.8" fill="#facc15" />
-                            ))}
-                            <text x="26" y="16" fill="#fbbf24" fontSize="7.5" fontFamily="monospace">d vs. sin²ψ</text>
-                            <text x="72" y="51" fill="#94a3b8" fontSize="7.5" fontFamily="monospace">σ_φ = +420 MPa</text>
-                          </svg>
-                        )}
-                      </div>
+                      <DisciplineSchematicSVG
+                        type={disc.graphicType}
+                        accentColor={disc.accentColor}
+                        active={isSelected}
+                      />
 
                       <p className="text-[11px] text-slate-300 leading-snug">
                         {disc.description}
@@ -1458,7 +1269,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
 
                       <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
                         <span className="truncate">{disc.samplePresetName}</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-cyan-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </div>
                     </div>
                   </div>
@@ -1479,12 +1290,15 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                       setSelectedPeakIdx(0);
                       playSynthTone('chime');
                     }}
-                    className={`rounded-2xl border overflow-hidden bg-[#0B0F19] transition-all cursor-pointer flex flex-col justify-between group ${
+                    className={`rounded-2xl overflow-hidden transition-all duration-200 cursor-pointer flex flex-col justify-between group relative ${
                       isSelected
-                        ? 'border-cyan-400 ring-1 ring-cyan-400/40 shadow-lg'
-                        : `border-slate-800 ${disc.cardHoverBorder}`
+                        ? 'crystal-surface border-cyan-400/80 ring-1 ring-cyan-400/45 shadow-[0_0_24px_rgba(34,211,238,0.16)]'
+                        : `crystal-facet-card ${disc.cardHoverBorder}`
                     }`}
                   >
+                    {isSelected && (
+                      <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none z-10" />
+                    )}
                     {/* Header Ribbon */}
                     <div
                       className={`${disc.headerBg} px-3.5 py-2.5 flex items-center justify-between gap-2 text-white border-b ${disc.headerBorder}`}
@@ -1496,59 +1310,17 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                         </h3>
                       </div>
                       {isSelected && (
-                        <span className="text-[10px] font-mono text-cyan-300 shrink-0">Active</span>
+                        <span className="text-[10px] font-mono text-cyan-300 font-bold shrink-0">Active</span>
                       )}
                     </div>
 
                     {/* Card Body */}
                     <div className="p-3 flex-1 flex flex-col justify-between space-y-2.5">
-                      <div className="w-full h-24 rounded-xl bg-slate-950 border border-slate-800/80 p-2 flex items-center justify-center relative overflow-hidden">
-                        {disc.graphicType === 'geology' && (
-                          <svg className="w-full h-full" viewBox="0 0 160 70" fill="none">
-                            {/* Phyllosilicate Clay Layers + Quartz/Calcite Peaks */}
-                            <line x1="14" y1="20" x2="62" y2="20" stroke="#eab308" strokeWidth="2" />
-                            <line x1="14" y1="44" x2="62" y2="44" stroke="#eab308" strokeWidth="2" />
-                            <line x1="38" y1="22" x2="38" y2="42" stroke="#38bdf8" strokeWidth="1.2" strokeDasharray="2 2" />
-                            <text x="14" y="58" fill="#facc15" fontSize="7.5" fontFamily="monospace">d(001) = 14.2 Å</text>
-                            <path d="M 76,56 L 90,56 L 95,12 L 100,56 L 112,56 L 117,20 L 122,56 L 148,56" stroke="#eab308" strokeWidth="1.6" />
-                            <text x="86" y="11" fill="#94a3b8" fontSize="7.5" fontFamily="monospace">Qtz / Cal</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'pharma' && (
-                          <svg className="w-full h-full" viewBox="0 0 160 70" fill="none">
-                            {/* Sharp API Polymorph Peaks over Amorphous Halo */}
-                            <path d="M 14,58 Q 78,34 146,58" stroke="#64748b" strokeWidth="1.5" strokeDasharray="3 2" fill="#ec4899" fillOpacity="0.08" />
-                            <path d="M 14,58 L 32,58 L 36,24 L 40,54 L 54,52 L 58,14 L 62,50 L 82,48 L 86,18 L 90,50 L 112,52 L 116,26 L 120,55 L 146,58" stroke="#ec4899" strokeWidth="1.6" />
-                            <text x="16" y="14" fill="#f472b6" fontSize="7.5" fontFamily="monospace">Form I API · 96.4% Cryst</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'enviro' && (
-                          <svg className="w-full h-full" viewBox="0 0 160 70" fill="none">
-                            {/* Ag Membrane Filter Debye Rings + Quartz 26.64° Peak */}
-                            <circle cx="38" cy="35" r="22" stroke="#22c55e" strokeWidth="1.2" strokeDasharray="3 2" />
-                            <circle cx="38" cy="35" r="14" stroke="#4ade80" strokeWidth="1.5" />
-                            <circle cx="38" cy="35" r="6" stroke="#86efac" strokeWidth="1.2" />
-                            <path d="M 76,56 L 94,56 L 98,34 L 102,56 L 116,56 L 121,12 L 126,56 L 148,56" stroke="#22c55e" strokeWidth="1.6" />
-                            <text x="76" y="14" fill="#4ade80" fontSize="7.5" fontFamily="monospace">NIOSH 7500 SiO₂</text>
-                          </svg>
-                        )}
-
-                        {disc.graphicType === 'semicon' && (
-                          <svg className="w-full h-full" viewBox="0 0 160 70" fill="none">
-                            {/* XRR Kiessig Interference Fringes */}
-                            <path
-                              d="M 14,14 L 32,14 C 38,14 42,26 48,28 C 54,22 58,34 64,36 C 70,30 74,42 80,44 C 86,38 90,49 96,51 C 102,46 106,55 112,56 C 118,52 124,58 146,59"
-                              stroke="#38bdf8"
-                              strokeWidth="1.7"
-                              fill="none"
-                            />
-                            <text x="52" y="16" fill="#38bdf8" fontSize="7.5" fontFamily="monospace">Δq_z = 2π / t_film</text>
-                            <text x="52" y="27" fill="#94a3b8" fontSize="7.5" fontFamily="monospace">HRXRD / XRR Fringes</text>
-                          </svg>
-                        )}
-                      </div>
+                      <DisciplineSchematicSVG
+                        type={disc.graphicType}
+                        accentColor={disc.accentColor}
+                        active={isSelected}
+                      />
 
                       <p className="text-[11px] text-slate-300 leading-snug">
                         {disc.description}
@@ -1556,7 +1328,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
 
                       <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
                         <span className="truncate">{disc.samplePresetName}</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-cyan-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </div>
                     </div>
                   </div>
@@ -1566,7 +1338,8 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
           </section>
 
           {/* INLINE DISCIPLINE DEEP-DIVE WORKBENCH (No Popup Required, Instant Inspection & Launch) */}
-          <section className="rounded-2xl bg-[#0B0F19] border border-slate-800 overflow-hidden shadow-xl">
+          <section className="crystal-surface rounded-2xl overflow-hidden shadow-xl relative">
+            <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none z-10" />
             {/* Inspector Header */}
             <div className={`${activeDiscipline.headerBg} px-6 py-4 border-b ${activeDiscipline.headerBorder} flex flex-wrap items-center justify-between gap-4`}>
               <div className="flex items-center gap-3">
@@ -1587,7 +1360,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setModalDiscipline(activeDiscipline)}
-                  className="px-3.5 py-2 rounded-xl bg-slate-950/60 hover:bg-slate-950 border border-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="px-3.5 py-2 rounded-xl bg-slate-950/70 hover:bg-slate-950 border border-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   <span>Expand Reference Sheet</span>
@@ -1595,7 +1368,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleLaunchDisciplineModule(activeDiscipline)}
-                  className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                  className="crystal-cut-corner-sm px-4 py-2 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-[0_0_16px_rgba(34,211,238,0.28)]"
                 >
                   <span>Load {activeDiscipline.samplePresetName} &amp; Open Lab</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1755,7 +1528,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
           </section>
 
           {/* Bottom Bar with Startup Preference & Navigation */}
-          <footer className="mt-2 p-4 rounded-2xl bg-[#0B0F19] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+          <footer className="mt-2 p-4 rounded-2xl crystal-surface flex flex-wrap items-center justify-between gap-4">
             <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -1771,7 +1544,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                 <button
                   type="button"
                   onClick={onBackToApp}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-semibold transition-colors border border-slate-700 cursor-pointer"
+                  className="px-4 py-2 bg-slate-900/90 hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-semibold transition-colors border border-cyan-400/20 cursor-pointer"
                 >
                   Return to Active Lab
                 </button>
@@ -1783,7 +1556,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                   playSynthTone('chime');
                   onProceedToWelcome();
                 }}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold border border-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 bg-slate-900/90 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold border border-cyan-400/20 transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Continue to Welcome Page</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1795,7 +1568,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
                   playSynthTone('success');
                   onEnterLabDirect();
                 }}
-                className="px-5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="crystal-cut-corner-sm px-5 py-2 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(34,211,238,0.28)]"
               >
                 <Zap className="w-3.5 h-3.5 fill-current" />
                 <span>Launch Studio Directly</span>
@@ -1809,7 +1582,7 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
       <AnimatePresence>
         {modalDiscipline && (
           <div
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
             onClick={() => setModalDiscipline(null)}
           >
             <motion.div
@@ -1818,8 +1591,9 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               exit={{ scale: 0.96, opacity: 0, y: 12 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#0B0F19] border border-slate-700 rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-8"
+              className="crystal-surface border border-cyan-400/30 rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-8 relative"
             >
+              <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none z-10" />
               <div
                 className={`${modalDiscipline.headerBg} p-5 border-b ${modalDiscipline.headerBorder} flex items-center justify-between text-white`}
               >
@@ -1846,13 +1620,22 @@ export const WhyXrdDisciplinePage: React.FC<WhyXrdDisciplinePageProps> = ({
               </div>
 
               <div className="p-6 space-y-5">
-                <div className="space-y-1.5">
-                  <div className="text-xs font-mono text-cyan-400">
-                    Why XRD Is Indispensable in {modalDiscipline.name}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                  <div className="md:col-span-5">
+                    <DisciplineSchematicSVG
+                      type={modalDiscipline.graphicType}
+                      accentColor={modalDiscipline.accentColor}
+                      active
+                    />
                   </div>
-                  <p className="text-sm text-slate-200 leading-relaxed bg-slate-900/80 p-4 rounded-xl border border-slate-800">
-                    {modalDiscipline.detailedWhy}
-                  </p>
+                  <div className="md:col-span-7 space-y-1.5">
+                    <div className="text-xs font-mono text-cyan-400">
+                      Why XRD Is Indispensable in {modalDiscipline.name}
+                    </div>
+                    <p className="text-sm text-slate-200 leading-relaxed bg-[#040812] p-4 rounded-xl border border-slate-800">
+                      {modalDiscipline.detailedWhy}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 font-mono">

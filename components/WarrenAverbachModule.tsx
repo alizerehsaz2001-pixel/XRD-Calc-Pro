@@ -1,2634 +1,1217 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useCustomMaterialApply } from './CustomMaterialContext';
-import { parseWAInput, calculateWarrenAverbach, synthesizeWAHarmonicsFromPeaks } from '../utils/physics';
-import { WAResult, WAMetrics } from '../types';
-import { ScientificMathControl } from './ScientificMathControl';
-import { DislocationMetricsVisualizer } from './DislocationMetricsVisualizer';
-import { WarrenAverbachMetricsSummary } from './WarrenAverbachMetricsSummary';
-import { WarrenAverbachPeakConverterModal } from './WarrenAverbachPeakConverterModal';
-import { WarrenAverbachHarmonicsManager } from './WarrenAverbachHarmonicsManager';
-import { WADeconvolutionConsole, WAInputMode, WAMaterialPresetItem } from './warren_averbach/WADeconvolutionConsole';
-import { WhatDoesThisMeanTooltip } from './common/WhatDoesThisMeanTooltip';
-import { GuidedWalkthroughWizard, WizardStep } from './common/GuidedWalkthroughWizard';
-import { PhysicalMeaningSummary } from './common/PhysicalMeaningSummary';
-import { 
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-  AreaChart,
-  Area,
-  ComposedChart,
-  Scatter,
-  ZAxis,
-  Cell,
-  ReferenceLine
-} from 'recharts';
-import {  
-  Info, 
-  BookOpen, 
-  Activity, 
-  TrendingDown, 
-  Sparkles, 
-  Loader2, 
-  Atom, 
-  Binary, 
-  Ruler, 
-  Zap, 
-  Database, 
-  Settings, 
-  FlaskConical, 
-  Network, 
-  ChevronDown, 
-  RefreshCw, 
-  Trash2, 
-  Download, 
-  Layers,
-  Wand2,
-  Sliders,
-  BarChart3,
-  GitBranch,
-  ShieldCheck,
-  Flame,
-  FileText,
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Download,
   Copy,
   Check,
-  Code,
-  BrainCircuit
+  AlertTriangle,
+  Code2,
+  BookOpen,
+  Layers,
+  Activity,
+  BarChart3
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { useCustomMaterialApply } from './CustomMaterialContext';
+import { FormattedFormula } from './CustomMaterialVisuals';
+import { MathFormula } from './common/MathFormula';
+import {
+  parseWAInput,
+  calculateWarrenAverbach,
+  synthesizeWAHarmonicsFromPeaks,
+  wilkensFunctionF
+} from '../utils/physics';
+import { WAResult } from '../types';
+import {
+  WAColumnCrossSectionGraphic,
+  WAOrderSeparationChart,
+  WASizeDecayHookChart,
+  WAColumnDistributionChart,
+  WAStrainWilkensChart,
+  WABraggFourierBridgeChart
+} from './warren_averbach/WAGraphics';
+import {
+  WAControlConsole,
+  WAInputMode,
+  WASpecimenPreset
+} from './warren_averbach/WAControlConsole';
+import { WAHarmonicsTableGraphic } from './warren_averbach/WAHarmonicsTableGraphic';
 
-interface MaterialPreset {
-  id: string;
-  label: string;
-  system: string;
-  hklPair: string;
-  d1: number;
-  d2: number;
-  d3?: number;
-  d4?: number;
-  burgersVector: number; // nm
-  youngsModulus: number; // GPa
-  contrastFactor?: number;
-  densityGcm3: number; // g/cm^3
-  desc: string;
-  data: string;
-}
-
-const MATERIAL_PRESETS: MaterialPreset[] = [
+const SPECIMEN_PRESETS: WASpecimenPreset[] = [
   {
     id: 'au_fcc',
-    label: 'Gold (Au) Nanocrystals',
+    label: 'Gold Nanocrystals',
+    formula: 'Au',
     system: 'FCC',
     hklPair: '(111)/(222)',
+    hklTuple: [1, 1, 1],
     d1: 2.3551,
     d2: 1.1776,
     d3: 0.7850,
     d4: 0.5888,
-    burgersVector: 0.288,
-    youngsModulus: 78,
-    contrastFactor: 0.304,
+    burgersNm: 0.2884,
+    youngsGPa: 78,
+    c11: 192,
+    c12: 163,
+    c44: 42,
+    contrastC: 0.205,
     densityGcm3: 19.32,
-    desc: 'FCC (111), (222), (333), and (444) harmonics',
-    data: `# L[nm], A(d1), A(d2), A(d3), A(d4)
-1, 0.985, 0.952, 0.910, 0.865
-2, 0.960, 0.895, 0.820, 0.742
-3, 0.932, 0.835, 0.730, 0.628
-4, 0.901, 0.774, 0.640, 0.525
-5, 0.868, 0.712, 0.555, 0.435
-6, 0.832, 0.650, 0.475, 0.355
-8, 0.755, 0.530, 0.335, 0.220
-10, 0.680, 0.425, 0.225, 0.125
-12, 0.605, 0.330, 0.145, 0.065
-15, 0.500, 0.215, 0.070, 0.020
-20, 0.360, 0.095, 0.015, 0.002
-25, 0.240, 0.035, 0.002, 0.000`
+    note: '4-order FCC (hhh) harmonic series with moderate microstrain',
+    data: `# L[nm], A(111), A(222), A(333), A(444)
+1, 0.9850, 0.9520, 0.9100, 0.8650
+2, 0.9600, 0.8950, 0.8200, 0.7420
+3, 0.9320, 0.8350, 0.7300, 0.6280
+4, 0.9010, 0.7740, 0.6400, 0.5250
+5, 0.8680, 0.7120, 0.5550, 0.4350
+6, 0.8320, 0.6500, 0.4750, 0.3550
+8, 0.7550, 0.5300, 0.3350, 0.2200
+10, 0.6800, 0.4250, 0.2250, 0.1250
+12, 0.6050, 0.3300, 0.1450, 0.0650
+15, 0.5000, 0.2150, 0.0700, 0.0200
+20, 0.3600, 0.0950, 0.0150, 0.0020
+25, 0.2400, 0.0350, 0.0020, 0.0005`
   },
   {
     id: 'cu_ecap',
-    label: 'Copper (Cu) ECAP Deformed',
+    label: 'Copper ECAP',
+    formula: 'Cu',
     system: 'FCC',
     hklPair: '(111)/(222)',
+    hklTuple: [1, 1, 1],
     d1: 2.0871,
     d2: 1.0435,
     d3: 0.6957,
-    burgersVector: 0.256,
-    youngsModulus: 128,
-    contrastFactor: 0.304,
+    burgersNm: 0.2556,
+    youngsGPa: 128,
+    c11: 168,
+    c12: 121,
+    c44: 75,
+    contrastC: 0.168,
     densityGcm3: 8.96,
-    desc: 'High dislocation density FCC (111)/(222)/(333)',
-    data: `# L[nm], A(d1), A(d2), A(d3)
-1, 0.970, 0.885, 0.810
-2, 0.925, 0.770, 0.655
-3, 0.875, 0.665, 0.520
-4, 0.820, 0.570, 0.405
-5, 0.765, 0.485, 0.315
-6, 0.710, 0.410, 0.240
-8, 0.605, 0.285, 0.135
-10, 0.510, 0.190, 0.070
-15, 0.330, 0.065, 0.012
-20, 0.200, 0.015, 0.001
-25, 0.110, 0.002, 0.000`
+    note: 'Severely plastically deformed Cu with high dislocation density',
+    data: `# L[nm], A(111), A(222), A(333)
+1, 0.9620, 0.8750, 0.7540
+2, 0.9140, 0.7420, 0.5410
+3, 0.8580, 0.6180, 0.3760
+4, 0.7990, 0.5050, 0.2550
+5, 0.7380, 0.4080, 0.1680
+6, 0.6760, 0.3240, 0.1090
+8, 0.5580, 0.1980, 0.0440
+10, 0.4520, 0.1180, 0.0170
+12, 0.3600, 0.0680, 0.0065
+15, 0.2480, 0.0280, 0.0018
+20, 0.1250, 0.0060, 0.0005`
   },
   {
-    id: 'ti_hcp',
-    label: 'Titanium (Ti) Grade 2 (HCP)',
-    system: 'HCP',
-    hklPair: '(100)/(200)',
-    d1: 2.5570,
-    d2: 1.2785,
-    d3: 0.8523,
-    burgersVector: 0.295,
-    youngsModulus: 105,
-    contrastFactor: 0.250,
-    densityGcm3: 4.51,
-    desc: 'HCP prismatic (100), (200), (300) harmonics',
-    data: `# L[nm], A(d1), A(d2), A(d3)
-1, 0.982, 0.930, 0.875
-2, 0.950, 0.860, 0.760
-3, 0.915, 0.790, 0.650
-4, 0.878, 0.720, 0.550
-5, 0.835, 0.655, 0.460
-6, 0.790, 0.590, 0.380
-8, 0.700, 0.470, 0.250
-10, 0.615, 0.365, 0.155
-15, 0.430, 0.170, 0.035
-20, 0.285, 0.065, 0.005`
-  },
-  {
-    id: 'si_srm640',
-    label: 'Silicon (Si) SRM 640',
-    system: 'Diamond Cubic',
-    hklPair: '(111)/(222)',
-    d1: 3.1355,
-    d2: 1.5678,
-    burgersVector: 0.384,
-    youngsModulus: 130,
-    contrastFactor: 0.240,
-    densityGcm3: 2.33,
-    desc: 'NIST Standard low-strain (111)/(222)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.995, 0.988
-2, 0.988, 0.972
-3, 0.980, 0.954
-4, 0.971, 0.935
-5, 0.962, 0.915
-8, 0.930, 0.850
-10, 0.905, 0.805
-15, 0.835, 0.685
-20, 0.755, 0.560
-25, 0.670, 0.440
-30, 0.585, 0.330`
-  },
-  {
-    id: 'ni_milled',
-    label: 'Nickel (Ni) Ball-Milled',
-    system: 'FCC',
-    hklPair: '(111)/(222)',
-    d1: 2.0340,
-    d2: 1.0170,
-    burgersVector: 0.249,
-    youngsModulus: 200,
-    contrastFactor: 0.285,
-    densityGcm3: 8.91,
-    desc: 'Nanocrystalline Ni (111) & (222)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.965, 0.870
-2, 0.915, 0.745
-3, 0.860, 0.630
-4, 0.800, 0.525
-5, 0.740, 0.435
-8, 0.580, 0.235
-10, 0.485, 0.145
-15, 0.300, 0.040
-20, 0.175, 0.008`
-  },
-  {
-    id: 'ss_316l',
-    label: 'Stainless Steel 316L',
-    system: 'FCC Austenitic',
-    hklPair: '(111)/(222)',
-    d1: 2.0780,
-    d2: 1.0390,
-    burgersVector: 0.254,
-    youngsModulus: 193,
-    contrastFactor: 0.295,
-    densityGcm3: 7.98,
-    desc: 'Austenitic work-hardened (111)/(222)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.960, 0.880
-2, 0.910, 0.765
-3, 0.855, 0.655
-4, 0.798, 0.552
-5, 0.740, 0.460
-8, 0.585, 0.260
-10, 0.490, 0.170
-15, 0.315, 0.055
-20, 0.190, 0.012`
-  },
-  {
-    id: 'w_bcc',
-    label: 'Tungsten (W) Heavy Alloy',
+    id: 'fe_milled',
+    label: 'α-Iron Ball-Milled',
+    formula: 'Fe',
     system: 'BCC',
     hklPair: '(110)/(220)',
-    d1: 2.2380,
-    d2: 1.1190,
-    burgersVector: 0.274,
-    youngsModulus: 411,
-    contrastFactor: 0.285,
-    densityGcm3: 19.25,
-    desc: 'BCC Refractory (110) & (220)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.975, 0.920
-2, 0.940, 0.835
-3, 0.900, 0.745
-4, 0.855, 0.655
-5, 0.810, 0.575
-8, 0.680, 0.380
-10, 0.595, 0.280
-15, 0.420, 0.120
-20, 0.285, 0.040`
+    hklTuple: [1, 1, 0],
+    d1: 2.0268,
+    d2: 1.0134,
+    d3: 0.6756,
+    burgersNm: 0.2482,
+    youngsGPa: 211,
+    c11: 231,
+    c12: 135,
+    c44: 116,
+    contrastC: 0.210,
+    densityGcm3: 7.87,
+    note: 'High-energy ball-milled nanocrystalline BCC Fe with strong microstrain',
+    data: `# L[nm], A(110), A(220), A(330)
+1, 0.9480, 0.8420, 0.6950
+2, 0.8780, 0.6800, 0.4520
+3, 0.7980, 0.5320, 0.2850
+4, 0.7150, 0.4050, 0.1720
+5, 0.6340, 0.3020, 0.1020
+6, 0.5560, 0.2220, 0.0580
+8, 0.4180, 0.1160, 0.0190
+10, 0.3050, 0.0580, 0.0060
+12, 0.2180, 0.0280, 0.0020
+15, 0.1280, 0.0095, 0.0006`
   },
   {
-    id: 'ceo2_fluorite',
-    label: 'Ceria (CeO2) Catalyst',
-    system: 'Cubic Fluorite',
+    id: 'ceo2_nano',
+    label: 'Nanoceria',
+    formula: 'CeO2',
+    system: 'Fluorite',
     hklPair: '(111)/(222)',
-    d1: 3.1240,
-    d2: 1.5620,
-    burgersVector: 0.383,
-    youngsModulus: 220,
-    contrastFactor: 0.250,
+    hklTuple: [1, 1, 1],
+    d1: 3.1242,
+    d2: 1.5621,
+    d3: 1.0414,
+    burgersNm: 0.3826,
+    youngsGPa: 220,
+    c11: 403,
+    c12: 105,
+    c44: 60,
+    contrastC: 0.245,
     densityGcm3: 7.22,
-    desc: 'Fluorite oxide nanocrystals (111)/(222)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.975, 0.930
-2, 0.935, 0.845
-3, 0.885, 0.750
-4, 0.835, 0.660
-5, 0.780, 0.575
-8, 0.630, 0.370
-10, 0.535, 0.265
-15, 0.350, 0.105
-20, 0.215, 0.030`
+    note: 'Low-strain fluorite oxide catalyst showing clean size-dominated decay',
+    data: `# L[nm], A(111), A(222), A(333)
+1, 0.9540, 0.9380, 0.9140
+2, 0.8960, 0.8650, 0.8180
+3, 0.8350, 0.7910, 0.7280
+4, 0.7740, 0.7190, 0.6420
+5, 0.7140, 0.6510, 0.5620
+6, 0.6560, 0.5870, 0.4910
+8, 0.5480, 0.4710, 0.3690
+10, 0.4530, 0.3730, 0.2730
+12, 0.3710, 0.2930, 0.2000
+15, 0.2700, 0.2010, 0.1230
+20, 0.1530, 0.1020, 0.0520
+25, 0.0840, 0.0500, 0.0210`
   },
   {
-    id: 'zno_wurtzite',
-    label: 'Zinc Oxide (ZnO) Nanorods',
-    system: 'Hexagonal Wurtzite',
-    hklPair: '(100)/(200)',
-    d1: 2.8140,
-    d2: 1.4070,
-    burgersVector: 0.325,
-    youngsModulus: 140,
-    contrastFactor: 0.240,
-    densityGcm3: 5.61,
-    desc: 'Wurtzite hexagonal (100)/(200)',
-    data: `# L[nm], A(d1), A(d2)
-1, 0.970, 0.920
-2, 0.930, 0.830
-3, 0.880, 0.735
-4, 0.825, 0.640
-5, 0.770, 0.550
-8, 0.615, 0.340
-10, 0.515, 0.230
-15, 0.320, 0.075`
+    id: 'al2o3_corundum',
+    label: 'α-Alumina',
+    formula: 'Al2O3',
+    system: 'Trigonal',
+    hklPair: '(012)/(024)',
+    hklTuple: [0, 1, 2],
+    d1: 3.4790,
+    d2: 1.7395,
+    d3: 1.1597,
+    burgersNm: 0.4758,
+    youngsGPa: 380,
+    c11: 497,
+    c12: 163,
+    c44: 147,
+    contrastC: 0.255,
+    densityGcm3: 3.99,
+    note: 'High-modulus corundum ceramic with mild Hook-effect truncation at L=1–2 nm',
+    data: `# L[nm], A(012), A(024), A(036)
+1, 0.9760, 0.9460, 0.9020
+2, 0.9490, 0.8980, 0.8220
+3, 0.9060, 0.8320, 0.7280
+4, 0.8580, 0.7640, 0.6380
+5, 0.8080, 0.6970, 0.5530
+6, 0.7580, 0.6320, 0.4750
+8, 0.6600, 0.5120, 0.3440
+10, 0.5680, 0.4090, 0.2440
+12, 0.4840, 0.3210, 0.1700
+15, 0.3740, 0.2190, 0.0970
+20, 0.2340, 0.1110, 0.0360
+25, 0.1420, 0.0540, 0.0130`
+  },
+  {
+    id: 'batio3_perov',
+    label: 'Barium Titanate',
+    formula: 'BaTiO3',
+    system: 'Tetragonal',
+    hklPair: '(111)/(222)',
+    hklTuple: [1, 1, 1],
+    d1: 2.3140,
+    d2: 1.1570,
+    d3: 0.7713,
+    burgersNm: 0.4005,
+    youngsGPa: 118,
+    c11: 275,
+    c12: 179,
+    c44: 54,
+    contrastC: 0.230,
+    densityGcm3: 6.02,
+    note: 'Ferroelectric perovskite nanopowder with coherent domain strain',
+    data: `# L[nm], A(111), A(222), A(333)
+1, 0.9780, 0.9310, 0.8650
+2, 0.9440, 0.8520, 0.7280
+3, 0.9040, 0.7690, 0.6010
+4, 0.8600, 0.6880, 0.4880
+5, 0.8130, 0.6100, 0.3910
+6, 0.7650, 0.5380, 0.3090
+8, 0.6680, 0.4100, 0.1880
+10, 0.5760, 0.3070, 0.1110
+12, 0.4910, 0.2260, 0.0640
+15, 0.3780, 0.1390, 0.0270
+20, 0.2340, 0.0580, 0.0065
+25, 0.1400, 0.0230, 0.0015`
   }
 ];
 
+type WorkspaceTab = 'separation' | 'distribution' | 'optics' | 'theory';
+
 export const WarrenAverbachModule: React.FC = () => {
-  const [d1, setD1] = useState<number>(MATERIAL_PRESETS[0].d1);
-  const [d2, setD2] = useState<number>(MATERIAL_PRESETS[0].d2);
-  const [d3, setD3] = useState<number | undefined>(MATERIAL_PRESETS[0].d3);
-  const [d4, setD4] = useState<number | undefined>(undefined);
-  const [showOrder3, setShowOrder3] = useState<boolean>(true);
-  const [showOrder4, setShowOrder4] = useState<boolean>(false);
+  const defaultPreset = SPECIMEN_PRESETS[0];
 
-  const [selectedMaterial, setSelectedMaterial] = useState<string>(MATERIAL_PRESETS[0].label);
-  const [isMaterialMenuOpen, setIsMaterialMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  // Active specimen & metadata
+  const [activePresetId, setActivePresetId] = useState<string>(defaultPreset.id);
+  const [specimenLabel, setSpecimenLabel] = useState<string>(defaultPreset.label);
+  const [specimenFormula, setSpecimenFormula] = useState<string>(defaultPreset.formula);
+  const [hklPairLabel, setHklPairLabel] = useState<string>(defaultPreset.hklPair);
+  const [activeHklTuple, setActiveHklTuple] = useState<[number, number, number]>(defaultPreset.hklTuple);
+  const [elasticConstants, setElasticConstants] = useState({
+    c11: defaultPreset.c11,
+    c12: defaultPreset.c12,
+    c44: defaultPreset.c44
+  });
 
-  const [inputData, setInputData] = useState<string>(MATERIAL_PRESETS[0].data);
-  const [result, setResult] = useState<WAResult | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isThinking, setIsThinking] = useState<boolean>(false);
-  const [shapeFactor, setShapeFactor] = useState<number>(1.0);
-  const [instrumentalCorrection, setInstrumentalCorrection] = useState<string>('Stokes');
-  const [backgroundModel, setBackgroundModel] = useState<string>('Linear');
-  const [strainModel, setStrainModel] = useState<string>('Gaussian');
-  const [hookCorrectionMode, setHookCorrectionMode] = useState<'linear_tangent' | 'polynomial' | 'spline_regularization' | 'none'>('linear_tangent');
-  const [contrastFactorC, setContrastFactorC] = useState<number>(0.304);
-  const [materialDensityGcm3, setMaterialDensityGcm3] = useState<number>(MATERIAL_PRESETS[0].densityGcm3);
-  const [activePresetId, setActivePresetId] = useState<string>(MATERIAL_PRESETS[0].id);
+  // Input mode & harmonic data
+  const [inputMode, setInputMode] = useState<WAInputMode>('fourier_coeffs');
+  const [inputData, setInputData] = useState<string>(defaultPreset.data);
+  const [excludedLs, setExcludedLs] = useState<number[]>([]);
 
-  // Advanced Refinement Parameters
-  const [instrumentalFactor, setInstrumentalFactor] = useState<number>(0.005);
-  const [backgroundOffset, setBackgroundOffset] = useState<number>(0.02);
-  const [cutoffRadiusValue, setCutoffRadiusValue] = useState<number>(50.0); // nm
+  // Reflection orders (Å)
+  const [d1, setD1] = useState<number>(defaultPreset.d1);
+  const [d2, setD2] = useState<number>(defaultPreset.d2);
+  const [d3, setD3] = useState<number>(defaultPreset.d3 ?? 0.785);
+  const [d4, setD4] = useState<number>(defaultPreset.d4 ?? 0.5888);
+  const [useOrder3, setUseOrder3] = useState<boolean>(Boolean(defaultPreset.d3));
+  const [useOrder4, setUseOrder4] = useState<boolean>(Boolean(defaultPreset.d4));
 
-  // Visualization toggles
-  const [showHookComparison, setShowHookComparison] = useState<boolean>(true);
-  const [showTangentLine, setShowTangentLine] = useState<boolean>(true);
-  const [showNumberWeighted, setShowNumberWeighted] = useState<boolean>(true);
-  const [showLogNormalFit, setShowLogNormalFit] = useState<boolean>(true);
-  const [wilkensPlotMode, setWilkensPlotMode] = useState<'linearized' | 'rms_decay'>('linearized');
-  const [orderPlotViewMode, setOrderPlotViewMode] = useState<'single' | 'fan'>('single');
-  const [calculationFlash, setCalculationFlash] = useState<boolean>(false);
+  // Direct peaks synthesis state
+  const [wavelength, setWavelength] = useState<number>(1.5406);
+  const [instFwhm, setInstFwhm] = useState<number>(0.065);
+  const [peak1Pos, setPeak1Pos] = useState<number>(38.18);
+  const [peak1Fwhm, setPeak1Fwhm] = useState<number>(0.34);
+  const [peak1Eta, setPeak1Eta] = useState<number>(0.55);
+  const [peak2Pos, setPeak2Pos] = useState<number>(81.72);
+  const [peak2Fwhm, setPeak2Fwhm] = useState<number>(0.64);
+  const [peak2Eta, setPeak2Eta] = useState<number>(0.42);
+  const [usePeak3, setUsePeak3] = useState<boolean>(false);
+  const [peak3Pos, setPeak3Pos] = useState<number>(135.42);
+  const [peak3Fwhm, setPeak3Fwhm] = useState<number>(1.28);
+  const [peak3Eta, setPeak3Eta] = useState<number>(0.36);
+  const [hookSimStrength, setHookSimStrength] = useState<number>(0);
+  const [directOverrides, setDirectOverrides] = useState<{
+    apparentScherrerSizeNm?: number;
+    williamsonHallSizeNm?: number;
+    williamsonHallStrain?: number;
+  } | undefined>(undefined);
 
-  // Interactive Hook-Effect Fit Window [L_min, L_max] (nm) - undefined = Auto Inflection Window
+  // Solver & correction settings
+  const [useWeightedWLS, setUseWeightedWLS] = useState<boolean>(true);
+  const [hookMode, setHookMode] = useState<'none' | 'linear_tangent' | 'polynomial' | 'spline_regularization'>('linear_tangent');
   const [hookMinL, setHookMinL] = useState<number | undefined>(undefined);
   const [hookMaxL, setHookMaxL] = useState<number | undefined>(undefined);
+  const [instCorrection, setInstCorrection] = useState<string>('Stokes');
+  const [instFactor, setInstFactor] = useState<number>(0.004);
+  const [bgModel, setBgModel] = useState<string>('Linear');
+  const [bgOffset, setBgOffset] = useState<number>(0.015);
+  const [shapeFactor, setShapeFactor] = useState<number>(1.0);
+  const [strainModel, setStrainModel] = useState<string>('Gaussian');
 
-  // 3-Mode Input Workflow ('direct_peaks' | 'fourier_coeffs' | 'profile_dft')
-  const [inputWorkflowMode, setInputWorkflowMode] = useState<WAInputMode>('fourier_coeffs');
-  const [directPeak1Pos, setDirectPeak1Pos] = useState<number>(38.18);
-  const [directPeak1Fwhm, setDirectPeak1Fwhm] = useState<number>(0.42);
-  const [directPeak1Eta, setDirectPeak1Eta] = useState<number>(0.62);
-  const [directPeak2Pos, setDirectPeak2Pos] = useState<number>(81.72);
-  const [directPeak2Fwhm, setDirectPeak2Fwhm] = useState<number>(0.88);
-  const [directPeak2Eta, setDirectPeak2Eta] = useState<number>(0.45);
-  const [directUsePeak3, setDirectUsePeak3] = useState<boolean>(false);
-  const [directPeak3Pos, setDirectPeak3Pos] = useState<number>(135.42);
-  const [directPeak3Fwhm, setDirectPeak3Fwhm] = useState<number>(1.48);
-  const [directPeak3Eta, setDirectPeak3Eta] = useState<number>(0.38);
-  const [directInstFwhm, setDirectInstFwhm] = useState<number>(0.07);
-  const [directHookStrength, setDirectHookStrength] = useState<number>(0.03);
-  const [directComparativeMetrics, setDirectComparativeMetrics] = useState<{
-    apparentScherrerSizeNm: number;
-    williamsonHallSizeNm: number;
-    williamsonHallStrain: number;
-  } | null>(null);
+  // Dislocation & elastic constants
+  const [burgersNm, setBurgersNm] = useState<number>(defaultPreset.burgersNm);
+  const [youngsGPa, setYoungsGPa] = useState<number>(defaultPreset.youngsGPa);
+  const [contrastC, setContrastC] = useState<number>(defaultPreset.contrastC);
+  const [densityGcm3, setDensityGcm3] = useState<number>(defaultPreset.densityGcm3);
 
-  // AI Crystallographic Advisor State
-  const [aiReport, setAiReport] = useState<string | null>(null);
-  const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
-  const [reportError, setReportError] = useState<string | null>(null);
-  const [copiedAiReport, setCopiedAiReport] = useState<boolean>(false);
-
-  // Python Code Export State
+  // UI stage state
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('separation');
+  const [selectedL, setSelectedL] = useState<number>(5.0);
   const [copiedPython, setCopiedPython] = useState<boolean>(false);
 
-  const [selectedDomainIndex, setSelectedDomainIndex] = useState<number>(0);
-  const [selectedOrderPlotL, setSelectedOrderPlotL] = useState<number>(5);
-  const [burgersVector, setBurgersVector] = useState<number>(MATERIAL_PRESETS[0].burgersVector);
-  const [youngsModulus, setYoungsModulus] = useState<number>(MATERIAL_PRESETS[0].youngsModulus);
-
-  const [activeAnalysisTab, setActiveAnalysisTab] = useState<'harmonics_editor' | 'size_pv' | 'strain_wilkens' | 'order_plots' | 'defect_topography' | 'metrics_report' | 'ai_advisor' | 'python_export'>('size_pv');
-  const [isConverterOpen, setIsConverterOpen] = useState(false);
-  const [isDEstimatorOpen, setIsDEstimatorOpen] = useState(false);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [calcMode, setCalcMode] = useState<'bragg' | 'bragghkl'>('bragg');
-  const [calcLambda, setCalcLambda] = useState(1.5406);
-  const [calc2Theta1, setCalc2Theta1] = useState(38.18);
-  const [calc2Theta2, setCalc2Theta2] = useState(81.72);
-  const [calcLatticeA, setCalcLatticeA] = useState(4.078);
-  const [calcHKL1, setCalcHKL1] = useState('1 1 1');
-  const [calcHKL2, setCalcHKL2] = useState('2 2 2');
-
-  const consolePresets: WAMaterialPresetItem[] = useMemo(
-    () =>
-      MATERIAL_PRESETS.map(m => ({
-        id: m.id,
-        name: m.label,
-        system: m.system,
-        hklPair: m.hklPair,
-        d1: m.d1,
-        d2: m.d2,
-        d3: m.d3,
-        d4: m.d4,
-        burgersNm: m.burgersVector,
-        youngsGPa: m.youngsModulus,
-        contrastC: m.contrastFactor ?? 0.285,
-        cutoffRadius: 50,
-        densityGcm3: m.densityGcm3,
-        data: m.data,
-        description: m.desc
-      })),
-    []
-  );
-
-  const parsedInputPoints = useMemo(() => parseWAInput(inputData), [inputData]);
-
-  const handleLoadMaterialPreset = (m: MaterialPreset) => {
-    setInputWorkflowMode('fourier_coeffs');
-    setActivePresetId(m.id);
-    setSelectedMaterial(m.label);
-    setD1(m.d1);
-    setD2(m.d2);
-    if (m.d3) {
-      setD3(m.d3);
-      setShowOrder3(true);
-    } else {
-      setD3(undefined);
-      setShowOrder3(false);
-    }
-    if (m.d4) {
-      setD4(m.d4);
-      setShowOrder4(true);
-    } else {
-      setD4(undefined);
-      setShowOrder4(false);
-    }
-    setBurgersVector(m.burgersVector);
-    setYoungsModulus(m.youngsModulus);
-    setMaterialDensityGcm3(m.densityGcm3);
-    if (m.contrastFactor) setContrastFactorC(m.contrastFactor);
-    setInputData(m.data);
+  // Load preset cleanly
+  const handleSelectPreset = (p: WASpecimenPreset) => {
+    setActivePresetId(p.id);
+    setSpecimenLabel(p.label);
+    setSpecimenFormula(p.formula);
+    setHklPairLabel(p.hklPair);
+    setActiveHklTuple(p.hklTuple);
+    setElasticConstants({ c11: p.c11, c12: p.c12, c44: p.c44 });
+    setD1(p.d1);
+    setD2(p.d2);
+    setD3(p.d3 ?? Number((p.d1 / 3).toFixed(4)));
+    setD4(p.d4 ?? Number((p.d1 / 4).toFixed(4)));
+    setUseOrder3(Boolean(p.d3));
+    setUseOrder4(Boolean(p.d4));
+    setBurgersNm(p.burgersNm);
+    setYoungsGPa(p.youngsGPa);
+    setContrastC(p.contrastC);
+    setDensityGcm3(p.densityGcm3);
+    setInputMode('fourier_coeffs');
+    setInputData(p.data);
+    setExcludedLs([]);
+    setDirectOverrides(undefined);
+    setInstCorrection('Stokes');
+    setBgModel('Linear');
   };
 
+  const handleReset = () => {
+    handleSelectPreset(SPECIMEN_PRESETS[0]);
+    setUseWeightedWLS(true);
+    setHookMode('linear_tangent');
+    setHookMinL(undefined);
+    setHookMaxL(undefined);
+    setInstFactor(0.004);
+    setBgOffset(0.015);
+    setShapeFactor(1.0);
+    setStrainModel('Gaussian');
+  };
+
+  // Custom Material Studio seamless integration with log-normal + Wilkens realistic Fourier synthesis
   useCustomMaterialApply('wa', (mat) => {
     const p1 = mat.peaks[0];
     const wl = mat.wavelength || 1.5406;
-    const baseD1 = p1?.dSpacing || (p1 ? wl / (2 * Math.sin(((p1.twoTheta / 2) * Math.PI) / 180)) : mat.lattice.a / Math.sqrt(3));
+    const baseD1 =
+      p1?.dSpacing ||
+      (p1 ? wl / (2 * Math.sin(((p1.twoTheta / 2) * Math.PI) / 180)) : mat.lattice.a / Math.sqrt(3));
     const baseD2 = baseD1 / 2;
     const baseD3 = baseD1 / 3;
-    setSelectedMaterial(`${mat.name} (${mat.formula})`);
+
+    setActivePresetId('custom_material');
+    setSpecimenLabel(mat.name);
+    setSpecimenFormula(mat.formula);
+    setHklPairLabel(p1 ? `(${p1.h}${p1.k}${p1.l})/(${p1.h * 2}${p1.k * 2}${p1.l * 2})` : '(hkl)/(2h 2k 2l)');
+    if (p1) {
+      setActiveHklTuple([p1.h, p1.k, p1.l]);
+    }
+    setWavelength(wl);
     setD1(Number(baseD1.toFixed(4)));
     setD2(Number(baseD2.toFixed(4)));
     setD3(Number(baseD3.toFixed(4)));
-    setShowOrder3(true);
-    setShowOrder4(false);
-    setYoungsModulus(mat.youngsModulusGPa || 150);
-    setCalcLambda(wl);
-    setCalcLatticeA(mat.lattice.a);
-    if (p1) {
-      setDirectPeak1Pos(Number(p1.twoTheta.toFixed(2)));
-      setDirectPeak1Fwhm(Number(Math.max(0.12, p1.fwhm || 0.3).toFixed(3)));
-      const sinT2 = Math.min(0.98, wl / (2 * baseD2));
-      const tt2 = (2 * Math.asin(sinT2) * 180) / Math.PI;
-      setDirectPeak2Pos(Number(tt2.toFixed(2)));
-      setDirectPeak2Fwhm(Number(Math.max(0.18, (p1.fwhm || 0.3) * 1.85).toFixed(3)));
-    }
-    // Synthesize Warren-Averbach Fourier cosine coefficients A(L, d_n) = exp(-L/D) * exp(-2*pi^2*eps^2*L^2/d_n^2)
-    const D = Math.max(4, mat.crystalliteSizeNm || 25);
-    const eps = Math.max(0.0002, mat.microstrain || 0.0015);
+    setUseOrder3(true);
+    setUseOrder4(false);
+    setYoungsGPa(mat.youngsModulusGPa || 150);
+    setDensityGcm3(mat.density || 7.5);
+    setBurgersNm(Number(Math.max(0.18, (mat.lattice.a / 10) * 0.707).toFixed(4)));
+    setExcludedLs([]);
+    setInputMode('fourier_coeffs');
+    setInstCorrection('None');
+    setBgModel('None');
+
+    // Physically consistent log-normal column-length A_S(L) + Wilkens f*(L/Re) microstrain
+    const targetDa = Math.max(4, Math.min(180, mat.crystalliteSizeNm || 22));
+    const refEps = Math.max(0.0003, Math.min(0.015, mat.microstrain || 0.0018));
+    const sigmaLn = 0.40;
+    const muLn = Math.log(targetDa) - 0.5 * sigmaLn * sigmaLn;
+    const ReNm = Math.max(25, targetDa * 1.9);
+    const fRef = wilkensFunctionF(5.0 / ReNm);
     const LValues = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25];
-    const d1Nm = baseD1 / 10;
-    const d2Nm = baseD2 / 10;
-    const d3Nm = baseD3 / 10;
     const lines = ['# L[nm], A(d1), A(d2), A(d3)'];
+
     for (const L of LValues) {
-      const aSize = Math.exp(-L / D);
-      const a1 = Math.max(0.001, aSize * Math.exp((-2 * Math.PI * Math.PI * eps * eps * L * L) / (d1Nm * d1Nm)));
-      const a2 = Math.max(0.001, aSize * Math.exp((-2 * Math.PI * Math.PI * eps * eps * L * L) / (d2Nm * d2Nm)));
-      const a3 = Math.max(0.001, aSize * Math.exp((-2 * Math.PI * Math.PI * eps * eps * L * L) / (d3Nm * d3Nm)));
-      lines.push(`${L}, ${a1.toFixed(3)}, ${a2.toFixed(3)}, ${a3.toFixed(3)}`);
+      let sumNum = 0;
+      let sumDen = 0;
+      const step = Math.max(0.25, targetDa / 50);
+      const maxD = targetDa * 4.2;
+      for (let D = step; D <= maxD; D += step) {
+        const pdf =
+          (1 / (D * sigmaLn * Math.sqrt(2 * Math.PI))) *
+          Math.exp(-Math.pow(Math.log(D) - muLn, 2) / (2 * sigmaLn * sigmaLn));
+        sumDen += D * pdf * step;
+        if (D > L) sumNum += (D - L) * pdf * step;
+      }
+      const aSize = sumDen > 0 ? sumNum / sumDen : Math.exp(-L / targetDa);
+      const eps2L = refEps * refEps * (wilkensFunctionF(L / ReNm) / Math.max(0.1, fRef));
+      const L_A = L * 10;
+      const a1 = Math.max(0.0008, aSize * Math.exp((-2 * Math.PI * Math.PI * L_A * L_A * eps2L) / (baseD1 * baseD1)));
+      const a2 = Math.max(0.0008, aSize * Math.exp((-2 * Math.PI * Math.PI * L_A * L_A * eps2L) / (baseD2 * baseD2)));
+      const a3 = Math.max(0.0008, aSize * Math.exp((-2 * Math.PI * Math.PI * L_A * L_A * eps2L) / (baseD3 * baseD3)));
+      lines.push(`${L}, ${a1.toFixed(4)}, ${a2.toFixed(4)}, ${a3.toFixed(4)}`);
     }
     setInputData(lines.join('\n'));
   });
 
-  const handleReset = () => {
-    const defaultPreset = MATERIAL_PRESETS[0];
-    handleLoadMaterialPreset(defaultPreset);
-    setShapeFactor(1.0);
-    setStrainModel('Gaussian');
-    setInstrumentalCorrection('Stokes');
-    setBackgroundModel('Linear');
-    setHookCorrectionMode('linear_tangent');
-    setHookMinL(undefined);
-    setHookMaxL(undefined);
-    setInstrumentalFactor(0.005);
-    setBackgroundOffset(0.02);
-    setCutoffRadiusValue(50.0);
-  };
-
-  const handleClear = () => {
-    setInputData("");
-  };
-
-  const handleDownloadCSV = () => {
-    if (!result) return;
-    const header = "L_nm,A_size,P_V_L,P_N_L,RMS_Strain,MS_Strain\n";
-    const rows = result.sizeDistribution.map((row, i) => {
-      const strain = result.strainDistribution[i]?.rms_strain || 0;
-      const msStrain = result.strainDistribution[i]?.ms_strain || 0;
-      return `${row.L_nm.toFixed(2)},${row.A_size.toFixed(6)},${(row.Pv_L || 0).toFixed(6)},${(row.Pn_L || 0).toFixed(6)},${strain.toExponential(6)},${msStrain.toExponential(6)}`;
-    }).join("\n");
-    const blob = new Blob([header + rows], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `warren_averbach_analysis_${selectedMaterial.toLowerCase().replace(/[^a-z0-9]/g, '_')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
+  // Live synthesis when in direct_peaks mode
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsMaterialMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const synthesizeFromDirectPeaks = () => {
+    if (inputMode !== 'direct_peaks') return;
     const peakList = [
-      { order: 1, twoTheta: directPeak1Pos, fwhmObs: directPeak1Fwhm, etaObs: directPeak1Eta },
-      { order: 2, twoTheta: directPeak2Pos, fwhmObs: directPeak2Fwhm, etaObs: directPeak2Eta },
-      ...(directUsePeak3
-        ? [{ order: 3, twoTheta: directPeak3Pos, fwhmObs: directPeak3Fwhm, etaObs: directPeak3Eta }]
-        : [])
+      { order: 1, twoTheta: peak1Pos, fwhmObs: peak1Fwhm, etaObs: peak1Eta },
+      { order: 2, twoTheta: peak2Pos, fwhmObs: peak2Fwhm, etaObs: peak2Eta },
+      ...(usePeak3 ? [{ order: 3, twoTheta: peak3Pos, fwhmObs: peak3Fwhm, etaObs: peak3Eta }] : [])
     ];
     const synth = synthesizeWAHarmonicsFromPeaks({
       peaks: peakList,
-      fwhmInst: directInstFwhm,
-      wavelength: calcLambda,
+      fwhmInst: instFwhm,
+      wavelength,
       maxL_nm: 25,
-      simulateHookStrength: directHookStrength
+      simulateHookStrength: hookSimStrength
     });
     setInputData(synth.dataString);
     setD1(synth.d1);
     setD2(synth.d2);
     if (synth.d3) {
       setD3(synth.d3);
-      setShowOrder3(true);
+      setUseOrder3(true);
     } else {
-      setShowOrder3(false);
+      setUseOrder3(false);
     }
-    setShowOrder4(false);
-    setDirectComparativeMetrics({
+    setUseOrder4(false);
+    setDirectOverrides({
       apparentScherrerSizeNm: synth.apparentScherrerSizeNm,
       williamsonHallSizeNm: synth.williamsonHallSizeNm,
       williamsonHallStrain: synth.williamsonHallStrain
     });
-  };
-
-  // Synchronize Direct Peak FWHM sliders -> Fourier Harmonics table when in direct_peaks mode
-  useEffect(() => {
-    if (inputWorkflowMode !== 'direct_peaks') return;
-    synthesizeFromDirectPeaks();
   }, [
-    inputWorkflowMode,
-    calcLambda,
-    directPeak1Pos,
-    directPeak1Fwhm,
-    directPeak1Eta,
-    directPeak2Pos,
-    directPeak2Fwhm,
-    directPeak2Eta,
-    directUsePeak3,
-    directPeak3Pos,
-    directPeak3Fwhm,
-    directPeak3Eta,
-    directInstFwhm,
-    directHookStrength
+    inputMode,
+    wavelength,
+    instFwhm,
+    peak1Pos,
+    peak1Fwhm,
+    peak1Eta,
+    peak2Pos,
+    peak2Fwhm,
+    peak2Eta,
+    usePeak3,
+    peak3Pos,
+    peak3Fwhm,
+    peak3Eta,
+    hookSimStrength
   ]);
 
-  const handleSwitchInputMode = (nextMode: WAInputMode) => {
-    setInputWorkflowMode(nextMode);
-    if (nextMode === 'direct_peaks') {
-      // Prevent double instrumental/background subtraction when Voigt deconvolution is already applied
-      setInstrumentalCorrection('None');
-      setBackgroundModel('None');
+  const handleChangeInputMode = (next: WAInputMode) => {
+    setInputMode(next);
+    if (next === 'direct_peaks') {
+      // Avoid double-deconvolution since direct peaks already apply Voigt instrumental deconvolution
+      setInstCorrection('None');
+      setBgModel('None');
     }
   };
 
-  const runWarrenAverbachCalculation = (scrollToResults = false) => {
-    const points = parseWAInput(inputData);
-    if (points.length < 2) return;
-    const computed = calculateWarrenAverbach(
+  // Parse points & apply row exclusions
+  const parsedPoints = useMemo(() => {
+    const raw = parseWAInput(inputData);
+    return raw.map((p) => ({
+      ...p,
+      isExcluded: excludedLs.some((ex) => Math.abs(ex - p.L_nm) < 0.05)
+    }));
+  }, [inputData, excludedLs]);
+
+  // Synchronous reactive Warren-Averbach + Exact Nonlinear Wilkens calculation
+  const result: WAResult = useMemo(() => {
+    return calculateWarrenAverbach(
       d1,
       d2,
-      points,
+      parsedPoints,
       shapeFactor,
       strainModel,
-      instrumentalCorrection,
-      backgroundModel,
-      instrumentalFactor,
-      backgroundOffset,
-      cutoffRadiusValue,
-      hookCorrectionMode,
-      showOrder3 ? d3 : undefined,
-      showOrder4 ? d4 : undefined,
-      burgersVector,
-      youngsModulus,
-      contrastFactorC,
+      instCorrection,
+      bgModel,
+      instFactor,
+      bgOffset,
+      50.0,
+      hookMode,
+      useOrder3 ? d3 : undefined,
+      useOrder4 ? d4 : undefined,
+      burgersNm,
+      youngsGPa,
+      contrastC,
       { minL: hookMinL, maxL: hookMaxL },
-      inputWorkflowMode === 'direct_peaks' && directComparativeMetrics ? directComparativeMetrics : undefined,
-      materialDensityGcm3,
-      calcLambda
+      inputMode === 'direct_peaks' ? directOverrides : undefined,
+      densityGcm3,
+      wavelength,
+      useWeightedWLS
     );
-    setResult(computed);
-
-    if (computed.orderPlots && computed.orderPlots.length > 0) {
-      const hasCurrent = computed.orderPlots.some(p => Math.abs(p.L_nm - selectedOrderPlotL) < 0.1);
-      if (!hasCurrent) {
-        const defaultPt = computed.orderPlots.find(p => p.L_nm >= 4) || computed.orderPlots[0];
-        setSelectedOrderPlotL(defaultPt.L_nm);
-      }
-    }
-
-    if (scrollToResults) {
-      setCalculationFlash(true);
-      setTimeout(() => setCalculationFlash(false), 1400);
-      setTimeout(() => {
-        document.getElementById('wa-results-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-    }
-  };
-
-  const handleCalculate = () => {
-    setIsAnalyzing(true);
-    setTimeout(() => {
-      runWarrenAverbachCalculation(true);
-      setIsAnalyzing(false);
-    }, 150);
-  };
-
-  // Live auto-reactive calculation whenever parameters or harmonic table change
-  useEffect(() => {
-    runWarrenAverbachCalculation(false);
   }, [
-    inputData,
     d1,
     d2,
     d3,
     d4,
-    showOrder3,
-    showOrder4,
+    useOrder3,
+    useOrder4,
+    parsedPoints,
     shapeFactor,
     strainModel,
-    instrumentalCorrection,
-    backgroundModel,
-    instrumentalFactor,
-    backgroundOffset,
-    cutoffRadiusValue,
-    hookCorrectionMode,
-    burgersVector,
-    youngsModulus,
-    contrastFactorC,
-    materialDensityGcm3,
-    calcLambda,
+    instCorrection,
+    bgModel,
+    instFactor,
+    bgOffset,
+    hookMode,
+    burgersNm,
+    youngsGPa,
+    contrastC,
     hookMinL,
     hookMaxL,
-    inputWorkflowMode,
-    directComparativeMetrics
+    inputMode,
+    directOverrides,
+    densityGcm3,
+    wavelength,
+    useWeightedWLS
   ]);
 
-  const handleSmartLoad = async () => {
-    if (!searchQuery.trim()) return;
-    setIsThinking(true);
-    try {
-      const res = await fetch('/api/gemini/generate-wa-data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: searchQuery })
-      });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data.dataString) {
-        setInputData(data.dataString);
-        if (data.d1) setD1(data.d1);
-        if (data.d2) setD2(data.d2);
-        if (data.d3) {
-          setD3(data.d3);
-          setShowOrder3(true);
-        }
-        if (data.burgersVector) setBurgersVector(data.burgersVector);
-        if (data.youngsModulus) setYoungsModulus(data.youngsModulus);
-        if (data.contrastFactor) setContrastFactorC(data.contrastFactor);
-        setSelectedMaterial(`AI: ${searchQuery}`);
-      }
-    } catch (error) {
-      console.error("Error generating data via server API:", error);
-    } finally {
-      setIsThinking(false);
+  // Keep selectedL snapped to a valid L in the current dataset
+  useEffect(() => {
+    if (result.sizeDistribution.length === 0) return;
+    const exists = result.sizeDistribution.some((p) => Math.abs(p.L_nm - selectedL) < 0.15);
+    if (!exists) {
+      const def = result.sizeDistribution.find((p) => p.L_nm >= 4) || result.sizeDistribution[0];
+      setSelectedL(def.L_nm);
     }
+  }, [result.sizeDistribution, selectedL]);
+
+  const m = result.metrics;
+
+  const toggleExcludeL = (L_nm: number) => {
+    setExcludedLs((prev) =>
+      prev.some((x) => Math.abs(x - L_nm) < 0.05)
+        ? prev.filter((x) => Math.abs(x - L_nm) >= 0.05)
+        : [...prev, L_nm]
+    );
   };
 
-  const handleGenerateAiReport = async () => {
-    if (!result || !result.metrics) return;
-    setIsGeneratingReport(true);
-    setReportError(null);
-    try {
-      const res = await fetch('/api/gemini/wa-advisor', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metrics: result.metrics,
-          materialName: selectedMaterial,
-          d1,
-          d2,
-          d3: showOrder3 ? d3 : undefined,
-          d4: showOrder4 ? d4 : undefined,
-          burgersVector,
-          youngsModulus,
-          contrastFactorC
-        })
-      });
-
-      if (!res.ok) {
-        throw new Error(`Advisor service returned status ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data.report) {
-        setAiReport(data.report);
-      } else {
-        setReportError(data.error || 'Failed to generate crystallographic advisory report.');
-      }
-    } catch (err: any) {
-      setReportError(err.message || 'Error communicating with AI crystallographic advisor.');
-    } finally {
-      setIsGeneratingReport(false);
-    }
+  const serializeHarmonicPoints = (
+    pts: { L_nm: number; A1: number; A2: number; A3?: number; A4?: number }[]
+  ) => {
+    const sorted = [...pts].sort((a, b) => a.L_nm - b.L_nm);
+    const has3 = sorted.some((p) => p.A3 !== undefined);
+    const has4 = sorted.some((p) => p.A4 !== undefined);
+    const header = has4
+      ? '# L[nm], A(d1), A(d2), A(d3), A(d4)'
+      : has3
+      ? '# L[nm], A(d1), A(d2), A(d3)'
+      : '# L[nm], A(d1), A(d2)';
+    const lines = sorted.map((p) => {
+      const cols = [p.L_nm.toFixed(1), p.A1.toFixed(4), p.A2.toFixed(4)];
+      if (has3) cols.push((p.A3 ?? Math.max(0.0005, p.A2 * 0.7)).toFixed(4));
+      if (has4) cols.push((p.A4 ?? Math.max(0.0005, (p.A3 ?? p.A2) * 0.7)).toFixed(4));
+      return cols.join(', ');
+    });
+    return [header, ...lines].join('\n');
   };
 
-  const generatePythonScript = (): string => {
-    if (!result) return '# Please execute Warren-Averbach analysis first.';
-    return `"""
-Warren-Averbach XRD Microstructural Analysis Script
-Generated by XRD-Calc Pro (Warren-Averbach Suite)
-Material: ${selectedMaterial}
-"""
+  const handleUpdateHarmonicPoint = (
+    L_nm: number,
+    updated: { A1: number; A2: number; A3?: number; A4?: number }
+  ) => {
+    const next = parsedPoints.map((p) =>
+      Math.abs(p.L_nm - L_nm) < 0.05
+        ? { ...p, A1: updated.A1, A2: updated.A2, A3: updated.A3 ?? p.A3, A4: updated.A4 ?? p.A4 }
+        : p
+    );
+    setInputMode('fourier_coeffs');
+    setInputData(serializeHarmonicPoints(next));
+  };
 
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.optimize import curve_fit
+  const handleAddHarmonicPoint = (pt: {
+    L_nm: number;
+    A1: number;
+    A2: number;
+    A3?: number;
+    A4?: number;
+  }) => {
+    const filtered = parsedPoints.filter((p) => Math.abs(p.L_nm - pt.L_nm) >= 0.05);
+    setInputMode('fourier_coeffs');
+    setInputData(serializeHarmonicPoints([...filtered, pt]));
+    setSelectedL(pt.L_nm);
+  };
 
-# Input reflection lattice parameters
-d1 = ${d1.toFixed(4)}   # Primary reflection [Angstroms]
-d2 = ${d2.toFixed(4)}   # Secondary reflection [Angstroms]
-${showOrder3 && d3 ? `d3 = ${d3.toFixed(4)}   # Third reflection [Angstroms]\n` : ''}${showOrder4 && d4 ? `d4 = ${d4.toFixed(4)}   # Fourth reflection [Angstroms]\n` : ''}b = ${burgersVector.toFixed(4)} * 1e-9 # Burgers vector [meters]
-E = ${youngsModulus} * 1e9             # Young's modulus [Pa]
-C_bar = ${contrastFactorC.toFixed(3)}          # Dislocation contrast factor
+  const handleDeleteHarmonicPoint = (L_nm: number) => {
+    const next = parsedPoints.filter((p) => Math.abs(p.L_nm - L_nm) >= 0.05);
+    if (next.length < 2) return;
+    setInputMode('fourier_coeffs');
+    setInputData(serializeHarmonicPoints(next));
+    setExcludedLs((prev) => prev.filter((x) => Math.abs(x - L_nm) >= 0.05));
+  };
 
-# Experimental Fourier coefficients
-# Format: [L_nm, A(d1), A(d2), ...]
+  // CSV Export
+  const handleExportCSV = () => {
+    if (!result.sizeDistribution.length) return;
+    const header = 'L_nm,A_size_corrected,A_size_raw,Pv_L,Pn_L,Cumulative_Pv,RMS_Strain,Wilkens_Fit_RMS,Wilkens_fStar\n';
+    const rows = result.sizeDistribution
+      .map((row, idx) => {
+        const st = result.strainDistribution[idx];
+        return [
+          row.L_nm.toFixed(2),
+          row.A_size.toFixed(6),
+          (row.A_size_raw ?? row.A_size).toFixed(6),
+          row.Pv_L.toFixed(6),
+          (row.Pn_L ?? 0).toFixed(6),
+          (row.cumulative_Pv ?? 0).toFixed(6),
+          (st?.rms_strain ?? 0).toExponential(6),
+          (st?.wilkens_fit_rms ?? 0).toExponential(6),
+          (st?.wilkensFStar ?? 0).toFixed(6)
+        ].join(',');
+      })
+      .join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `warren_averbach_${specimenFormula.toLowerCase().replace(/[^a-z0-9]/g, '_')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Reproducible NumPy/SciPy script synchronized with active parameters
+  const pythonScript = useMemo(() => {
+    const dArr = [d1, d2, ...(useOrder3 ? [d3] : []), ...(useOrder4 ? [d4] : [])];
+    const rows = parsedPoints
+      .filter((p) => !p.isExcluded)
+      .map((p) => {
+        const vals = [p.A1, p.A2, ...(useOrder3 && p.A3 ? [p.A3] : []), ...(useOrder4 && p.A4 ? [p.A4] : [])];
+        return `    [${p.L_nm.toFixed(1)}, ${vals.map((v) => v.toFixed(4)).join(', ')}]`;
+      })
+      .join(',\n');
+
+    return `import numpy as np
+from scipy.optimize import minimize_scalar
+
+# Warren-Averbach + Nonlinear Krivoglaz-Wilkens Analysis
+# Specimen: ${specimenLabel} (${specimenFormula}) | ${hklPairLabel}
+d_angstrom = np.array([${dArr.map((d) => d.toFixed(4)).join(', ')}])
+s2 = 1.0 / (d_angstrom ** 2)  # A^-2
+
+# Columns: [L_nm, A_1, A_2, ...]
 data = np.array([
-${result.sizeDistribution.map(r => `    [${r.L_nm.toFixed(1)}, ${r.A_size.toFixed(5)}]`).join(',\n')}
+${rows}
 ])
 
-L = data[:, 0]
-A_size = data[:, 1]
+L_nm = data[:, 0]
+A_mat = data[:, 1:1 + len(d_angstrom)]
 
-# 1. Calculate Area-Weighted Column Length <D>_A
-dL = np.gradient(L)
-dA_dL = np.gradient(A_size, L)
-initial_slope = np.abs(dA_dL[0])
-D_A = 1.0 / initial_slope if initial_slope > 0 else np.nan
+# 1. Warren-Averbach Separation: ln A(L, s) = ln A_S(L) - 2*pi^2 * L_A^2 * <e^2> * s^2
+A_S, rms_strain = [], []
+for i, L in enumerate(L_nm):
+    y = np.log(np.clip(A_mat[i], 1e-4, 1.0))
+    w = A_mat[i] ** 2 if (${useWeightedWLS ? 'True' : 'False'} and len(s2) >= 3) else np.ones_like(s2)
+    coef = np.polyfit(s2, y, 1, w=np.sqrt(w))
+    slope, intercept = coef[0], coef[1]
+    A_S.append(np.exp(intercept))
+    L_A = L * 10.0
+    ms = max(0.0, -slope / (2.0 * np.pi**2 * L_A**2))
+    rms_strain.append(np.sqrt(ms))
 
-# 2. Calculate Volume-Weighted Column Length Distribution P_V(L)
-d2A_dL2 = np.gradient(dA_dL, L)
-Pv_L = np.maximum(0, L * d2A_dL2)
-if np.max(Pv_L) > 0:
-    Pv_L /= np.max(Pv_L)
+A_S = np.array(A_S)
+rms_strain = np.array(rms_strain)
 
-print(f"=== Warren-Averbach Crystallographic Results ===")
-print(f"Area-weighted column length <D>_A: {D_A:.2f} nm")
-print(f"Dislocation density rho: ${result.metrics.dislocationDensity10_14.toFixed(3)}e14 m^-2")
-print(f"Wilkens arrangement parameter M: ${result.metrics.wilkensArrangementParameterM.toFixed(2)}")
+# 2. Exact C^1-Continuous Wilkens f*(eta)
+def wilkens_f(eta):
+    eta = np.maximum(1e-4, eta)
+    return np.where(
+        eta <= 1.0,
+        -np.log(eta) + (1.75 - np.log(2)) + 0.16467 * eta**2 - 0.04231 * eta**3,
+        512.0 / (90.0 * np.pi * eta) - (11.0 / 24.0 + np.log(2.0 * eta) / 4.0) / eta**2
+    )
 
-# 3. Plot Size Fourier Coefficients and Column Distribution
-fig, ax1 = plt.subplots(figsize=(8, 5))
+# 3. Profile-Likelihood Joint Fit for Dislocation Density rho & Cutoff Radius R_e*
+b_m, C_hkl = ${burgersNm}e-9, ${contrastC}
+e2 = rms_strain ** 2
 
-color = 'tab:red'
-ax1.set_xlabel('Column Length L [nm]')
-ax1.set_ylabel('Size Fourier Coefficient A_S(L)', color=color)
-ax1.plot(L, A_size, 'o-', color=color, label='A_S(L)')
-ax1.tick_params(axis='y', labelcolor=color)
-ax1.grid(True, alpha=0.3)
+def sse_re(re_nm):
+    f = wilkens_f(L_nm / re_nm)
+    K = max(0.0, np.dot(e2, f) / np.dot(f, f))
+    return np.sum((e2 - K * f) ** 2)
 
-ax2 = ax1.twinx()
-color = 'tab:blue'
-ax2.set_ylabel('Normalized P_V(L) [arb. units]', color=color)
-ax2.fill_between(L, Pv_L, alpha=0.3, color=color)
-ax2.plot(L, Pv_L, '-', color=color, label='P_V(L)')
-ax2.tick_params(axis='y', labelcolor=color)
+opt = minimize_scalar(sse_re, bounds=(4.0, 240.0), method='bounded')
+Re_nm = opt.x
+f_opt = wilkens_f(L_nm / Re_nm)
+K_opt = np.dot(e2, f_opt) / np.dot(f_opt, f_opt)
+rho_m2 = 4.0 * np.pi * K_opt / (C_hkl * b_m**2)
+M_wilkens = (Re_nm * 1e-9) * np.sqrt(rho_m2)
 
-plt.title('Warren-Averbach Size Deconvolution: ${selectedMaterial}')
-fig.tight_layout()
-plt.show()
-`;
+print(f"Wilkens R_e* = {Re_nm:.2f} nm | rho = {rho_m2/1e14:.2f} x 10^14 m^-2 | M = {M_wilkens:.2f}")`;
+  }, [
+    d1,
+    d2,
+    d3,
+    d4,
+    useOrder3,
+    useOrder4,
+    parsedPoints,
+    specimenLabel,
+    specimenFormula,
+    hklPairLabel,
+    useWeightedWLS,
+    burgersNm,
+    contrastC
+  ]);
+
+  const handleCopyPython = () => {
+    navigator.clipboard.writeText(pythonScript).catch(() => {});
+    setCopiedPython(true);
+    setTimeout(() => setCopiedPython(false), 1800);
   };
 
-  const parsedPointsForMath = useMemo(() => {
-    try {
-      const pts = parseWAInput(inputData);
-      const targetPt = pts.find(p => p.L_nm >= 5) || pts[0] || { L_nm: 5, A1: 0.85, A2: 0.70 };
-      return targetPt;
-    } catch {
-      return { L_nm: 5, A1: 0.85, A2: 0.70 };
-    }
-  }, [inputData]);
-
-  // Selected Order Plot Line for Regression Tab
-  const activeOrderPlot = useMemo(() => {
-    if (!result?.orderPlots) return null;
-    return result.orderPlots.find(p => Math.abs(p.L_nm - selectedOrderPlotL) < 0.1) || result.orderPlots[0];
-  }, [result, selectedOrderPlotL]);
-
-  const waWalkthroughSteps: WizardStep[] = [
-    {
-      title: 'Choose Reflection Orders & Material',
-      subtitle: 'Harmonic Setup (e.g. 111, 222, 333)',
-      explanation: 'Warren-Averbach requires at least 2 harmonic orders of the same crystallographic plane family (such as Au (111) and (222)). Size broadening is independent of reflection order, whereas microstrain broadening scales quadratically with diffraction order (1/d²).',
-      tip: 'Higher harmonic orders (d2, d3) exhibit faster Fourier decay because lattice microstrains degrade coherence over larger reciprocal vectors s = 1/d.'
-    },
-    {
-      title: 'Hook Effect Correction',
-      subtitle: 'Correcting Low-L Curvature Artifacts',
-      explanation: 'Experimental background truncation or instrument slit errors cause the Fourier size coefficients A(L) to curve upward at small L (< 2 nm). The Hook correction calculates the true initial slope by linear tangent extrapolation.',
-      tip: 'The area-weighted column length <D>_A is directly equal to the negative inverse of the initial slope: <D>_A = -1 / (dA_S / dL)_{L=0}.'
-    },
-    {
-      title: 'Fourier Deconvolution (Stokes Method)',
-      subtitle: 'ln A(L, s) = ln A_S(L) - 2π²L²⟨ε²⟩_L · s²',
-      explanation: 'For each column length L, we plot ln A(L) against s² = (1/d)². The vertical intercept at s²=0 gives the pure size coefficient A_S(L), and the downward slope gives the RMS microstrain ⟨ε²⟩_L.',
-      tip: 'Notice that as L increases, the slope becomes steeper because strain inhomogeneities span larger coherent crystallite columns.'
-    },
-    {
-      title: 'Dislocation Density & Wilkens Cutoff',
-      subtitle: 'Krivoglaz-Wilkens Microstructure Model',
-      explanation: 'Using the Wilkens strain function and Burgers vector b, we determine the dislocation density ρ (lines/m²) and the effective dislocation interaction radius Re.',
-      tip: 'Dislocation densities in severely deformed metals typically range from 10¹⁴ to 10¹⁶ m⁻², with Re/L ratio revealing dislocation screening.'
-    }
-  ];
+  // Krill-Birringer spherical log-normal consistency check
+  const krillSphereDiameter = m
+    ? (1.5 * m.areaWeightedColumnLengthNm).toFixed(1)
+    : '—';
 
   return (
-    <div className="space-y-5">
-      {/* 1. Guided Walkthrough Wizard */}
-      <GuidedWalkthroughWizard
-        moduleName="Warren-Averbach Fourier Peak Deconvolution"
-        description="Master harmonic Fourier order separation, Hook effect correction, and Wilkens dislocation density analysis."
-        steps={waWalkthroughSteps}
-        presetNames={MATERIAL_PRESETS.map(p => p.label)}
-        onLoadBenchmarkPreset={(idx) => {
-          const p = MATERIAL_PRESETS[idx];
-          if (p) {
-            setSelectedMaterial(p.label);
-            setD1(p.d1);
-            setD2(p.d2);
-            setD3(p.d3);
-            setD4(p.d4);
-            setShowOrder3(!!p.d3);
-            setShowOrder4(!!p.d4);
-            setBurgersVector(p.burgersVector);
-            setYoungsModulus(p.youngsModulus);
-            if (p.contrastFactor) setContrastFactorC(p.contrastFactor);
-            setInputData(p.data);
-          }
-        }}
-      />
+    <div className="space-y-4">
+      {/* 1. Top Instrument Calibration Bar */}
+      <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+          <span className="font-semibold text-slate-900 dark:text-white tracking-tight">
+            {specimenLabel}
+          </span>
+          <span className="font-mono text-cyan-700 dark:text-cyan-400">
+            <FormattedFormula formula={specimenFormula} />
+          </span>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <span className="font-mono text-slate-600 dark:text-slate-300">
+            {hklPairLabel}
+          </span>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <span
+            className={`font-mono tabular-nums ${
+              m?.harmonicCheckPassed
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-amber-700 dark:text-amber-400'
+            }`}
+          >
+            {m?.harmonicCheckPassed ? '● Harmonic' : '▲ Non-harmonic'} s₂/s₁={(m?.harmonicRatioD1D2 ?? 0).toFixed(3)}
+          </span>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <span className="font-mono text-slate-500 dark:text-slate-400">
+            {useWeightedWLS ? 'WLS (w=A²)' : 'OLS'} · {m?.activeOrdersCount ?? 2} orders · R̄²={(m?.r2_average ?? 0).toFixed(4)}
+          </span>
+        </div>
 
-      {/* 2. Scientific Workbench Header & Live Microstructure Telemetry Deck */}
-      <div className="bg-[#0B0F17] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="p-2.5 bg-rose-500/15 rounded-xl border border-rose-500/30 text-rose-400 shrink-0">
-              <Binary className="w-5 h-5" />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-cyan-500/60 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyPython}
+            className="px-3 py-1.5 rounded-md bg-slate-900 dark:bg-cyan-600 hover:bg-slate-800 dark:hover:bg-cyan-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            {copiedPython ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedPython ? 'Copied Python' : 'Copy Python'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Diagnostic Warning Strip (only rendered when physical warnings exist) */}
+      {m?.diagnosticWarnings && m.diagnosticWarnings.length > 0 && (
+        <div className="px-4 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800/60 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            {m.diagnosticWarnings.map((w, i) => (
+              <p key={i} className="leading-snug">{w}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 2. 5-Column Quantitative Metrology Strip */}
+      <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+        {/* Metric 1: Area-Weighted Size */}
+        <div className="p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Area-Weighted Size ⟨D⟩_A
+          </div>
+          <div className="mt-1 flex items-baseline">
+            <span className="text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+              {(m?.areaWeightedColumnLengthNm ?? 0).toFixed(2)}
+            </span>
+            <span className="text-xs font-mono text-slate-400 ml-1.5">nm</span>
+          </div>
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            {m?.areaWeightedErrorNm ? `±${m.areaWeightedErrorNm.toFixed(2)} nm · ` : ''}
+            Sphere {krillSphereDiameter} nm
+          </div>
+        </div>
+
+        {/* Metric 2: Volume-Weighted Size */}
+        <div className="p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Volume-Weighted ⟨D⟩_V
+          </div>
+          <div className="mt-1 flex items-baseline">
+            <span className="text-2xl font-mono font-semibold tabular-nums text-cyan-700 dark:text-cyan-300">
+              {(m?.volumeWeightedColumnLengthNm ?? 0).toFixed(2)}
+            </span>
+            <span className="text-xs font-mono text-slate-400 ml-1.5">nm</span>
+          </div>
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            PDI {(m?.polydispersityIndex ?? 1).toFixed(2)} · σ={(m?.logNormalSigma ?? 0).toFixed(2)}
+          </div>
+        </div>
+
+        {/* Metric 3: RMS Microstrain */}
+        <div className="p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            RMS Microstrain (L=5 nm)
+          </div>
+          <div className="mt-1 flex items-baseline">
+            <span className="text-2xl font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+              {((m?.rmsStrainAt5nm ?? 0) * 100).toFixed(3)}
+            </span>
+            <span className="text-xs font-mono text-slate-400 ml-1.5">%</span>
+          </div>
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            At ⟨D⟩_A/2: {((m?.rmsStrainAtHalfDa ?? 0) * 100).toFixed(3)}%
+          </div>
+        </div>
+
+        {/* Metric 4: Wilkens Dislocation Density */}
+        <div className="p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Dislocation Density ρ
+          </div>
+          <div className="mt-1 flex items-baseline">
+            <span className="text-2xl font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+              {(m?.dislocationDensity10_14 ?? 0).toFixed(2)}
+            </span>
+            <span className="text-xs font-mono text-slate-400 ml-1.5">×10¹⁴ m⁻²</span>
+          </div>
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            R_e*={(m?.wilkensCutoffRadiusNm ?? 0).toFixed(1)} nm · M={(m?.wilkensArrangementParameterM ?? 0).toFixed(2)}
+          </div>
+        </div>
+
+        {/* Metric 5: Taylor Flow Stress & Energy */}
+        <div className="p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Taylor Flow Stress Δσ_T
+          </div>
+          <div className="mt-1 flex items-baseline">
+            <span className="text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+              {(m?.taylorFlowStressMPa ?? 0).toFixed(0)}
+            </span>
+            <span className="text-xs font-mono text-slate-400 ml-1.5">MPa</span>
+          </div>
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            W_H={(m?.apparentStrainEnergyKJm3 ?? 0).toFixed(1)} kJ/m³ · {(m?.specificSurfaceAreaM2g ?? 0).toFixed(1)} m²/g
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Asymmetric Split Console (Left Parameters | Right Interactive Visual Stage) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left Control Column */}
+        <div className="lg:col-span-4">
+          <WAControlConsole
+            presets={SPECIMEN_PRESETS}
+            activePresetId={activePresetId}
+            onSelectPreset={handleSelectPreset}
+            onReset={handleReset}
+            inputMode={inputMode}
+            onChangeInputMode={handleChangeInputMode}
+            d1={d1}
+            setD1={setD1}
+            d2={d2}
+            setD2={setD2}
+            d3={d3}
+            setD3={setD3}
+            d4={d4}
+            setD4={setD4}
+            useOrder3={useOrder3}
+            setUseOrder3={setUseOrder3}
+            useOrder4={useOrder4}
+            setUseOrder4={setUseOrder4}
+            inputData={inputData}
+            setInputData={setInputData}
+            wavelength={wavelength}
+            setWavelength={setWavelength}
+            instFwhm={instFwhm}
+            setInstFwhm={setInstFwhm}
+            peak1Pos={peak1Pos}
+            setPeak1Pos={setPeak1Pos}
+            peak1Fwhm={peak1Fwhm}
+            setPeak1Fwhm={setPeak1Fwhm}
+            peak1Eta={peak1Eta}
+            setPeak1Eta={setPeak1Eta}
+            peak2Pos={peak2Pos}
+            setPeak2Pos={setPeak2Pos}
+            peak2Fwhm={peak2Fwhm}
+            setPeak2Fwhm={setPeak2Fwhm}
+            peak2Eta={peak2Eta}
+            setPeak2Eta={setPeak2Eta}
+            usePeak3={usePeak3}
+            setUsePeak3={setUsePeak3}
+            peak3Pos={peak3Pos}
+            setPeak3Pos={setPeak3Pos}
+            peak3Fwhm={peak3Fwhm}
+            setPeak3Fwhm={setPeak3Fwhm}
+            peak3Eta={peak3Eta}
+            setPeak3Eta={setPeak3Eta}
+            hookSimStrength={hookSimStrength}
+            setHookSimStrength={setHookSimStrength}
+            onApplyDFT={(res) => {
+              setInputData(res.dataString);
+              setD1(res.d1);
+              setD2(res.d2);
+              setUseOrder3(false);
+              setUseOrder4(false);
+              setExcludedLs([]);
+              if (res.hasInstStandard) {
+                setInstCorrection('None');
+                setBgModel('None');
+              }
+            }}
+            useWeightedWLS={useWeightedWLS}
+            setUseWeightedWLS={setUseWeightedWLS}
+            hookMode={hookMode}
+            setHookMode={setHookMode}
+            hookMinL={hookMinL}
+            setHookMinL={setHookMinL}
+            hookMaxL={hookMaxL}
+            setHookMaxL={setHookMaxL}
+            instCorrection={instCorrection}
+            setInstCorrection={setInstCorrection}
+            instFactor={instFactor}
+            setInstFactor={setInstFactor}
+            bgModel={bgModel}
+            setBgModel={setBgModel}
+            bgOffset={bgOffset}
+            setBgOffset={setBgOffset}
+            shapeFactor={shapeFactor}
+            setShapeFactor={setShapeFactor}
+            strainModel={strainModel}
+            setStrainModel={setStrainModel}
+            burgersNm={burgersNm}
+            setBurgersNm={setBurgersNm}
+            youngsGPa={youngsGPa}
+            setYoungsGPa={setYoungsGPa}
+            contrastC={contrastC}
+            setContrastC={setContrastC}
+            densityGcm3={densityGcm3}
+            setDensityGcm3={setDensityGcm3}
+            activeHklTuple={activeHklTuple}
+            elasticConstants={elasticConstants}
+          />
+        </div>
+
+        {/* Right Primary Visual Analysis Stage */}
+        <div className="lg:col-span-8 space-y-4">
+          {/* Segmented View Bar */}
+          <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg p-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { id: 'separation' as WorkspaceTab, label: 'Fourier Separation & Size', icon: Activity },
+                { id: 'distribution' as WorkspaceTab, label: 'Distribution & Wilkens', icon: BarChart3 },
+                { id: 'optics' as WorkspaceTab, label: 'Harmonic Table & Optics', icon: Layers },
+                { id: 'theory' as WorkspaceTab, label: 'Math & Python', icon: BookOpen }
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-slate-900 dark:bg-cyan-500/20 text-white dark:text-cyan-200 border border-slate-900 dark:border-cyan-500/50'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="text-lg font-bold text-slate-100 tracking-tight font-sans">
-                  Warren-Averbach 1/d Fourier Microstructure Workbench
-                </h2>
-                <span className="text-xs font-mono font-semibold text-sky-400">
-                  {selectedMaterial}
-                </span>
-                <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                  1/d₁ = {(d1 > 0 ? 1 / d1 : 0).toFixed(4)} Å⁻¹ · s₂/s₁ = {(d1 / Math.max(0.0001, d2)).toFixed(3)}× ({showOrder4 ? '4 Orders' : showOrder3 ? '3 Orders' : '2 Orders'})
-                </span>
+
+            {m && (
+              <div className="px-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 hidden sm:block">
+                {m.hookEffectDetected
+                  ? `▲ Hook A₀*=${m.hookEffectExtrapolatedIntercept.toFixed(3)}`
+                  : `● Hook-free A₀*=${m.hookEffectExtrapolatedIntercept.toFixed(3)}`}
               </div>
-              <p className="text-xs text-slate-400 mt-1">
-                Reciprocal-space harmonic separation in s² = 1/d² for column-length distribution P(L), length-dependent microstrain ⟨ε²(L)⟩¹/², and exact Wilkens f*(L/R_e) dislocation screening.
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Action Workbench Toolbar */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsConverterOpen(true)}
-              className="px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-xl text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>Stokes Synthesizer</span>
-            </button>
-
-            <button
-              onClick={() => setIsDEstimatorOpen(!isDEstimatorOpen)}
-              className={`px-3 py-2 rounded-xl text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 border transition-all ${
-                isDEstimatorOpen
-                  ? 'bg-purple-500/25 text-purple-200 border-purple-500/50'
-                  : 'bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border-purple-500/30'
-              }`}
-            >
-              <Atom className="w-3.5 h-3.5" />
-              <span>d-Spacing Calc</span>
-            </button>
-
-            {result && (
-              <button
-                onClick={handleDownloadCSV}
-                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-xl text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all"
-              >
-                <Download className="w-3.5 h-3.5 text-cyan-400" />
-                <span>CSV</span>
-              </button>
             )}
-
-            <button
-              onClick={handleReset}
-              className="px-3 py-2 bg-slate-900 hover:bg-rose-500/10 text-slate-400 hover:text-rose-300 border border-slate-800 hover:border-rose-500/30 rounded-xl text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all"
-              title="Reset to default benchmark material"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
           </div>
-        </div>
 
-        {/* 1-Click Material Benchmark Presets Strip */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400">
-            <span>1-Click Crystallographic Reference Standards:</span>
-            <span className="text-slate-500">Click any standard to load harmonic series & elastic constants</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {MATERIAL_PRESETS.map((m) => {
-              const isSelected = selectedMaterial === m.label;
-              const shortLabel = m.label.split(' (')[0];
-              return (
-                <button
-                  key={m.label}
-                  onClick={() => handleLoadMaterialPreset(m)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono transition-all border flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-sky-500/15 border-sky-500/50 text-sky-300 font-bold shadow-sm'
-                      : 'bg-slate-950/90 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  }`}
-                  title={`${m.label} — ${m.desc}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-sky-400' : 'bg-slate-600'}`} />
-                  <span>{shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          {/* TAB 1: Fourier Separation & Column-Length Microscope */}
+          {activeTab === 'separation' && (
+            <div className="space-y-4">
+              <WAColumnCrossSectionGraphic
+                result={result}
+                selectedL={selectedL}
+                onSelectL={setSelectedL}
+                hklLabel={hklPairLabel}
+              />
 
-        {/* Interactive Bragg / (hkl) d-Spacing Calculator Drawer */}
-        <AnimatePresence>
-          {isDEstimatorOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden"
-            >
-              <div className="p-4 bg-slate-950 rounded-xl border border-purple-500/30 space-y-3 mt-1">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <Atom className="w-4 h-4 text-purple-400" />
-                    <span className="text-xs font-bold font-mono text-purple-300 uppercase tracking-wider">
-                      Harmonic Interplanar d-Spacing Calculator (Bragg 2θ & Cubic hkl)
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                <WAOrderSeparationChart
+                  result={result}
+                  selectedL={selectedL}
+                  onSelectL={setSelectedL}
+                />
+                <WASizeDecayHookChart
+                  result={result}
+                  selectedL={selectedL}
+                  onSelectL={setSelectedL}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: Size Distribution, Wilkens Dislocation Fit & Method Benchmark */}
+          {activeTab === 'distribution' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                <WAColumnDistributionChart
+                  result={result}
+                  selectedL={selectedL}
+                  onSelectL={setSelectedL}
+                />
+                <WAStrainWilkensChart
+                  result={result}
+                  selectedL={selectedL}
+                  onSelectL={setSelectedL}
+                />
+              </div>
+
+              {/* Clean Cross-Method & Dislocation Regime Table */}
+              {m && (
+                <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                      Cross-Method Crystallite Size & Dislocation Diagnostics
+                    </h3>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      Wilkens Arrangement: {m.wilkensArrangementParameterM < 1.0 ? 'Strong Dipole Screening (M < 1)' : m.wilkensArrangementParameterM < 2.2 ? 'Moderately Correlated (1 ≤ M < 2.2)' : 'Weakly Correlated Random Array (M ≥ 2.2)'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => setCalcMode('bragg')}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase ${
-                        calcMode === 'bragg' ? 'bg-purple-600 text-white' : 'bg-slate-900 text-slate-400'
-                      }`}
-                    >
-                      From Bragg Angles (2θ₁, 2θ₂)
-                    </button>
-                    <button
-                      onClick={() => setCalcMode('bragghkl')}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase ${
-                        calcMode === 'bragghkl' ? 'bg-purple-600 text-white' : 'bg-slate-900 text-slate-400'
-                      }`}
-                    >
-                      From Cubic Lattice a & (hkl)
-                    </button>
-                    <button
-                      onClick={() => setIsDEstimatorOpen(false)}
-                      className="px-2 py-1 text-slate-400 hover:text-slate-200 text-xs font-mono"
-                    >
-                      Close
-                    </button>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 font-mono text-xs tabular-nums">
+                    <div>
+                      <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">WA Moments (⟨D⟩_N / ⟨D⟩_A / ⟨D⟩_V)</div>
+                      <div className="mt-0.5 font-semibold text-slate-900 dark:text-white">
+                        {(m.numberWeightedColumnLengthNm ?? 0).toFixed(1)} / {m.areaWeightedColumnLengthNm.toFixed(1)} / {m.volumeWeightedColumnLengthNm.toFixed(1)} nm
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">Williamson–Hall Eq.</div>
+                      <div className="mt-0.5 font-semibold text-slate-900 dark:text-white">
+                        {(m.williamsonHallSizeNm ?? 0).toFixed(1)} nm · {((m.williamsonHallStrain ?? 0) * 100).toFixed(2)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">Scherrer Single-Peak</div>
+                      <div className="mt-0.5 font-semibold text-slate-900 dark:text-white">
+                        {(m.apparentScherrerSizeNm ?? 0).toFixed(1)} nm
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">ρ_Wilkens vs ρ_W-S</div>
+                      <div className="mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                        {m.dislocationDensity10_14.toFixed(2)} vs {(m.williamsonSmallmanDislocation10_14 ?? 0).toFixed(2)} ×10¹⁴
+                      </div>
+                    </div>
                   </div>
                 </div>
-
-                {calcMode === 'bragg' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end font-mono text-xs tabular-nums">
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Wavelength λ (Å)</label>
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={calcLambda}
-                        onChange={(e) => setCalcLambda(parseFloat(e.target.value) || 1.5406)}
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-slate-200"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Order 1 Peak 2θ₁ (°)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={calc2Theta1}
-                        onChange={(e) => setCalc2Theta1(parseFloat(e.target.value) || 38.18)}
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-sky-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Order 2 Peak 2θ₂ (°)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={calc2Theta2}
-                        onChange={(e) => setCalc2Theta2(parseFloat(e.target.value) || 81.72)}
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-purple-300"
-                      />
-                    </div>
-                    <button
-                      onClick={() => {
-                        const rad1 = (Math.max(1, Math.min(179, calc2Theta1)) * Math.PI) / 360;
-                        const rad2 = (Math.max(1, Math.min(179, calc2Theta2)) * Math.PI) / 360;
-                        const sin1 = Math.max(1e-4, Math.sin(rad1));
-                        const sin2 = Math.max(1e-4, Math.sin(rad2));
-                        const newD1 = Number((calcLambda / (2 * sin1)).toFixed(4));
-                        const newD2 = Number((calcLambda / (2 * sin2)).toFixed(4));
-                        setD1(newD1);
-                        setD2(newD2);
-                        setD3(Number((newD1 / 3).toFixed(4)));
-                        setSelectedMaterial('Custom (Bragg 2θ)');
-                      }}
-                      className="px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-bold text-[11px] uppercase tracking-wider transition-all"
-                    >
-                      Apply d₁={(calcLambda / (2 * Math.max(1e-4, Math.sin((Math.max(1, Math.min(179, calc2Theta1)) * Math.PI) / 360)))).toFixed(3)}Å, d₂={(calcLambda / (2 * Math.max(1e-4, Math.sin((Math.max(1, Math.min(179, calc2Theta2)) * Math.PI) / 360)))).toFixed(3)}Å
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end font-mono text-xs tabular-nums">
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Cubic Lattice a (Å)</label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        value={calcLatticeA}
-                        onChange={(e) => setCalcLatticeA(parseFloat(e.target.value) || 4.078)}
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-slate-200"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Order 1 (h k l)</label>
-                      <input
-                        type="text"
-                        value={calcHKL1}
-                        onChange={(e) => setCalcHKL1(e.target.value)}
-                        placeholder="1 1 1"
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-sky-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Order 2 (2h 2k 2l)</label>
-                      <input
-                        type="text"
-                        value={calcHKL2}
-                        onChange={(e) => setCalcHKL2(e.target.value)}
-                        placeholder="2 2 2"
-                        className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-purple-300"
-                      />
-                    </div>
-                    <button
-                      onClick={() => {
-                        const parseHkl = (str: string) => {
-                          const parts = str.trim().split(/[\s,]+/).map(Number);
-                          if (parts.length === 3 && parts.every(n => !isNaN(n))) return parts;
-                          return [1, 1, 1];
-                        };
-                        const [h1, k1, l1] = parseHkl(calcHKL1);
-                        const [h2, k2, l2] = parseHkl(calcHKL2);
-                        const sq1 = Math.sqrt(h1 * h1 + k1 * k1 + l1 * l1) || 1;
-                        const sq2 = Math.sqrt(h2 * h2 + k2 * k2 + l2 * l2) || 2;
-                        const newD1 = Number((calcLatticeA / sq1).toFixed(4));
-                        const newD2 = Number((calcLatticeA / sq2).toFixed(4));
-                        setD1(newD1);
-                        setD2(newD2);
-                        setD3(Number((newD1 / 3).toFixed(4)));
-                        setSelectedMaterial(`Custom (a=${calcLatticeA}Å)`);
-                      }}
-                      className="px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-bold text-[11px] uppercase tracking-wider transition-all"
-                    >
-                      Apply Cubic Harmonic dₙ
-                    </button>
-                  </div>
-                )}
-              </div>
-            </motion.div>
+              )}
+            </div>
           )}
-        </AnimatePresence>
 
-        {/* Live 6-Card Microstructure Telemetry Strip */}
-        {result && result.metrics && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1 font-mono tabular-nums">
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">⟨D⟩_A Area Size</span>
-              <div className="text-base font-bold text-rose-400 mt-0.5">
-                {result.metrics.areaWeightedColumnLengthNm.toFixed(1)}
-                {result.metrics.areaWeightedErrorNm !== undefined && (
-                  <span className="text-[11px] font-normal text-rose-300/80 ml-1">±{result.metrics.areaWeightedErrorNm.toFixed(1)}</span>
-                )}{' '}
-                <span className="text-[10px] text-slate-500">nm</span>
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                Slope: {result.metrics.initialSlope.toFixed(3)} nm⁻¹
-              </span>
+          {/* TAB 3: Upgraded Visual Harmonics Matrix & Bragg <-> Fourier Optical Bridge */}
+          {activeTab === 'optics' && (
+            <div className="space-y-4">
+              <WAHarmonicsTableGraphic
+                parsedPoints={parsedPoints}
+                result={result}
+                selectedL={selectedL}
+                onSelectL={setSelectedL}
+                onToggleExclude={toggleExcludeL}
+                onRestoreAllExcluded={() => setExcludedLs([])}
+                onUpdatePoint={handleUpdateHarmonicPoint}
+                onAddPoint={handleAddHarmonicPoint}
+                onDeletePoint={handleDeleteHarmonicPoint}
+                useOrder3={useOrder3}
+                useOrder4={useOrder4}
+              />
+
+              <WABraggFourierBridgeChart
+                result={result}
+                selectedL={selectedL}
+                onSelectL={setSelectedL}
+              />
             </div>
+          )}
 
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">⟨D⟩_V Volume Size</span>
-              <div className="text-base font-bold text-sky-400 mt-0.5">
-                {result.metrics.volumeWeightedColumnLengthNm.toFixed(1)} <span className="text-[10px] text-slate-500">nm</span>
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                Mode: {result.metrics.crystalliteSizeDistributionModeNm.toFixed(1)} nm
-              </span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">Reciprocal 1/d₁</span>
-              <div className="text-base font-bold text-emerald-400 mt-0.5">
-                {(d1 > 0 ? 1 / d1 : 0).toFixed(4)} <span className="text-[10px] text-slate-500">Å⁻¹</span>
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                s₁² = {(d1 > 0 ? 1 / (d1 * d1) : 0).toFixed(3)} · PDI {(result.metrics.polydispersityIndex || 1).toFixed(2)}
-              </span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">RMS Strain @ 5nm</span>
-              <div className="text-base font-bold text-cyan-400 mt-0.5">
-                {((result.metrics.rmsStrainAt5nm || 0) * 100).toFixed(3)} <span className="text-[10px] text-slate-500">%</span>
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                {(result.metrics.rmsStrainAt5nm || 0).toExponential(2)}
-              </span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">Dislocation ρ</span>
-              <div className="text-base font-bold text-amber-400 mt-0.5">
-                {result.metrics.dislocationDensity10_14.toFixed(2)} <span className="text-[10px] text-slate-500">×10¹⁴</span>
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                {result.metrics.taylorFlowStressMPa ? `Δσ_T ≈ ${result.metrics.taylorFlowStressMPa.toFixed(0)} MPa` : `lines/m² (C̄=${contrastFactorC.toFixed(2)})`}
-              </span>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90">
-              <span className="text-[9px] text-slate-400 uppercase block">Wilkens M / L_d</span>
-              <div className="text-base font-bold text-purple-400 mt-0.5">
-                {result.metrics.wilkensArrangementParameterM.toFixed(2)}
-              </div>
-              <span className="text-[9px] text-slate-500 block mt-0.5">
-                R_e={result.metrics.wilkensCutoffRadiusNm.toFixed(0)}nm · L_d={result.metrics.meanDislocationSpacingNm ? `${result.metrics.meanDislocationSpacingNm.toFixed(0)}nm` : '—'}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-500 items-start">
-      
-      {/* Input Configuration Column */}
-      <div className="lg:col-span-4 space-y-5">
-        <WADeconvolutionConsole
-          presets={consolePresets}
-          activePresetId={activePresetId}
-          onLoadPreset={(preset) => {
-            const match = MATERIAL_PRESETS.find((m) => m.id === preset.id);
-            if (match) {
-              handleLoadMaterialPreset(match);
-            } else {
-              setActivePresetId(preset.id);
-              setSelectedMaterial(preset.name);
-              setD1(preset.d1);
-              setD2(preset.d2);
-              setD3(preset.d3);
-              setShowOrder3(Boolean(preset.d3));
-              setD4(preset.d4);
-              setShowOrder4(Boolean(preset.d4));
-              setBurgersVector(preset.burgersNm);
-              setYoungsModulus(preset.youngsGPa);
-              setContrastFactorC(preset.contrastC);
-              setMaterialDensityGcm3(preset.densityGcm3);
-              setInputData(preset.data);
-            }
-          }}
-          inputMode={inputWorkflowMode}
-          setInputMode={handleSwitchInputMode}
-          d1={d1}
-          setD1={(v) => {
-            setD1(v);
-            setSelectedMaterial('Custom');
-            setActivePresetId('custom');
-          }}
-          d2={d2}
-          setD2={(v) => {
-            setD2(v);
-            setSelectedMaterial('Custom');
-            setActivePresetId('custom');
-          }}
-          d3={d3}
-          setD3={(v) => {
-            setD3(v);
-            setSelectedMaterial('Custom');
-            setActivePresetId('custom');
-          }}
-          d4={d4}
-          setD4={(v) => {
-            setD4(v);
-            setSelectedMaterial('Custom');
-            setActivePresetId('custom');
-          }}
-          enableOrder3={showOrder3}
-          setEnableOrder3={setShowOrder3}
-          enableOrder4={showOrder4}
-          setEnableOrder4={setShowOrder4}
-          directWavelength={calcLambda}
-          setDirectWavelength={setCalcLambda}
-          directFwhmInst={directInstFwhm}
-          setDirectFwhmInst={setDirectInstFwhm}
-          directPeak1TwoTheta={directPeak1Pos}
-          setDirectPeak1TwoTheta={setDirectPeak1Pos}
-          directPeak1Fwhm={directPeak1Fwhm}
-          setDirectPeak1Fwhm={setDirectPeak1Fwhm}
-          directPeak1Eta={directPeak1Eta}
-          setDirectPeak1Eta={setDirectPeak1Eta}
-          directPeak2TwoTheta={directPeak2Pos}
-          setDirectPeak2TwoTheta={setDirectPeak2Pos}
-          directPeak2Fwhm={directPeak2Fwhm}
-          setDirectPeak2Fwhm={setDirectPeak2Fwhm}
-          directPeak2Eta={directPeak2Eta}
-          setDirectPeak2Eta={setDirectPeak2Eta}
-          directUsePeak3={directUsePeak3}
-          setDirectUsePeak3={setDirectUsePeak3}
-          directPeak3TwoTheta={directPeak3Pos}
-          setDirectPeak3TwoTheta={setDirectPeak3Pos}
-          directPeak3Fwhm={directPeak3Fwhm}
-          setDirectPeak3Fwhm={setDirectPeak3Fwhm}
-          directPeak3Eta={directPeak3Eta}
-          setDirectPeak3Eta={setDirectPeak3Eta}
-          directHookSim={directHookStrength}
-          setDirectHookSim={setDirectHookStrength}
-          onSynthesizeFromPeaks={synthesizeFromDirectPeaks}
-          onOpenPeakConverterModal={() => setIsConverterOpen(true)}
-          dataInput={inputData}
-          setDataInput={(v) => {
-            setInputData(v);
-            setSelectedMaterial('Custom');
-            setActivePresetId('custom');
-          }}
-          parsedPoints={parsedInputPoints}
-          onApplyDFTResult={(res) => {
-            setInputData(res.dataString);
-            setD1(res.d1);
-            setD2(res.d2);
-            setShowOrder3(false);
-            setShowOrder4(false);
-            setSelectedMaterial('Stokes DFT Scan');
-            setActivePresetId('custom');
-            if (res.hasInstStandard) {
-              setInstrumentalCorrection('None');
-            }
-            setBackgroundModel('None');
-          }}
-          shapeFactor={shapeFactor}
-          setShapeFactor={setShapeFactor}
-          strainModel={strainModel}
-          setStrainModel={setStrainModel}
-          instrumentalCorrection={instrumentalCorrection}
-          setInstrumentalCorrection={setInstrumentalCorrection}
-          backgroundModel={backgroundModel}
-          setBackgroundModel={setBackgroundModel}
-          instrumentalFactor={instrumentalFactor}
-          setInstrumentalFactor={setInstrumentalFactor}
-          backgroundOffset={backgroundOffset}
-          setBackgroundOffset={setBackgroundOffset}
-          cutoffRadiusValue={cutoffRadiusValue}
-          setCutoffRadiusValue={setCutoffRadiusValue}
-          hookEffectCorrection={hookCorrectionMode}
-          setHookEffectCorrection={setHookCorrectionMode}
-          hookMinL={hookMinL}
-          setHookMinL={setHookMinL}
-          hookMaxL={hookMaxL}
-          setHookMaxL={setHookMaxL}
-          burgersVectorNm={burgersVector}
-          setBurgersVectorNm={setBurgersVector}
-          youngsModulusGPa={youngsModulus}
-          setYoungsModulusGPa={setYoungsModulus}
-          contrastFactorC={contrastFactorC}
-          setContrastFactorC={setContrastFactorC}
-          materialDensityGcm3={materialDensityGcm3}
-          setMaterialDensityGcm3={setMaterialDensityGcm3}
-          reciprocalOrders={result?.metrics?.reciprocalOrders}
-          harmonicRatioD1D2={result?.metrics?.harmonicRatioD1D2}
-          harmonicCheckPassed={result?.metrics?.harmonicCheckPassed}
-          diagnosticWarnings={result?.metrics?.diagnosticWarnings}
-          onTriggerCalculation={handleCalculate}
-          calculationFlash={calculationFlash}
-        />
-
-        {/* Scientific 1/d Warren–Averbach & Wilkens Formalism Card */}
-        <div className="bg-[#0B0F17] p-5 rounded-2xl border border-slate-800 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-rose-400" />
-              <h3 className="text-xs font-bold text-slate-200 font-mono uppercase tracking-wider">
-                1/d Reciprocal Formalism
-              </h3>
-            </div>
-            <span className="text-[10px] font-mono text-slate-500">s = 1/d = 2sinθ/λ</span>
-          </div>
-          <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1.5 font-mono text-[11px] tabular-nums">
-            <div className="text-emerald-400 text-center">
-              ln A(L, s) = ln A<sub>S</sub>(L) − 2π² L² ⟨ε²⟩<sub>L</sub> s²
-            </div>
-            <div className="text-cyan-400 text-center text-[10px]">
-              ⟨ε²⟩<sub>L</sub> = (ρ C̄ b² / 4π) · f(L / R<sub>e</sub>*)
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400 font-sans leading-relaxed">
-            Regressing <span className="font-mono text-slate-200">ln A(L, s)</span> against <span className="font-mono text-sky-300">s² = 1/d²</span> across harmonic reflections (<span className="font-mono text-slate-200">s₂/s₁ = 2</span>) cleanly decouples column-length size <span className="font-mono text-rose-400">A<sub>S</sub>(L)</span> from Krivoglaz–Wilkens dislocation strain <span className="font-mono text-cyan-400">⟨ε<sub>L</sub>²⟩<sup>1/2</sup></span>.
-          </p>
-        </div>
-      </div>
-
-      {/* Results & Visual Analysis Column */}
-      <div id="wa-results-section" className="lg:col-span-8 space-y-6">
-        
-        {/* Verification Control */}
-        {result && (
-          <ScientificMathControl
-            title="Warren-Averbach Microstrain Harmonic Verification (Unit-Consistent L in Å)"
-            formula="\langle \varepsilon_L^2 \rangle^{1/2} = \sqrt{\frac{\ln(A_1 / A_2)}{2 \pi^2 (10 \cdot L_{\text{nm}})^2 (1/d_2^2 - 1/d_1^2)}}"
-            description="Deconvolve domain particle size from lattice microstrains across reflection orders with L converted from nm to Å to match d-spacings in Å."
-            variables={[
-              { symbol: 'A_1', name: 'Order 1 Harmonic', value: parsedPointsForMath.A1, unit: '' },
-              { symbol: 'A_2', name: 'Order 2 Harmonic', value: parsedPointsForMath.A2, unit: '' },
-              { symbol: 'L', name: 'Fourier Length', value: parsedPointsForMath.L_nm, unit: 'nm (=10 Å)' },
-              { symbol: 'd_1', name: 'd-spacing (Order 1)', value: d1, unit: 'Å' },
-              { symbol: 'd_2', name: 'd-spacing (Order 2)', value: d2, unit: 'Å' }
-            ]}
-            result={
-              (() => {
-                const s1 = 1 / d1;
-                const s2 = 1 / d2;
-                const L_Angstrom = parsedPointsForMath.L_nm * 10.0;
-                const num = Math.log(parsedPointsForMath.A1 / parsedPointsForMath.A2);
-                const den = 2 * Math.PI * Math.PI * (L_Angstrom * L_Angstrom) * (s2 * s2 - s1 * s1);
-                return den !== 0 && num / den > 0 ? Math.sqrt(num / den) : 0;
-              })()
-            }
-            resultUnit=""
-            resultName="Calculated RMS Microstrain ⟨ε_L²⟩¹/²"
-          />
-        )}
-
-        {/* Analysis Navigation Tabs */}
-        <div className="bg-[#0B0F17] p-2 rounded-2xl border border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {[
-            { id: 'size_pv', code: '01', label: 'Size & Column P(L)', icon: TrendingDown },
-            { id: 'strain_wilkens', code: '02', label: 'Microstrain & Wilkens', icon: Activity },
-            { id: 'order_plots', code: '03', label: 'Order Plots ln A vs s²', icon: BarChart3 },
-            { id: 'harmonics_editor', code: '04', label: 'Harmonics & Stokes', icon: Binary },
-            { id: 'defect_topography', code: '05', label: 'Defect Topography', icon: Layers },
-            { id: 'metrics_report', code: '06', label: 'Quantitative Report', icon: FileText },
-            { id: 'ai_advisor', code: '07', label: 'AI Diagnostician', icon: BrainCircuit },
-            { id: 'python_export', code: '08', label: 'Python / SciPy Code', icon: Code }
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeAnalysisTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveAnalysisTab(tab.id as any)}
-                className={`px-3 py-2 rounded-xl text-[11px] font-mono font-bold tracking-wide transition-all flex items-center gap-2 border text-left ${
-                  isActive
-                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-sm'
-                    : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                }`}
-              >
-                <span className={`px-1.5 py-0.5 rounded text-[9px] tabular-nums ${isActive ? 'bg-rose-500 text-white' : 'bg-slate-900 text-slate-500'}`}>
-                  {tab.code}
-                </span>
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-rose-400' : 'text-slate-500'}`} />
-                <span className="truncate">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Tab 0: Fourier Harmonic Coefficients & Stokes Deconvolution Manager */}
-        {activeAnalysisTab === 'harmonics_editor' && (
-          <div className="space-y-6">
-            {/* Interactive Harmonics Grid & Text Manager */}
-            <WarrenAverbachHarmonicsManager
-              inputData={inputData}
-              onChangeInputData={(newData) => {
-                setInputData(newData);
-                setSelectedMaterial('Custom');
-              }}
-              d1={d1}
-              d2={d2}
-              d3={showOrder3 ? d3 : undefined}
-              d4={showOrder4 ? d4 : undefined}
-              result={result}
-              onOpenPeakConverter={() => setIsConverterOpen(true)}
-            />
-
-            {/* Fourier Harmonic Decay Curves & Stokes Breakdown */}
-            {result?.harmonicsTable && result.harmonicsTable.length > 0 && (
-              <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden space-y-5">
-                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                      <Binary className="w-5 h-5 text-indigo-400" />
-                      Multi-Order Fourier Harmonic Decay Curves Aₙ(L) & Pure Size A_S(L)
-                    </h3>
-                    <p className="text-[10px] text-slate-500 font-mono uppercase tracking-widest mt-1">
-                      Separation of Pure Size Fourier Decay A_S(L) and Strain Distortions A_D(L, sₙ)
-                    </p>
-                  </div>
+          {/* TAB 4: Exact Mathematical Basis & Reproducible Python */}
+          {activeTab === 'theory' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Warren–Averbach & Krivoglaz–Wilkens Mathematical Formulation
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Exact reciprocal-space Fourier factorization separating finite crystallite size from heterogeneous lattice microstrain and dislocation fields.
+                  </p>
                 </div>
 
-                {/* Harmonics Multi-Order Chart */}
-                <div className="h-[380px] w-full relative z-10">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={result.harmonicsTable} margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
-                      <XAxis 
-                        dataKey="L_nm" 
-                        label={{ value: 'Column Length L [nm]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <YAxis 
-                        domain={[0, 1.05]}
-                        label={{ value: 'Fourier Cosine Harmonic Coeff A(L)', angle: -90, position: 'insideLeft', fill: '#818cf8', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '12px' }}
-                        itemStyle={{ fontSize: '11px', fontWeight: 'bold' }}
-                        labelStyle={{ color: '#94a3b8', fontSize: '10px', marginBottom: '6px', fontFamily: 'monospace' }}
-                      />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-
-                      <Line
-                        type="monotone"
-                        dataKey="A_size"
-                        stroke="#f43f5e"
-                        strokeWidth={3}
-                        dot={{ r: 4, fill: '#f43f5e' }}
-                        name="Pure Size A_S(L)"
-                      />
-
-                      {result.harmonicsTable[0]?.A_size_tangent !== undefined && (
-                        <Line
-                          type="monotone"
-                          dataKey="A_size_tangent"
-                          stroke="#fb7185"
-                          strokeWidth={2}
-                          strokeDasharray="4 4"
-                          dot={false}
-                          name="Hook Tangent Extrapolation"
-                        />
-                      )}
-
-                      <Line
-                        type="monotone"
-                        dataKey="A1_sample"
-                        stroke="#38bdf8"
-                        strokeWidth={2}
-                        dot={{ r: 3, fill: '#38bdf8' }}
-                        name={`Order 1 (d=${d1.toFixed(3)}Å)`}
-                      />
-
-                      <Line
-                        type="monotone"
-                        dataKey="A2_sample"
-                        stroke="#a855f7"
-                        strokeWidth={2}
-                        dot={{ r: 3, fill: '#a855f7' }}
-                        name={`Order 2 (d=${d2.toFixed(3)}Å)`}
-                      />
-
-                      {showOrder3 && d3 && (
-                        <Line
-                          type="monotone"
-                          dataKey="A3_sample"
-                          stroke="#10b981"
-                          strokeWidth={2}
-                          dot={{ r: 3, fill: '#10b981' }}
-                          name={`Order 3 (d=${d3.toFixed(3)}Å)`}
-                        />
-                      )}
-
-                      {showOrder4 && d4 && (
-                        <Line
-                          type="monotone"
-                          dataKey="A4_sample"
-                          stroke="#f59e0b"
-                          strokeWidth={2}
-                          dot={{ r: 3, fill: '#f59e0b' }}
-                          name={`Order 4 (d=${d4.toFixed(3)}Å)`}
-                        />
-                      )}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-
-                {/* Microstrain Distortions Fourier Factors A_D(L, s) */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
-                  <div className="bg-slate-950/90 p-4 rounded-xl border border-slate-800 space-y-2">
-                    <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 font-mono uppercase">
-                      <Layers className="w-3.5 h-3.5 text-cyan-400" />
-                      Distortion Factor Decomposition A_D(L, sₙ)
-                    </h4>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Lattice microstrain causes Fourier coefficients to decay faster at higher diffraction orders (s = 1/d):
-                    </p>
-                    <div className="p-2.5 bg-slate-900 rounded-lg font-mono text-[11px] text-cyan-300 text-center border border-slate-800">
-                      Aₙ(L) = A_S(L) × A_D(L, sₙ) = A_S(L) × exp(-2π² L² ⟨ε_L²⟩ sₙ²)
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      1. Harmonic Order Factorization
                     </div>
+                    <div className="p-3 rounded bg-slate-50 dark:bg-[#070B14] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                      <MathFormula
+                        tex={String.raw`\ln A(L, s) = \ln A_S(L) - 2\pi^2 L^2 \langle \varepsilon_L^2 \rangle s^2,\quad s = \frac{1}{d_{hkl}}`}
+                        display
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Regressing <span className="font-mono">ln A</span> vs <span className="font-mono">s²</span> with weights <span className="font-mono">w_k = A_k²</span> isolates size intercept <span className="font-mono">A_S(L)</span> at <span className="font-mono">s² = 0</span> and microstrain variance from the slope.
+                    </p>
                   </div>
 
-                  <div className="bg-slate-950/90 p-4 rounded-xl border border-slate-800 space-y-2">
-                    <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 font-mono uppercase">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      Hook Effect Elimination
-                    </h4>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Instrumental truncation or baseline curvature can cause an initial downward concave deviation at L → 0. The linear tangent extrapolated to L=0 recovers the true area-weighted column length ⟨D⟩_A = -1 / (dA_S/dL)_(L→0).
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      2. Bertaut Column-Length Moments
+                    </div>
+                    <div className="p-3 rounded bg-slate-50 dark:bg-[#070B14] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                      <MathFormula
+                        tex={String.raw`\langle D \rangle_A = -\left(\left.\frac{dA_S}{dL}\right|_{L\to 0^+}\right)^{-1},\quad \langle D \rangle_V = 2\int_0^\infty A_S(L)\,dL`}
+                        display
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      The second derivative <span className="font-mono">P_V(L) = L·d²A_S/dL²</span> recovers the full volume-weighted column-length density; Hook truncation is corrected by linear tangent extrapolation.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      3. Exact Nonlinear Krivoglaz–Wilkens Fit
+                    </div>
+                    <div className="p-3 rounded bg-slate-50 dark:bg-[#070B14] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                      <MathFormula
+                        tex={String.raw`\langle \varepsilon_L^2 \rangle = \frac{\rho\,\bar{C}_{hkl}\,b^2}{4\pi}\,f^*\!\left(\frac{L}{R_e^*}\right),\quad M = R_e^*\sqrt{\rho}`}
+                        display
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Jointly minimizes residual sum of squares over outer cutoff radius <span className="font-mono">R_e*</span> and exact analytical dislocation density <span className="font-mono">ρ(R_e*)</span> using C¹-continuous Wilkens <span className="font-mono">f*(η)</span>.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      4. Ungár Anisotropic Contrast & Stokes Division
+                    </div>
+                    <div className="p-3 rounded bg-slate-50 dark:bg-[#070B14] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                      <MathFormula
+                        tex={String.raw`\bar{C}_{hkl} = \bar{C}_{h00}\left(1 - q H^2\right),\quad F_{\text{spec}}(L) = \frac{F_{\text{obs}}(L)}{F_{\text{inst}}(L)}`}
+                        display
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Raw diffraction scans are transformed via exact piecewise-linear Filon oscillatory quadrature and complex Stokes division against an instrumental standard.
                     </p>
                   </div>
                 </div>
               </div>
-            )}
-          </div>
-        )}
 
-        {/* Tab 1: Size Fourier Decay A_S(L) & Column Distributions (P_V, P_N, Log-Normal) */}
-        {activeAnalysisTab === 'size_pv' && (
-          <div className="space-y-5">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden space-y-5">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <TrendingDown className="w-5 h-5 text-rose-400" />
-                    Size Deconvolution & Column Length Distributions P(L)
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono tabular-nums uppercase tracking-widest mt-1">
-                    Area-weighted ⟨D⟩_A = {result?.metrics?.areaWeightedColumnLengthNm.toFixed(1)} nm · Volume-weighted ⟨D⟩_V = {result?.metrics?.volumeWeightedColumnLengthNm.toFixed(1)} nm · PDI = {result?.metrics?.polydispersityIndex ? result.metrics.polydispersityIndex.toFixed(2) : '—'}
-                  </p>
-                </div>
-
-                {/* Display Toggles */}
-                <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-[10px] font-mono">
+              {/* Synchronized Python Export Box */}
+              <div className="bg-[#070B14] border border-slate-800 rounded-lg overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between bg-[#0A101D]">
+                  <span className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+                    <Code2 className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Reproducible NumPy / SciPy Script</span>
+                  </span>
                   <button
-                    onClick={() => setShowTangentLine(!showTangentLine)}
-                    className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 ${
-                      showTangentLine ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'text-slate-500 hover:text-slate-300'
-                    }`}
+                    type="button"
+                    onClick={handleCopyPython}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <span className="w-2 h-2 rounded-full bg-rose-400"></span>
-                    ⟨D⟩_A Tangent
-                  </button>
-
-                  <button
-                    onClick={() => setShowHookComparison(!showHookComparison)}
-                    className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 ${
-                      showHookComparison ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                    Pre-Hook Raw A_S
-                  </button>
-
-                  <button
-                    onClick={() => setShowNumberWeighted(!showNumberWeighted)}
-                    className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 ${
-                      showNumberWeighted ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-                    P_N(L) Number Dist.
-                  </button>
-
-                  <button
-                    onClick={() => setShowLogNormalFit(!showLogNormalFit)}
-                    className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 ${
-                      showLogNormalFit ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                    Log-Normal Fit
+                    {copiedPython ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedPython ? 'Copied' : 'Copy Code'}</span>
                   </button>
                 </div>
-              </div>
-
-              {/* Metrics Highlights Row */}
-              {result?.metrics && (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 p-3 bg-slate-950/90 rounded-xl border border-slate-800 font-mono tabular-nums text-[11px] relative z-10">
-                  <div>
-                    <span className="text-slate-500 block text-[9px] uppercase">Area-Weighted ⟨D⟩_A:</span>
-                    <span className="text-rose-400 font-bold">{result.metrics.areaWeightedColumnLengthNm.toFixed(2)} nm</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[9px] uppercase">Volume-Weighted ⟨D⟩_V:</span>
-                    <span className="text-sky-400 font-bold">{result.metrics.volumeWeightedColumnLengthNm.toFixed(2)} nm</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[9px] uppercase">Number-Weighted ⟨D⟩_N:</span>
-                    <span className="text-amber-400 font-bold">{result.metrics.numberWeightedColumnLengthNm ? `${result.metrics.numberWeightedColumnLengthNm.toFixed(2)} nm` : '—'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[9px] uppercase">Log-Normal Median D₀:</span>
-                    <span className="text-purple-400 font-bold">{result.metrics.logNormalMedianNm ? `${result.metrics.logNormalMedianNm.toFixed(2)} nm` : '—'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[9px] uppercase">Polydispersity (⟨D⟩_V/⟨D⟩_A):</span>
-                    <span className="text-emerald-400 font-bold">{result.metrics.polydispersityIndex ? result.metrics.polydispersityIndex.toFixed(2) : '—'}</span>
-                  </div>
-                </div>
-              )}
-
-              {!result ? (
-                <div className="py-20 flex flex-col items-center justify-center text-slate-500 text-sm gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin" />
-                  <span className="font-mono text-xs">Computing Fourier profile...</span>
-                </div>
-              ) : (
-                <>
-                  <div className="h-[400px] w-full relative z-10">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={result.sizeDistribution} margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
-                        <defs>
-                          <linearGradient id="sizeGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.4} />
-                            <stop offset="95%" stopColor="#f43f5e" stopOpacity={0} />
-                          </linearGradient>
-                          <linearGradient id="pvGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.4} />
-                            <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
-                        <XAxis 
-                          dataKey="L_nm" 
-                          type="number"
-                          domain={[0, 'dataMax']}
-                          label={{ value: 'Column Length L [nm]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        />
-                        <YAxis 
-                          yAxisId="left"
-                          domain={[0, 1.05]}
-                          label={{ value: 'Fourier Size Coeff A_S(L)', angle: -90, position: 'insideLeft', fill: '#f43f5e', fontSize: 10, fontFamily: 'monospace' }}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        />
-                        <YAxis 
-                          yAxisId="right"
-                          orientation="right"
-                          domain={[0, 1.05]}
-                          label={{ value: 'Normalized Distributions P(L)', angle: 90, position: 'insideRight', fill: '#38bdf8', fontSize: 10, fontFamily: 'monospace' }}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        />
-                        <Tooltip
-                          contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '12px' }}
-                          itemStyle={{ fontSize: '11px', fontWeight: 'bold' }}
-                          labelStyle={{ color: '#94a3b8', fontSize: '10px', marginBottom: '6px', fontFamily: 'monospace' }}
-                        />
-                        <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                        
-                        {result.metrics?.areaWeightedColumnLengthNm && (
-                          <ReferenceLine
-                            yAxisId="left"
-                            x={Number(result.metrics.areaWeightedColumnLengthNm.toFixed(2))}
-                            stroke="#fb7185"
-                            strokeDasharray="3 3"
-                            label={{
-                              value: `⟨D⟩_A = ${result.metrics.areaWeightedColumnLengthNm.toFixed(1)}nm`,
-                              fill: '#fb7185',
-                              fontSize: 10,
-                              position: 'top'
-                            }}
-                          />
-                        )}
-
-                        <Area
-                          yAxisId="left"
-                          type="monotone"
-                          dataKey="A_size"
-                          stroke="#f43f5e"
-                          strokeWidth={3}
-                          fill="url(#sizeGrad)"
-                          name="A_S(L) (Hook-Corrected Size)"
-                          activeDot={{ r: 6, fill: '#fff', stroke: '#f43f5e', strokeWidth: 2 }}
-                        />
-
-                        {showTangentLine && (
-                          <Line
-                            yAxisId="left"
-                            type="linear"
-                            dataKey="A_size_tangent"
-                            stroke="#fda4af"
-                            strokeWidth={2}
-                            strokeDasharray="6 4"
-                            dot={false}
-                            name="Initial Tangent → ⟨D⟩_A"
-                          />
-                        )}
-
-                        {showHookComparison && (
-                          <Line
-                            yAxisId="left"
-                            type="monotone"
-                            dataKey="A_size_raw"
-                            stroke="#10b981"
-                            strokeWidth={2}
-                            strokeDasharray="3 3"
-                            dot={{ r: 3, fill: '#10b981' }}
-                            name="Raw Pre-Hook A_S(L)"
-                          />
-                        )}
-
-                        <Area
-                          yAxisId="right"
-                          type="monotone"
-                          dataKey="Pv_L"
-                          stroke="#38bdf8"
-                          strokeWidth={2.5}
-                          fill="url(#pvGrad)"
-                          name="P_V(L) Volume Distribution"
-                          activeDot={{ r: 5, fill: '#fff', stroke: '#38bdf8', strokeWidth: 2 }}
-                        />
-
-                        {showNumberWeighted && (
-                          <Line
-                            yAxisId="right"
-                            type="monotone"
-                            dataKey="Pn_L"
-                            stroke="#f59e0b"
-                            strokeWidth={2}
-                            strokeDasharray="4 4"
-                            dot={false}
-                            name="P_N(L) Number-Weighted"
-                          />
-                        )}
-
-                        {showLogNormalFit && (
-                          <Line
-                            yAxisId="right"
-                            type="monotone"
-                            dataKey="logNormal_fit"
-                            stroke="#c084fc"
-                            strokeWidth={2.5}
-                            dot={false}
-                            name="Analytical Log-Normal Fit"
-                          />
-                        )}
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  {/* Interactive 1D Coherent Crystallite Column Schematic SVG */}
-                  {result.metrics && (
-                    <div className="p-4 bg-slate-950/90 rounded-xl border border-slate-800 space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                          <Ruler className="w-3.5 h-3.5 text-rose-400" />
-                          Physical Coherent Column Model Along Diffraction Vector s ⊥ (hkl)
-                        </span>
-                        <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                          P_V(L) ∝ L · (d²A_S / dL²) · Mode D_mode = {result.metrics.crystalliteSizeDistributionModeNm.toFixed(1)} nm
-                        </span>
-                      </div>
-
-                      <svg viewBox="0 0 680 110" className="w-full h-28 rounded-lg bg-[#070B12] border border-slate-800/90">
-                        {/* Crystallite Grain Boundary Outline */}
-                        <ellipse cx="165" cy="55" rx="135" ry="42" fill="rgba(244, 63, 94, 0.06)" stroke="#334155" strokeDasharray="4 3" strokeWidth="1.5" />
-                        {/* Coherent Unit Cell Columns of varying length L */}
-                        {[
-                          { y: 25, len: 120, label: 'L₁ (Edge Chord)' },
-                          { y: 40, len: 210, label: `⟨D⟩_A = ${result.metrics.areaWeightedColumnLengthNm.toFixed(1)} nm`, color: '#fb7185' },
-                          { y: 55, len: 256, label: `⟨D⟩_V = ${result.metrics.volumeWeightedColumnLengthNm.toFixed(1)} nm`, color: '#38bdf8' },
-                          { y: 70, len: 195, label: 'Lᵢ Column' },
-                          { y: 85, len: 105, label: 'Lₙ' }
-                        ].map((col, idx) => {
-                          const xStart = 165 - col.len / 2;
-                          return (
-                            <g key={idx}>
-                              <rect
-                                x={xStart}
-                                y={col.y - 5}
-                                width={col.len}
-                                height={9}
-                                rx={2}
-                                fill={col.color ? `${col.color}22` : 'rgba(148, 163, 184, 0.12)'}
-                                stroke={col.color || '#475569'}
-                                strokeWidth={col.color ? '1.5' : '1'}
-                              />
-                              {/* Lattice planes ticks inside column */}
-                              {Array.from({ length: Math.floor(col.len / 14) }).map((_, tIdx) => (
-                                <line
-                                  key={tIdx}
-                                  x1={xStart + (tIdx + 1) * 14}
-                                  y1={col.y - 4}
-                                  x2={xStart + (tIdx + 1) * 14}
-                                  y2={col.y + 3}
-                                  stroke={col.color || '#64748b'}
-                                  strokeOpacity="0.45"
-                                  strokeWidth="1"
-                                />
-                              ))}
-                            </g>
-                          );
-                        })}
-
-                        {/* Explanatory Callouts on Right Side of Schematic */}
-                        <line x1="330" y1="14" x2="330" y2="96" stroke="#1e293b" strokeWidth="1" />
-
-                        <g transform="translate(348, 22)" fontFamily="monospace">
-                          <rect x="0" y="0" width="10" height="10" rx="2" fill="rgba(251, 113, 133, 0.25)" stroke="#fb7185" />
-                          <text x="16" y="9" fill="#f8fafc" fontSize="10" fontWeight="bold">
-                            Area-Weighted Mean ⟨D⟩_A = {result.metrics.areaWeightedColumnLengthNm.toFixed(1)} nm
-                          </text>
-                          <text x="16" y="21" fill="#94a3b8" fontSize="9">
-                            Extracted from initial tangent intercept: -1 / (dA_S/dL) at L → 0
-                          </text>
-
-                          <rect x="0" y="34" width="10" height="10" rx="2" fill="rgba(56, 189, 248, 0.25)" stroke="#38bdf8" />
-                          <text x="16" y="43" fill="#f8fafc" fontSize="10" fontWeight="bold">
-                            Volume-Weighted Mean ⟨D⟩_V = {result.metrics.volumeWeightedColumnLengthNm.toFixed(1)} nm
-                          </text>
-                          <text x="16" y="55" fill="#94a3b8" fontSize="9">
-                            Integral of A_S(L): weights longer central crystallite chords (PDI = {(result.metrics.polydispersityIndex || (result.metrics.volumeWeightedColumnLengthNm / Math.max(0.1, result.metrics.areaWeightedColumnLengthNm))).toFixed(2)})
-                          </text>
-
-                          <text x="0" y="75" fill="#10b981" fontSize="9">
-                            • 1/d₁ = {(1 / d1).toFixed(4)} Å⁻¹, 1/d₂ = {(1 / d2).toFixed(4)} Å⁻¹ | Hook Window: [{(result.metrics.hookFitWindowMinNm ?? hookMinL ?? 1).toFixed(1)}, {(result.metrics.hookFitWindowMaxNm ?? hookMaxL ?? 5).toFixed(1)}] nm
-                          </text>
-                        </g>
-                      </svg>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 2: RMS Microstrain & Wilkens Dislocation Model */}
-        {activeAnalysisTab === 'strain_wilkens' && (
-          <div className="space-y-6">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-5 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <Activity className="w-5 h-5 text-cyan-400" />
-                    Microstrain Field & Wilkens Dislocation Model
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono tabular-nums uppercase tracking-widest mt-1">
-                    Dislocation density ρ = {result?.metrics?.dislocationDensity10_14.toFixed(3)} × 10¹⁴ m⁻² · Strain @ 5nm = {result?.metrics?.rmsStrainAt5nm !== undefined ? `${(result.metrics.rmsStrainAt5nm * 100).toFixed(3)}%` : '—'} · Wilkens R² = {result?.metrics?.wilkensR2 !== undefined ? result.metrics.wilkensR2.toFixed(4) : '—'}
-                  </p>
-                </div>
-
-                {/* Plot Mode Switcher */}
-                <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-mono">
-                  <button
-                    onClick={() => setWilkensPlotMode('linearized')}
-                    className={`px-3 py-1.5 rounded-lg transition-colors ${
-                      wilkensPlotMode === 'linearized'
-                        ? 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/40'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Wilkens Linear Plot (⟨ε_L²⟩ vs ln 1/L)
-                  </button>
-                  <button
-                    onClick={() => setWilkensPlotMode('rms_decay')}
-                    className={`px-3 py-1.5 rounded-lg transition-colors ${
-                      wilkensPlotMode === 'rms_decay'
-                        ? 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/40'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    RMS Strain Decay ⟨ε_L²⟩¹/² vs L
-                  </button>
-                </div>
-              </div>
-
-              {/* Wilkens Formalism Box */}
-              <div className="p-3.5 bg-slate-950/90 rounded-xl border border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono tabular-nums text-[11px] mb-4 relative z-10">
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Dislocation Density ρ:</span>
-                  <span className="text-cyan-400 font-bold">{result?.metrics?.dislocationDensity10_14.toFixed(3)} × 10¹⁴ m⁻²</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">RMS Strain (L=5nm):</span>
-                  <span className="text-sky-400 font-bold">{result?.metrics?.rmsStrainAt5nm !== undefined ? `${(result.metrics.rmsStrainAt5nm * 100).toFixed(3)}%` : '—'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Wilkens Parameter M:</span>
-                  <span className="text-emerald-400 font-bold">{result?.metrics?.wilkensArrangementParameterM.toFixed(2)}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Cutoff Radius R_e:</span>
-                  <span className="text-rose-400 font-bold">{result?.metrics?.wilkensCutoffRadiusNm.toFixed(1)} nm</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Dislocation Contrast C̄:</span>
-                  <span className="text-amber-400 font-bold">{result?.metrics?.contrastFactorC ? result.metrics.contrastFactorC.toFixed(3) : contrastFactorC.toFixed(3)}</span>
-                </div>
-              </div>
-
-              {!result ? (
-                <div className="py-20 flex flex-col items-center justify-center text-slate-500 text-sm gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin" />
-                  <span className="font-mono text-xs">Computing strain field...</span>
-                </div>
-              ) : wilkensPlotMode === 'linearized' ? (
-                <div className="h-[400px] w-full relative z-10">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart
-                      data={result.strainDistribution
-                        .filter(d => d.L_nm > 0 && d.ms_strain > 0)
-                        .map(d => ({
-                          ...d,
-                          ln_inv_L: Math.log(1 / d.L_nm)
-                        }))}
-                      margin={{ top: 20, right: 30, left: 10, bottom: 20 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} />
-                      <XAxis 
-                        dataKey="ln_inv_L" 
-                        type="number"
-                        domain={['dataMin - 0.15', 'dataMax + 0.15']}
-                        tickFormatter={(val) => Number(val).toFixed(2)}
-                        label={{ value: 'ln(1 / L) [ln(nm⁻¹)]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <YAxis 
-                        tickFormatter={(val) => Number(val).toExponential(1)}
-                        label={{ value: 'Mean Square Microstrain ⟨ε_L²⟩', angle: -90, position: 'insideLeft', fill: '#06b6d4', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '12px' }}
-                        formatter={(val: any) => Number(val).toExponential(4)}
-                      />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                      <Scatter dataKey="ms_strain" fill="#06b6d4" name="Observed ⟨ε_L²⟩" />
-                      <Line
-                        type="linear"
-                        dataKey="wilkens_fit_ms"
-                        stroke="#f43f5e"
-                        strokeWidth={2.5}
-                        dot={false}
-                        name="Wilkens Logarithmic Regression Fit"
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <div className="h-[400px] w-full relative z-10">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={result.strainDistribution} margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
-                      <defs>
-                        <linearGradient id="strainGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.5} />
-                          <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
-                      <XAxis 
-                        dataKey="L_nm" 
-                        type="number"
-                        domain={[0, 'dataMax']}
-                        label={{ value: 'Column Length L [nm]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <YAxis 
-                        tickFormatter={(val) => Number(val).toExponential(1)}
-                        label={{ value: 'RMS Strain ⟨ε_L²⟩¹/²', angle: -90, position: 'insideLeft', fill: '#06b6d4', fontSize: 10, fontFamily: 'monospace' }}
-                        tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                      />
-                      <Tooltip
-                        contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '12px' }}
-                        formatter={(val: any) => Number(val).toExponential(4)}
-                      />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                      <ReferenceLine
-                        x={5}
-                        stroke="#38bdf8"
-                        strokeDasharray="3 3"
-                        label={{ value: 'L = 5nm Benchmark', fill: '#38bdf8', fontSize: 10, position: 'top' }}
-                      />
-                      <Area 
-                        type="monotone" 
-                        dataKey="rms_strain" 
-                        stroke="#06b6d4" 
-                        strokeWidth={3} 
-                        fill="url(#strainGrad)" 
-                        name="Observed RMS Strain ⟨ε_L²⟩¹/²" 
-                        activeDot={{ r: 6, fill: '#fff', stroke: '#06b6d4', strokeWidth: 2 }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="wilkens_fit_rms"
-                        stroke="#f43f5e"
-                        strokeWidth={2}
-                        strokeDasharray="5 3"
-                        dot={false}
-                        name="Wilkens Dislocation Strain Fit"
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 3: Harmonic Order Regressions ln A(L) vs 1/d² */}
-        {activeAnalysisTab === 'order_plots' && (
-          <div className="space-y-6">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <BarChart3 className="w-5 h-5 text-purple-400" />
-                    1/d² Reciprocal Order Regression: ln A(L, s) vs s² = 1/d²
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono uppercase tracking-widest mt-1">
-                    Size intercept ln A_S(L) at 1/d² → 0 · Microstrain slope −2π²L²⟨ε_L²⟩ across s² = 1/d²
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Single-L vs Multi-L Fan Overlay Switcher */}
-                  <div className="inline-flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-[10.5px] font-mono">
-                    <button
-                      type="button"
-                      onClick={() => setOrderPlotViewMode('single')}
-                      className={`px-2.5 py-1 rounded-lg transition-colors ${
-                        orderPlotViewMode === 'single'
-                          ? 'bg-purple-500/20 text-purple-300 font-bold border border-purple-500/40'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Single-L Slice
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOrderPlotViewMode('fan')}
-                      className={`px-2.5 py-1 rounded-lg transition-colors ${
-                        orderPlotViewMode === 'fan'
-                          ? 'bg-sky-500/20 text-sky-300 font-bold border border-sky-500/40'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Multi-L Fan Overlay
-                    </button>
-                  </div>
-
-                  {orderPlotViewMode === 'single' && result?.orderPlots && result.orderPlots.length > 0 && (
-                    <div className="flex items-center gap-2.5 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800">
-                      <span className="text-[10px] font-mono text-slate-400 uppercase">L:</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={result.orderPlots.length - 1}
-                        step={1}
-                        value={Math.max(0, result.orderPlots.findIndex(op => Math.abs(op.L_nm - selectedOrderPlotL) < 0.1))}
-                        onChange={(e) => {
-                          const idx = parseInt(e.target.value, 10);
-                          if (result.orderPlots[idx]) {
-                            setSelectedOrderPlotL(result.orderPlots[idx].L_nm);
-                          }
-                        }}
-                        className="w-24 accent-rose-500 h-1 bg-slate-800 rounded-lg cursor-pointer"
-                      />
-                      <select
-                        value={selectedOrderPlotL}
-                        onChange={(e) => setSelectedOrderPlotL(parseFloat(e.target.value))}
-                        className="bg-transparent text-rose-400 text-xs font-mono tabular-nums font-bold outline-none cursor-pointer"
-                      >
-                        {result.orderPlots.map((op, opIdx) => (
-                          <option key={`opt-${op.L_nm}-${opIdx}`} value={op.L_nm} className="bg-[#0b1120] text-white">
-                            {op.L_nm.toFixed(1)} nm
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {orderPlotViewMode === 'fan' && result?.orderPlots && result.orderPlots.length > 0 ? (
-                (() => {
-                  // Pick up to 6 well-spaced L slices across the harmonic range
-                  const allPlots = result.orderPlots;
-                  const step = Math.max(1, Math.floor(allPlots.length / 6));
-                  const fanPlots = allPlots.filter((_, i) => i % step === 0).slice(0, 6);
-                  const fanColors = ['#38bdf8', '#818cf8', '#a855f7', '#f43f5e', '#f59e0b', '#10b981'];
-                  const s2Coords = [0, ...(fanPlots[0]?.points.map(pt => pt.s2) || [])];
-                  const fanChartData = s2Coords.map(s2Val => {
-                    const row: Record<string, number> = { s2: Number(s2Val.toFixed(4)) };
-                    fanPlots.forEach((op, idx) => {
-                      row[`L_${idx}`] = Number((op.intercept + op.slope * s2Val).toFixed(4));
-                    });
-                    return row;
-                  });
-                  return (
-                    <div className="space-y-4 relative z-10">
-                      <div className="p-3 bg-slate-950/90 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400">
-                        <span>
-                          Warren–Averbach Fan: Each isotherm intercepts <span className="text-rose-400 font-semibold">s² = 0</span> at <span className="text-rose-400 font-semibold">ln A_S(L)</span> while fanning steeper with L²⟨ε_L²⟩.
-                        </span>
-                        <span className="text-sky-400 tabular-nums">
-                          Orders: {fanPlots[0]?.points.map(p => `1/d=${(p.s ?? Math.sqrt(p.s2)).toFixed(3)}`).join(' · ')} Å⁻¹
-                        </span>
-                      </div>
-                      <div className="h-[380px] w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={fanChartData} margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} />
-                            <XAxis
-                              dataKey="s2"
-                              type="number"
-                              domain={[0, 'dataMax']}
-                              tickFormatter={(val) => Number(val).toFixed(2)}
-                              label={{ value: 's² = (1 / d)² [Å⁻²]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                              tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                            />
-                            <YAxis
-                              label={{ value: 'ln A(L, s)', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                              tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                            />
-                            <Tooltip
-                              contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '10px', fontFamily: 'monospace', fontSize: '11px' }}
-                            />
-                            <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                            <ReferenceLine x={0} stroke="#f43f5e" strokeDasharray="3 3" />
-                            {fanPlots.map((op, idx) => (
-                              <Line
-                                key={`fan-${op.L_nm}`}
-                                type="linear"
-                                dataKey={`L_${idx}`}
-                                stroke={fanColors[idx % fanColors.length]}
-                                strokeWidth={2.2}
-                                dot={{ r: 3.5 }}
-                                name={`L=${op.L_nm.toFixed(0)}nm (A_S=${op.A_size.toFixed(2)})`}
-                              />
-                            ))}
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  );
-                })()
-              ) : activeOrderPlot ? (
-                <div className="space-y-4 relative z-10">
-                  {/* 1-Click Quick L-Slice Selector Strip */}
-                  {result?.orderPlots && result.orderPlots.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-slate-800/80 font-mono tabular-nums text-[10px]">
-                      <span className="text-slate-500 uppercase mr-1">Column L Slices:</span>
-                      {result.orderPlots.map((op, opIdx) => {
-                        const isSel = Math.abs(op.L_nm - selectedOrderPlotL) < 0.1;
-                        return (
-                          <button
-                            key={`pill-${op.L_nm}-${opIdx}`}
-                            onClick={() => setSelectedOrderPlotL(op.L_nm)}
-                            className={`px-2 py-1 rounded-md border transition-all ${
-                              isSel
-                                ? 'bg-purple-500/20 border-purple-500/50 text-purple-300 font-bold'
-                                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {op.L_nm.toFixed(0)}nm
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-950/90 rounded-xl border border-slate-800 font-mono tabular-nums text-xs">
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Column Length L:</span>
-                      <span className="text-slate-100 font-bold text-sm">{activeOrderPlot.L_nm.toFixed(1)} nm ({(activeOrderPlot.L_nm * 10).toFixed(0)} Å)</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Size Intercept A_S(L):</span>
-                      <span className="text-rose-400 font-bold text-sm">{activeOrderPlot.A_size.toFixed(4)} (ln={Math.log(Math.max(1e-6, activeOrderPlot.A_size)).toFixed(3)})</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">RMS Microstrain ⟨ε_L²⟩¹/²:</span>
-                      <span className="text-cyan-400 font-bold text-sm">
-                        {(activeOrderPlot.rms_strain * 100).toFixed(3)}%
-                        {activeOrderPlot.rms_strain_error !== undefined ? ` ±${(activeOrderPlot.rms_strain_error * 100).toFixed(3)}%` : ''}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Linearity R² / Slope:</span>
-                      <span className="text-emerald-400 font-bold text-sm">
-                        {activeOrderPlot.r2.toFixed(4)} ({activeOrderPlot.slope.toFixed(3)})
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="h-[360px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={activeOrderPlot.points} margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} />
-                        <XAxis
-                          dataKey="s2"
-                          type="number"
-                          domain={[0, 'dataMax + 0.1']}
-                          tickFormatter={(val) => Number(val).toFixed(2)}
-                          label={{ value: 's² = (1 / d)² [Å⁻²]', position: 'bottom', offset: 0, fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        />
-                        <YAxis
-                          label={{ value: 'ln A(L, s)', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                          tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
-                        />
-                        <Tooltip
-                          contentStyle={{ backgroundColor: '#0b1120', border: '1px solid #1e293b', borderRadius: '12px', padding: '10px', fontFamily: 'monospace', fontSize: '11px' }}
-                        />
-                        <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px', fontFamily: 'monospace' }} />
-                        <ReferenceLine x={0} stroke="#f43f5e" strokeDasharray="3 3" />
-                        <Scatter dataKey="lnA" fill="#f43f5e" name="Observed Harmonic ln A(L, s_n)" />
-                        <Line
-                          type="linear"
-                          dataKey="fittedLnA"
-                          stroke="#a855f7"
-                          strokeWidth={2.5}
-                          dot={false}
-                          name="Linear Order Regression Fit"
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              ) : (
-                <div className="py-20 text-center text-slate-500 font-mono text-xs">
-                  Run calculation to view order regression plots.
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 4: Defect Topography & Microstrain Field */}
-        {activeAnalysisTab === 'defect_topography' && (
-          <div className="space-y-6">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-              <div className="flex justify-between items-center mb-5 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <Layers className="w-5 h-5 text-purple-400" />
-                    Crystallite Grain Defect & Strain Topography
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono uppercase tracking-widest mt-1">
-                    Localized microstructural lattice strain energy & dislocation arrangement
-                  </p>
-                </div>
-              </div>
-
-              {result && (
-                <div className="w-full relative z-10">
-                  {(() => {
-                    const validStrains = result.strainDistribution.filter(d => d.rms_strain > 0 && Number.isFinite(d.rms_strain));
-                    if (validStrains.length === 0) return <div className="text-slate-500 text-center text-sm font-mono py-10">No valid strain data</div>;
-
-                    const activeIndex = Math.min(selectedDomainIndex, validStrains.length - 1);
-                    const activeItem = validStrains[activeIndex >= 0 ? activeIndex : 0] || validStrains[0];
-                    const b_m = burgersVector * 1e-9;
-                    const L_m = activeItem.L_nm * 1e-9;
-                    const dislDensity = activeItem.rms_strain > 0 ? (2 * Math.sqrt(3) * activeItem.rms_strain) / (L_m * b_m) : 0;
-                    const strainEnergy = 1.5 * (youngsModulus * 1e9) * (activeItem.rms_strain ** 2);
-                    const energyKJ = strainEnergy / 1000;
-
-                    return (
-                      <div className="space-y-5">
-                        <DislocationMetricsVisualizer
-                          dislDensity={dislDensity}
-                          energyKJ={energyKJ}
-                          burgersVectorNm={burgersVector}
-                          youngsModulusGpa={youngsModulus}
-                          columnLengthNm={activeItem.L_nm}
-                          rmsStrain={activeItem.rms_strain}
-                        />
-
-                        {/* Interactive Sliders for Physical Constants */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-slate-950/90 rounded-xl border border-slate-800 font-mono tabular-nums">
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between text-[10px] text-slate-400">
-                              <span>Burgers Vector (b):</span>
-                              <span className="text-rose-400 font-bold">{burgersVector.toFixed(3)} nm</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="0.15"
-                              max="0.45"
-                              step="0.005"
-                              value={burgersVector}
-                              onChange={(e) => setBurgersVector(parseFloat(e.target.value))}
-                              className="w-full accent-rose-500 h-1 bg-slate-900 rounded-lg cursor-pointer"
-                            />
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between text-[10px] text-slate-400">
-                              <span>Young's Modulus (E):</span>
-                              <span className="text-rose-400 font-bold">{youngsModulus} GPa</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="40"
-                              max="450"
-                              step="5"
-                              value={youngsModulus}
-                              onChange={(e) => setYoungsModulus(parseInt(e.target.value))}
-                              className="w-full accent-rose-500 h-1 bg-slate-900 rounded-lg cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 5: Quantitative Report & LaTeX */}
-        {activeAnalysisTab === 'metrics_report' && result?.metrics && (
-          <WarrenAverbachMetricsSummary
-            metrics={result.metrics}
-            result={result}
-            materialName={selectedMaterial}
-            d1={d1}
-            d2={d2}
-            d3={showOrder3 ? d3 : undefined}
-            d4={showOrder4 ? d4 : undefined}
-            burgersVector={burgersVector}
-            youngsModulus={youngsModulus}
-            onDownloadCSV={handleDownloadCSV}
-          />
-        )}
-
-        {/* Tab 6: AI Crystallographic Advisor */}
-        {activeAnalysisTab === 'ai_advisor' && (
-          <div className="space-y-6">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-5 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <BrainCircuit className="w-5 h-5 text-rose-400" />
-                    AI Crystallographic Diagnostician & Advisor
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono uppercase tracking-widest mt-1">
-                    Automated domain size-strain decoupling validation, Wilkens parameter interpretation, and beamline tips
-                  </p>
-                </div>
-
-                <button
-                  onClick={handleGenerateAiReport}
-                  disabled={isGeneratingReport || !result}
-                  className="px-4 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all flex items-center gap-2"
-                >
-                  {isGeneratingReport ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Diagnosing Spectrum...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>Generate Crystallographic Diagnosis</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Material & Analysis Summary Badges */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-slate-950/90 rounded-xl border border-slate-800 font-mono tabular-nums text-xs mb-5 relative z-10">
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Analyzed Material:</span>
-                  <span className="text-rose-400 font-bold">{selectedMaterial}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Harmonics Evaluated:</span>
-                  <span className="text-slate-200 font-bold">{showOrder4 ? '4 Orders' : showOrder3 ? '3 Orders' : '2 Orders'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Avg Contrast Factor C̄:</span>
-                  <span className="text-cyan-400 font-bold">{contrastFactorC.toFixed(3)}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Hook Correction:</span>
-                  <span className="text-emerald-400 font-bold">{hookCorrectionMode}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[9px] uppercase">Wilkens R²:</span>
-                  <span className="text-purple-400 font-bold">{result?.metrics?.wilkensR2 !== undefined ? result.metrics.wilkensR2.toFixed(4) : '—'}</span>
-                </div>
-              </div>
-
-              {reportError && (
-                <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 text-xs font-mono mb-4">
-                  {reportError}
-                </div>
-              )}
-
-              {aiReport ? (
-                <div className="space-y-4 relative z-10">
-                  <div className="p-5 bg-slate-950 rounded-xl border border-slate-800 font-sans text-sm text-slate-300 leading-relaxed space-y-4 whitespace-pre-wrap selection:bg-rose-500/30 selection:text-white">
-                    {aiReport}
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(aiReport);
-                        setCopiedAiReport(true);
-                        setTimeout(() => setCopiedAiReport(false), 2500);
-                      }}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-mono font-bold rounded-xl border border-slate-800 flex items-center gap-2 transition-all"
-                    >
-                      {copiedAiReport ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-rose-400" />}
-                      <span>{copiedAiReport ? 'Copied to Clipboard!' : 'Copy Full Report'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="py-14 text-center text-slate-500 font-mono text-xs space-y-3 relative z-10">
-                  <div className="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 mx-auto flex items-center justify-center text-rose-400">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <p className="text-slate-300 font-medium">Click "Generate Crystallographic Diagnosis" to produce an AI-assisted physical appraisal.</p>
-                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                    Reviews Fourier size coefficients, Wilkens dislocation screening factor M, strain decay, and contrast factor parameters to deliver rigorous crystallographic insights.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 7: Python / SciPy Script Exporter */}
-        {activeAnalysisTab === 'python_export' && (
-          <div className="space-y-6">
-            <div className="bg-[#0B0F17] p-6 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-4 relative z-10">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2.5 font-sans">
-                    <Code className="w-5 h-5 text-emerald-400" />
-                    Python & SciPy Warren-Averbach Reproducibility Script
-                  </h3>
-                  <p className="text-[10px] text-slate-400 font-mono uppercase tracking-widest mt-1">
-                    Standalone executable script using NumPy, SciPy, and Matplotlib
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(generatePythonScript());
-                    setCopiedPython(true);
-                    setTimeout(() => setCopiedPython(false), 2500);
-                  }}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all flex items-center gap-2"
-                >
-                  {copiedPython ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiedPython ? 'Copied to Clipboard' : 'Copy Python Code'}</span>
-                </button>
-              </div>
-
-              <div className="relative z-10">
-                <pre className="p-5 bg-slate-950 rounded-xl border border-slate-800 font-mono text-xs text-emerald-300 leading-relaxed overflow-x-auto max-h-[500px] custom-scrollbar selection:bg-emerald-500/30 selection:text-white">
-                  <code>{generatePythonScript()}</code>
+                <pre className="p-4 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed max-h-[340px]">
+                  {pythonScript}
                 </pre>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Tabular Data Indices Card */}
-        <div className="bg-[#0B0F17] rounded-2xl border border-slate-800 overflow-hidden relative shadow-2xl">
-          <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex justify-between items-center relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-500/15 rounded-xl border border-emerald-500/30">
-                <Network className="w-4 h-4 text-emerald-400" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-100 tracking-tight font-sans">
-                  Harmonic Coefficients & Microstrain Indices
-                </h3>
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold font-mono mt-0.5">
-                  Tabulated Fourier Spectrum with Number & Volume Weighted Distributions
-                </p>
-              </div>
-            </div>
-
-            {result && (
-              <button
-                onClick={handleDownloadCSV}
-                className="text-[10px] font-bold font-mono uppercase tracking-widest text-slate-300 hover:text-emerald-400 bg-slate-900 hover:bg-emerald-500/10 px-3.5 py-2 rounded-xl border border-slate-800 hover:border-emerald-500/30 transition-all flex items-center gap-2"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </button>
-            )}
-          </div>
-
-          <div className="overflow-x-auto max-h-[380px] overflow-y-auto custom-scrollbar relative z-10">
-            <table className="w-full text-sm text-left border-collapse">
-              <thead className="text-[10px] text-slate-400 uppercase tracking-wider bg-slate-900 sticky top-0 z-10 border-b border-slate-800 font-mono">
-                <tr>
-                  <th className="px-5 py-3 font-bold">L [nm]</th>
-                  <th className="px-5 py-3 font-bold">A_S(L) Pure Size</th>
-                  <th className="px-5 py-3 font-bold">P_V(L) Volume Dist.</th>
-                  <th className="px-5 py-3 font-bold">P_N(L) Number Dist.</th>
-                  <th className="px-5 py-3 font-bold">RMS Strain ⟨ε_L²⟩¹/²</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums text-xs">
-                {result && result.sizeDistribution.map((row, i) => {
-                  const strainVal = result.strainDistribution[i]?.rms_strain || 0;
-                  const aPct = Math.max(0, Math.min(100, row.A_size * 100));
-                  const pvPct = Math.max(0, Math.min(100, (row.Pv_L || 0) * 100));
-                  return (
-                    <tr key={`${row.L_nm}-${i}`} className="hover:bg-slate-900/60 transition-colors">
-                      <td className="px-5 py-2.5 font-bold text-slate-200">
-                        {row.L_nm.toFixed(1)}
-                      </td>
-                      <td className="px-5 py-2.5 font-bold text-rose-400">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-16">{row.A_size.toFixed(5)}</span>
-                          <div className="w-14 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                            <div className="h-full bg-rose-500" style={{ width: `${aPct}%` }} />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-2.5 text-sky-400 font-medium">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-14">{(row.Pv_L || 0).toFixed(4)}</span>
-                          <div className="w-12 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                            <div className="h-full bg-sky-400" style={{ width: `${pvPct}%` }} />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-2.5 text-amber-400 font-medium">
-                        {(row.Pn_L || 0).toFixed(4)}
-                      </td>
-                      <td className="px-5 py-2.5 font-bold text-emerald-400">
-                        {strainVal > 0 ? `${(strainVal * 100).toFixed(3)}% (${strainVal.toExponential(2)})` : '0.000%'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          )}
         </div>
-
-      </div>
-
-      {/* Peak Profile to Fourier Converter Modal */}
-      <WarrenAverbachPeakConverterModal
-        isOpen={isConverterOpen}
-        onClose={() => setIsConverterOpen(false)}
-        wavelength={calcLambda}
-        onApplyData={(dataStr, newD1, newD2) => {
-          setInputData(dataStr);
-          setD1(newD1);
-          setD2(newD2);
-          setSelectedMaterial('Custom (Transformed)');
-        }}
-      />
-
       </div>
     </div>
   );
 };
 
 export default WarrenAverbachModule;
-

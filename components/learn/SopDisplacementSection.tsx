@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import {
-  Award,
   Check,
   CheckCircle2,
   Copy,
   Download,
   Info,
   RotateCcw,
-  Target,
 } from 'lucide-react';
 import { LatexInline, ProtocolHeader, StatusIndicator } from './ProtocolShared';
+import {
+  SopConvergenceRingSVG,
+  SpecimenDisplacementOpticsSVG,
+  SpecimenDisplacementProfileSVG,
+} from './GuideVisualGraphics';
 
 export interface ChecklistStep {
   text: string;
@@ -183,54 +186,67 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
       />
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-        <div className="md:col-span-5 lg:col-span-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between">
-          <div className="flex items-start justify-between gap-2">
+        <div className="md:col-span-5 lg:col-span-4 bg-slate-50 dark:bg-[#050914] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between relative overflow-hidden">
+          <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/50 dark:via-cyan-400/50 to-transparent pointer-events-none" />
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                Audit Compliance Score
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block">
+                Audit Compliance
               </span>
               <div className="flex items-baseline gap-1 mt-1">
-                <span className="text-4xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {checklistScore}
+                <span className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                  {checklistCount}
                 </span>
-                <span className="text-sm font-mono font-semibold text-slate-500">%</span>
+                <span className="text-sm font-mono font-semibold text-slate-500">
+                  / {LAB_CHECKLIST_STEPS.length} Gates
+                </span>
+              </div>
+              <div className="mt-2">
+                <StatusIndicator tone={gradeTone} label={gradeLabel} />
               </div>
             </div>
-            <Award className="w-6 h-6 text-indigo-500 shrink-0" />
+            <SopConvergenceRingSVG score={checklistScore} size={74} />
           </div>
 
-          <div className="mt-5 space-y-2.5">
-            <div className="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all duration-500 rounded-full ${
-                  checklistScore === 100
-                    ? 'bg-emerald-500'
-                    : checklistScore >= 60
-                    ? 'bg-indigo-600'
-                    : 'bg-amber-500'
-                }`}
-                style={{ width: `${checklistScore}%` }}
-              />
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80 grid grid-cols-3 gap-2 font-mono text-center">
+            <div>
+              <span className="text-[9px] text-slate-400 uppercase block">R_wp</span>
+              <span className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                {checklistParams.rFactor.toFixed(1)}%
+              </span>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <StatusIndicator tone={gradeTone} label={gradeLabel} />
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {checklistCount}/{LAB_CHECKLIST_STEPS.length} Gates
+            <div className="border-x border-slate-200 dark:border-slate-800">
+              <span className="text-[9px] text-slate-400 uppercase block">R_Bragg</span>
+              <span className="text-xs font-bold tabular-nums text-indigo-600 dark:text-cyan-400">
+                {checklistParams.rBragg.toFixed(1)}%
+              </span>
+            </div>
+            <div>
+              <span className="text-[9px] text-slate-400 uppercase block">χ² GoF</span>
+              <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {checklistParams.chi2.toFixed(2)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="md:col-span-7 lg:col-span-8 bg-slate-950 rounded-2xl p-6 border border-slate-800 flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="p-3.5 bg-slate-900 rounded-xl border border-slate-800 shrink-0 self-start sm:self-center">
-            <Target className="w-7 h-7 text-cyan-400" />
+        <div className="md:col-span-7 lg:col-span-8 bg-[#050914] rounded-2xl p-6 border border-slate-800 flex flex-col sm:flex-row sm:items-center gap-5 relative overflow-hidden">
+          <div className="crystal-refraction-line absolute inset-x-0 top-0 pointer-events-none opacity-80" />
+          <div className="w-16 h-16 rounded-xl bg-slate-900/90 border border-cyan-400/25 shrink-0 self-start sm:self-center flex items-center justify-center relative">
+            <svg className="w-11 h-11" viewBox="0 0 48 48" fill="none">
+              <polygon points="24,4 42,14 42,34 24,44 6,34 6,14" stroke="#22d3ee" strokeWidth="1.4" fill="#22d3ee" fillOpacity="0.1" />
+              <polyline points="6,14 24,24 42,14" stroke="#38bdf8" strokeWidth="1" opacity="0.7" />
+              <line x1="24" y1="24" x2="24" y2="44" stroke="#38bdf8" strokeWidth="1" opacity="0.7" />
+              <circle cx="24" cy="24" r="3" fill="#facc15" />
+            </svg>
           </div>
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-cyan-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+              <h3 className="font-bold uppercase tracking-widest text-cyan-400">
                 Empirical Calibration Standard
               </h3>
-              <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-[11px] text-amber-300 font-semibold">
                 IUCr / ASTM E975
               </span>
             </div>
@@ -245,7 +261,7 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 flex items-center gap-2">
-            <CheckCircle2 size={14} className="text-indigo-500" />
+            <CheckCircle2 size={14} className="text-indigo-500 dark:text-cyan-400" />
             Pre-Refinement Verification Gates
           </h3>
           <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
@@ -262,17 +278,17 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
                 id={`checklist-item-${idx}`}
                 type="button"
                 onClick={() => onToggleChecklist(idx)}
-                className={`p-4 rounded-xl text-left border transition-colors flex items-start gap-3.5 ${
+                className={`p-4 rounded-xl text-left border transition-all duration-150 flex items-start gap-3.5 cursor-pointer ${
                   checked
-                    ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-500/40'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'bg-indigo-50/60 dark:bg-cyan-500/10 border-indigo-300 dark:border-cyan-400/45'
+                    : 'bg-white dark:bg-[#050914] border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
                 <div
                   className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                     checked
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800'
+                      ? 'bg-indigo-600 dark:bg-cyan-400 text-white dark:text-slate-950 border-indigo-600 dark:border-cyan-400'
+                      : 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900'
                   }`}
                 >
                   {checked && <Check size={12} strokeWidth={3} />}
@@ -282,13 +298,13 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
                     <h4
                       className={`text-sm font-bold leading-snug ${
                         checked
-                          ? 'text-indigo-950 dark:text-indigo-100'
+                          ? 'text-indigo-950 dark:text-cyan-100'
                           : 'text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       {idx + 1}. {step.text}
                     </h4>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                    <span className="text-[10px] font-mono font-bold tabular-nums text-indigo-600 dark:text-cyan-400 whitespace-nowrap shrink-0">
                       {step.tolerance}
                     </span>
                   </div>
@@ -302,13 +318,15 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
         </div>
       </div>
 
-      <div className="bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+      <div className="bg-slate-50 dark:bg-[#050914] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 relative overflow-hidden">
+        <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-rose-400/45 to-transparent pointer-events-none" />
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 text-[10px] font-mono font-bold uppercase tracking-wider rounded border border-rose-200 dark:border-rose-500/30">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+              <span className="font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
                 Bragg-Brentano Optical Aberration
               </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
               <StatusIndicator tone={shiftStatus.tone} label={shiftStatus.label} />
             </div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white pt-1">
@@ -466,57 +484,20 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
           </div>
 
           <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
+            <div className="bg-white dark:bg-[#080D1A] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   1D Profile Shift Overlay
                 </span>
                 <div className="flex items-center gap-3 text-[10px] font-mono font-semibold">
-                  <span className="text-emerald-600 dark:text-emerald-400">— True</span>
-                  <span className="text-rose-500">— Observed</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">◆ True</span>
+                  <span className="text-rose-500">◆ Observed</span>
                 </div>
               </div>
 
-              <div className="h-44 w-full bg-slate-950 rounded-lg border border-slate-800 p-2 relative overflow-hidden">
-                <svg className="w-full h-full" viewBox="0 0 220 110" preserveAspectRatio="none">
-                  {[25, 50, 75].map((y) => (
-                    <line key={y} x1="10" y1={y} x2="210" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.6" />
-                  ))}
-                  <line x1="10" y1="95" x2="210" y2="95" stroke="rgba(148,163,184,0.3)" strokeWidth="1" />
+              <SpecimenDisplacementProfileSVG dispDeltaDeg={dispDeltaDeg} />
 
-                  {(() => {
-                    const pxPerDeg = 220;
-                    const clampedShiftPx = Math.max(-75, Math.min(75, dispDeltaDeg * pxPerDeg));
-                    const centerTrue = 110;
-                    const centerShifted = 110 + clampedShiftPx;
-                    const sigmaPx = 11;
-
-                    const makeCurve = (cx: number) =>
-                      Array.from({ length: 101 }, (_, i) => {
-                        const x = 10 + (i / 100) * 200;
-                        const y = 78 * Math.exp(-Math.pow(x - cx, 2) / (2 * sigmaPx * sigmaPx));
-                        return `${x.toFixed(1)},${(95 - y).toFixed(1)}`;
-                      }).join(' ');
-
-                    return (
-                      <>
-                        <line x1={centerTrue} y1="12" x2={centerTrue} y2="95" stroke="#10b981" strokeWidth="1" strokeDasharray="3,3" opacity="0.7" />
-                        <polyline fill="none" stroke="#10b981" strokeWidth="2" points={makeCurve(centerTrue)} />
-                        {Math.abs(dispDeltaDeg) > 1e-4 && (
-                          <>
-                            <line x1={centerShifted} y1="12" x2={centerShifted} y2="95" stroke="#f43f5e" strokeWidth="1" strokeDasharray="3,3" opacity="0.7" />
-                            <polyline fill="none" stroke="#f43f5e" strokeWidth="2" points={makeCurve(centerShifted)} />
-                            <line x1={centerTrue} y1="30" x2={centerShifted} y2="30" stroke="#38bdf8" strokeWidth="1.5" />
-                            <circle cx={centerShifted} cy="30" r="2.2" fill="#38bdf8" />
-                          </>
-                        )}
-                      </>
-                    );
-                  })()}
-                </svg>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 font-mono text-center bg-slate-50 dark:bg-slate-950 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-3 gap-2 font-mono text-center bg-slate-50 dark:bg-[#040812] p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
                 <div>
                   <span className="text-[9px] text-slate-400 uppercase block">True 2θ₀</span>
                   <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -538,105 +519,26 @@ ${LAB_CHECKLIST_STEPS.map((s, i) => `- [${checklist[i] ? 'X' : ' '}] ${s.text} (
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
+            <div className="bg-white dark:bg-[#080D1A] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Goniometer Ray Geometry & cosθ Drift
+                  Goniometer Ray Geometry &amp; cosθ Drift
                 </span>
-                <span className="text-[10px] font-mono text-cyan-500 font-semibold">
+                <span className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 font-semibold tabular-nums">
                   s = {dispHeight > 0 ? '+' : ''}{dispHeight.toFixed(2)} mm
                 </span>
               </div>
 
-              <div className="h-44 w-full bg-slate-950 rounded-lg border border-slate-800 p-2 relative overflow-hidden">
-                <svg
-                  className="w-full h-full cursor-crosshair"
-                  viewBox="0 0 220 110"
-                  onMouseLeave={() => setHoverCurveTheta(null)}
-                  onMouseMove={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const xSvg = ((e.clientX - rect.left) / rect.width) * 220;
-                    if (xSvg >= 115 && xSvg <= 208) {
-                      setHoverCurveTheta(10 + ((xSvg - 115) / 93) * 110);
-                    } else {
-                      setHoverCurveTheta(null);
-                    }
-                  }}
-                >
-                  <path d="M 12,86 A 48,48 0 0,1 100,86" fill="none" stroke="rgba(16,185,129,0.28)" strokeWidth="1" strokeDasharray="3,3" />
-                  <circle cx="16" cy="76" r="3.5" fill="#818cf8" />
-                  <text x="16" y="92" fontSize="6.5" fontFamily="monospace" fill="#94a3b8" textAnchor="middle">SRC</text>
-                  <circle cx="96" cy="76" r="3.5" fill="#22d3ee" />
-                  <text x="96" y="92" fontSize="6.5" fontFamily="monospace" fill="#94a3b8" textAnchor="middle">DET</text>
+              <SpecimenDisplacementOpticsSVG
+                dispHeight={dispHeight}
+                gonioRadius={gonioRadius}
+                dispThetaTrue={dispThetaTrue}
+                dispDeltaDeg={dispDeltaDeg}
+                hoverCurveTheta={hoverCurveTheta}
+                setHoverCurveTheta={setHoverCurveTheta}
+              />
 
-                  <line x1="36" y1="54" x2="76" y2="54" stroke="#10b981" strokeWidth="1.2" opacity="0.7" />
-                  <circle cx="56" cy="54" r="1.8" fill="#10b981" />
-                  <line x1="16" y1="76" x2="56" y2="54" stroke="#10b981" strokeWidth="0.9" strokeDasharray="2,2" opacity="0.65" />
-                  <line x1="56" y1="54" x2="96" y2="76" stroke="#10b981" strokeWidth="0.9" strokeDasharray="2,2" opacity="0.65" />
-
-                  {(() => {
-                    const yShiftPx = dispHeight * 45;
-                    const surfY = 54 - yShiftPx;
-                    const xHit = 56 - yShiftPx / 0.55;
-                    const yAtDetX = surfY + 0.55 * (96 - xHit);
-                    return (
-                      <>
-                        <line x1="36" y1={surfY} x2="76" y2={surfY} stroke="#f43f5e" strokeWidth="1.8" />
-                        <circle cx={xHit} cy={surfY} r="2.1" fill="#f43f5e" />
-                        <line x1="16" y1="76" x2={xHit} y2={surfY} stroke="#f43f5e" strokeWidth="1" opacity="0.9" />
-                        <line x1={xHit} y1={surfY} x2="96" y2={yAtDetX} stroke="#f43f5e" strokeWidth="1.1" />
-                        <circle cx="96" cy={yAtDetX} r="2.2" fill="#f43f5e" />
-                      </>
-                    );
-                  })()}
-
-                  <line x1="108" y1="10" x2="108" y2="100" stroke="rgba(148,163,184,0.18)" strokeWidth="0.8" />
-                  <text x="162" y="13" fontSize="6.5" fontFamily="monospace" fill="#94a3b8" textAnchor="middle">SHIFT Δ2θ vs 2θ</text>
-                  <line x1="115" y1="56" x2="208" y2="56" stroke="rgba(148,163,184,0.35)" strokeWidth="0.8" strokeDasharray="2,2" />
-                  <line x1="115" y1="20" x2="115" y2="92" stroke="rgba(148,163,184,0.35)" strokeWidth="0.8" />
-
-                  {(() => {
-                    const pts: string[] = [];
-                    for (let t = 10; t <= 120; t += 5) {
-                      const rad = ((t / 2) * Math.PI) / 180;
-                      const shift = ((2 * dispHeight * Math.cos(rad)) / gonioRadius) * (180 / Math.PI);
-                      const px = 115 + ((t - 10) / 110) * 93;
-                      const py = 56 - Math.max(-32, Math.min(32, shift * 160));
-                      pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
-                    }
-                    const selX = 115 + ((dispThetaTrue - 10) / 110) * 93;
-                    const selY = 56 - Math.max(-32, Math.min(32, dispDeltaDeg * 160));
-                    return (
-                      <>
-                        <polyline fill="none" stroke="#38bdf8" strokeWidth="1.8" points={pts.join(' ')} />
-                        <circle cx={selX} cy={selY} r="3" fill="#f43f5e" stroke="#ffffff" strokeWidth="0.75" />
-                        {hoverCurveTheta !== null && (() => {
-                          const hRad = ((hoverCurveTheta / 2) * Math.PI) / 180;
-                          const hShift = ((2 * dispHeight * Math.cos(hRad)) / gonioRadius) * (180 / Math.PI);
-                          const hx = 115 + ((hoverCurveTheta - 10) / 110) * 93;
-                          const hy = 56 - Math.max(-32, Math.min(32, hShift * 160));
-                          return (
-                            <>
-                              <line x1={hx} y1="20" x2={hx} y2="92" stroke="#cbd5e1" strokeWidth="0.6" strokeDasharray="2,2" />
-                              <circle cx={hx} cy={hy} r="2.2" fill="#fbbf24" />
-                              <text x="162" y="103" fontSize="6.5" fontFamily="monospace" fill="#fbbf24" textAnchor="middle">
-                                2θ={hoverCurveTheta.toFixed(1)}° → Δ={hShift >= 0 ? '+' : ''}{hShift.toFixed(4)}°
-                              </text>
-                            </>
-                          );
-                        })()}
-                      </>
-                    );
-                  })()}
-                  {hoverCurveTheta === null && (
-                    <text x="162" y="103" fontSize="6" fontFamily="monospace" fill="#64748b" textAnchor="middle">
-                      10° ─── 2θ ─── 120°
-                    </text>
-                  )}
-                </svg>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              <div className="p-2.5 bg-slate-50 dark:bg-[#040812] rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
                 <span className="font-bold text-slate-800 dark:text-slate-200">Focusing Circle Rule:</span> Displacement aberration scales with <span className="font-mono">cosθ</span> and is largest at low angles (<span className="font-mono">2θ &lt; 40°</span>), whereas high-angle reflections converge toward zero shift.
               </div>
             </div>
